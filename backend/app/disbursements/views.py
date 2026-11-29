@@ -35,6 +35,14 @@ def failure(message, code=400, errors=None):
     return Response(payload, status=code)
 
 
+def serialize_configuration(configuration):
+    return {
+        "provider": configuration.provider,
+        "sandbox": configuration.sandbox,
+        "webhook_path": reverse("disbursement-webhook") + f"?key={configuration.webhook_key}",
+    }
+
+
 def serialize_attempt(attempt):
     payment = getattr(attempt, "disbursementtransaction", None)
     return {
@@ -89,10 +97,23 @@ class ConfigurationSaveAPIView(DisbursementAPIView):
         log_activity(request=request, module="DISBURSEMENTS", action="CREATE",
                      object_type="OrganizationPaymentConfiguration", object_id=configuration.pk,
                      description=f"Payout configuration saved for {provider}.")
-        return success("Provider configuration saved.", {
-            "provider": provider, "sandbox": configuration.sandbox,
-            "webhook_path": reverse("disbursement-webhook") + f"?key={configuration.webhook_key}",
-        })
+        return success("Provider configuration saved.", serialize_configuration(configuration))
+
+
+class ConfigurationDetailAPIView(DisbursementAPIView):
+    required_perms = ("disbursement.configure",)
+
+    def post(self, request):
+        organization, error = get_user_organization(request)
+        if error:
+            return error
+        configuration = OrganizationPaymentConfiguration.objects.filter(
+            organization=organization, is_active=True,
+        ).first()
+        data = {"organization_id": organization.pk, "configured": configuration is not None}
+        if configuration:
+            data.update(serialize_configuration(configuration))
+        return success("Provider configuration details.", data)
 
 
 class ConfigurationTestAPIView(DisbursementAPIView):

@@ -10,6 +10,10 @@ PROVIDER SETTINGS
   and Cashfree Payouts. Default to sandbox. Use password inputs for secrets.
   Save selects the provider for the organization. Offer a connection test
   and display the returned webhook path for setup.
+  On page load and organization switch, POST config/detail/ with the
+  selected organization_id (optional for one active organization).
+  Populate provider, mode and webhook path when configured is true.
+  When configured is false, show the setup form. Keep secret inputs empty.
 
 VENDOR FORM
   Optional fields: bank_account_holder_name, bank_account_number, bank_ifsc, upi_id.

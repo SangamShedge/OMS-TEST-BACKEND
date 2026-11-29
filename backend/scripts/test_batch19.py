@@ -67,11 +67,19 @@ def run():
         "webhook_secret": "mock-signing-secret", "account_number": "12345678", "sandbox": True,
     }
     expect(member_client.post("/disbursements/config/save/", config, format="json"), 403, "provider permission")
+    detail_url = "/disbursements/config/detail/"
+    empty = expect(client.post(detail_url, {}, format="json"), 200, "configuration detail before setup")
+    assert empty == {"organization_id": org.pk, "configured": False}
+    expect(member_client.post(detail_url, {}, format="json"), 403, "configuration detail permission")
     config_data = expect(client.post("/disbursements/config/save/", config, format="json"), 200, "save sandbox configuration")
     saved = OrganizationPaymentConfiguration.objects.get(organization=org, is_active=True)
     assert config["api_secret"] not in saved.encrypted_credentials
     with patch("app.disbursements.providers.razorpayx.RazorpayX.test"):
         expect(client.post("/disbursements/config/test/", {}, format="json"), 200, "configuration connection test")
+
+    detail = expect(client.post(detail_url, {}, format="json"), 200, "configuration detail resolves single organization")
+    assert detail == {"organization_id": org.pk, "configured": True, **config_data}
+    expect(outsider.post(detail_url, {"organization_id": org.pk}, format="json"), 404, "configuration detail organization isolation")
 
     vendor_data = expect(client.post("/vendors/create/", {
         "vendor_name": "Batch 19 vendor", "bank_account_number": "123456789",
@@ -211,6 +219,20 @@ def run():
     })
     assert result[3] == "SUCCEEDED" and result[-1] == "INR"
     print("PASS Cashfree v2 response normalization")
+
+
+    second_org = Organization.objects.create(organization_name=f"B19 second {tag}", owner=owner)
+    OrganizationMembership.objects.create(organization=second_org, user=owner, is_active=True)
+    expect(client.post(detail_url, {}, format="json"), 400, "configuration detail requires organization for multi-org admin")
+    second = expect(client.post("/disbursements/config/save/", {
+        **config, "organization_id": second_org.pk,
+    }, format="json"), 200, "save configuration for second organization")
+    for selected, expected in ((org, config_data), (second_org, second)):
+        detail = expect(client.post(detail_url, {
+            "organization_id": selected.pk,
+        }, format="json"), 200, "configuration detail uses selected organization")
+        assert detail == {"organization_id": selected.pk, "configured": True, **expected}
+    assert second["webhook_path"] != config_data["webhook_path"]
 
 
 with override_settings(

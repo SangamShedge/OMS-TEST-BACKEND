@@ -30,6 +30,13 @@ CONFIG/SAVE  #A  perm: disbursement.configure
   Saving selects the new configuration. Keep older webhook URLs registered
   while payouts created under those configurations still need reconciliation.
 
+CONFIG/DETAIL  #A  perm: disbursement.configure
+  Body: {} with one active organization, or {"organization_id": 3} when
+  selecting an organization. Returns organization_id and configured.
+  When configured is true, also returns provider, sandbox and webhook_path
+  for the active configuration. Credentials are write-only.
+  An organization without an active configuration returns configured: false.
+
 CONFIG/TEST  #A  perm: disbursement.configure
   Body: {} or {"organization_id": 3}. Read-only provider credential check.
   This check alone does not establish that funding or transfer rails are enabled.
