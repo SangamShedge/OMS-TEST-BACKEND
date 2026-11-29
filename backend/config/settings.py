@@ -39,6 +39,7 @@ INSTALLED_APPS = [
     'app.location_master',
     'app.payments',
     'app.vendors',
+    'app.disbursements',
     'app.expenses',
     'app.social_media',
     'app.attendance',
@@ -87,7 +88,7 @@ WSGI_APPLICATION = 'config.wsgi.application'
 # Cors
 CORS_ALLOW_ALL_ORIGINS = True
 CORS_ALLOW_CREDENTIALS = True
-CORS_ALLOW_HEADERS = list(default_headers) + ["Authorization"]
+CORS_ALLOW_HEADERS = list(default_headers) + ["Authorization", "idempotency-key"]
 CORS_ALLOW_METHODS = ["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"]
 
 # Database
@@ -255,3 +256,10 @@ FIREBASE_CREDENTIALS_PATH = config(
     default=None
 )
 
+
+DISBURSEMENTS_ENCRYPTION_KEY = config("DISBURSEMENTS_ENCRYPTION_KEY", default="")
+DISBURSEMENTS_LIVE_ENABLED = config("DISBURSEMENTS_LIVE_ENABLED", default=False, cast=bool)
+CELERY_BEAT_SCHEDULE["reconcile-disbursements"] = {
+    "task": "app.disbursements.tasks.reconcile_disbursements",
+    "schedule": 120.0,
+}

@@ -15,6 +15,10 @@ class Vendor(models.Model):
     pincode = models.CharField(max_length=10, blank=True, null=True)
     tax_number = models.CharField(max_length=50, blank=True, null=True)
     notes = models.TextField(blank=True, null=True)
+    bank_account_holder_name = models.CharField(max_length=150, blank=True, default="")
+    bank_account_number = models.CharField(max_length=34, blank=True, default="")
+    bank_ifsc = models.CharField(max_length=11, blank=True, default="")
+    upi_id = models.CharField(max_length=100, blank=True, default="")
 
     is_active = models.BooleanField(default=True, db_index=True)
 

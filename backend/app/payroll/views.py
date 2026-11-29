@@ -1814,6 +1814,8 @@ class PaymentRecordAPIView(PayrollBaseAPIView):
 
         payment_mode = request.data.get("payment_mode", "BANK_TRANSFER")
 
+        from app.disbursements.services import PayoutConflict
+
         try:
             payment = record_payment(
                 payroll_record=record,
@@ -1824,6 +1826,8 @@ class PaymentRecordAPIView(PayrollBaseAPIView):
                 notes=request.data.get("notes"),
                 recorded_by=request.user,
             )
+        except PayoutConflict as exc:
+            return self.failure(str(exc.detail), status.HTTP_409_CONFLICT)
         except ValueError as exc:
             return self.failure(str(exc))
         except Exception:
@@ -2635,11 +2639,21 @@ class PayrollRunReopenAPIView(PayrollBaseAPIView):
         if not reason:
             return self.failure("reason is required.")
 
+        from app.disbursements.models import DisbursementAttempt
+        from app.disbursements.services import OPEN, lock_organization
+
+        lock_organization(organization.id)
         run = PayrollRun.objects.select_for_update().filter(id=run_id, organization=organization).first()
         if not run:
             return self.failure("Payroll run not found.", status.HTTP_404_NOT_FOUND)
         if run.status != "FINALIZED":
             return self.failure(f"Only FINALIZED runs can be reopened. This run is {run.status}.")
+
+        if DisbursementAttempt.objects.filter(
+            organization=organization, configuration__sandbox=False, source_type="SALARY",
+            source_id__in=run.records.values("id"), status__in=OPEN,
+        ).exists():
+            return self.failure("A direct payout is pending for this run.", status.HTTP_409_CONFLICT)
 
         payments = PayrollPayment.objects.filter(payroll_record__payroll_run=run)
         payment_count = payments.count()
@@ -2692,6 +2706,10 @@ class PayrollPaymentVoidAPIView(PayrollBaseAPIView):
         if not reason:
             return self.failure("reason is required.")
 
+        from app.disbursements.models import DisbursementTransaction
+        from app.disbursements.services import lock_organization
+
+        lock_organization(organization.id)
         payment = (
             PayrollPayment.objects.select_for_update()
             .filter(id=payment_id, organization=organization)
@@ -2700,6 +2718,9 @@ class PayrollPaymentVoidAPIView(PayrollBaseAPIView):
         )
         if not payment:
             return self.failure("Payment not found.", status.HTTP_404_NOT_FOUND)
+
+        if DisbursementTransaction.objects.filter(payroll_payment=payment).exists():
+            return self.failure("Provider-backed payments cannot be manually voided.", status.HTTP_409_CONFLICT)
 
         record = payment.payroll_record
         old = PayrollPaymentSerializer(payment).data

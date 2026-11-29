@@ -1,0 +1,247 @@
+import logging
+
+from django.conf import settings
+from django.db import transaction
+from django.db.models import Sum
+from django.utils import timezone
+from rest_framework.exceptions import APIException, NotFound, PermissionDenied, ValidationError
+
+from app.accounts.models import Organization
+from app.audit.services import log_activity
+from app.communications.notification_service import notify
+from app.expenses.models import EmployeeReimbursement, Expense, RecurringExpenseEntry
+from app.payroll.models import PayrollRecord
+from app.payroll.services.payments import record_payment
+from common.permissions import get_user_employee, has_perm
+
+from .models import DisbursementAttempt, DisbursementTransaction, OrganizationPaymentConfiguration
+from .providers import decrypt, encrypt, get_provider
+from .providers.base import ProviderError
+
+logger = logging.getLogger(__name__)
+S = DisbursementAttempt.Status
+OPEN = (S.RESERVED, S.PENDING, S.UNKNOWN, S.REVIEW_REQUIRED)
+SOURCE_PERMISSIONS = {
+    "SALARY": "payroll.finalize",
+    "EXPENSE": "expense.manage",
+    "REIMBURSEMENT": "reimbursement.pay",
+    "RECURRING_EXPENSE": "expense.manage",
+}
+
+
+class PayoutConflict(APIException):
+    status_code = 409
+    default_detail = "This record has a direct payout that protects its payment details."
+
+
+def lock_organization(organization_id):
+    Organization.objects.select_for_update().get(pk=organization_id)
+
+
+def attempts_for(organization_id, source_type, source_id):
+    return DisbursementAttempt.objects.filter(
+        organization_id=organization_id, source_type=source_type, source_id=source_id,
+        configuration__sandbox=False,
+    )
+
+
+def protect_payment(organization_id, source_type, source_id):
+    if attempts_for(organization_id, source_type, source_id).filter(status__in=(*OPEN, S.SUCCEEDED)).exists():
+        raise PayoutConflict()
+
+
+def get_source(organization_id, kind, source_id):
+    if kind == "SALARY":
+        source = PayrollRecord.objects.filter(pk=source_id, organization_id=organization_id).select_related(
+            "employee", "payroll_run",
+        ).first()
+    elif kind == "RECURRING_EXPENSE":
+        source = RecurringExpenseEntry.objects.filter(
+            pk=source_id, recurring_expense__organization_id=organization_id,
+        ).select_related("recurring_expense__vendor").first()
+    elif kind == "EXPENSE":
+        source = Expense.objects.filter(pk=source_id, organization_id=organization_id).select_related("vendor").first()
+    else:
+        source = EmployeeReimbursement.objects.filter(pk=source_id, organization_id=organization_id).select_related(
+            "employee",
+        ).first()
+    if source is None:
+        raise NotFound("Payout source not found.")
+    return source
+
+
+def get_payable_and_beneficiary(request, organization, kind, source, mode):
+    employee = kind in {"SALARY", "REIMBURSEMENT"}
+    upi = ""
+    if kind == "SALARY":
+        if source.payroll_run.status != "FINALIZED" or source.generation_status != "GENERATED":
+            raise ValidationError("A generated record in a finalized payroll run is required.")
+        payable = source.net - (source.payments.aggregate(total=Sum("amount"))["total"] or 0)
+        payee = source.employee
+    elif kind == "REIMBURSEMENT":
+        own_employee = get_user_employee(request.user, organization)
+        if own_employee and own_employee.id == source.employee_id:
+            raise PermissionDenied("You cannot pay your own reimbursement.")
+        if source.status != "APPROVED" or not source.is_active:
+            raise ValidationError("An active approved reimbursement is required.")
+        payable = source.amount
+        payee = source.employee
+        upi = source.payee_upi_id or ""
+    else:
+        parent = source.recurring_expense if kind == "RECURRING_EXPENSE" else source
+        if not source.is_active or not parent.is_active or source.payment_status != "unpaid":
+            raise ValidationError("An active unpaid expense is required.")
+        payable = source.amount
+        payee = parent.vendor
+        if not payee or not payee.is_active or payee.organization_id != organization.id:
+            raise ValidationError("An active linked vendor is required.")
+        upi = payee.upi_id
+
+    if employee:
+        name = f"{payee.first_name} {payee.last_name}".strip()
+    else:
+        name = (payee.bank_account_holder_name if mode == "BANK_TRANSFER" else "") or payee.vendor_name
+    account = payee.bank_account_number or ""
+    ifsc = payee.bank_ifsc or ""
+    if mode == "UPI" and not upi:
+        raise ValidationError("A saved UPI ID is required for this beneficiary.")
+    if mode == "BANK_TRANSFER" and (
+        not account or not ifsc or (not employee and not payee.bank_account_holder_name)
+    ):
+        raise ValidationError("Complete saved bank details are required.")
+    return payable, {"name": name, "account": account, "ifsc": ifsc, "upi_id": upi, "employee": employee}
+
+
+@transaction.atomic
+def reserve(request, organization, data, key):
+    lock_organization(organization.id)
+    kind = data["source_type"]
+    if not has_perm(request, organization, SOURCE_PERMISSIONS[kind]):
+        raise PermissionDenied("You do not have permission to pay this source.")
+    previous = DisbursementAttempt.objects.filter(organization=organization, idempotency_key=key).first()
+    if previous:
+        if (previous.source_type, previous.source_id, previous.payment_mode, previous.requested_amount) != (
+            kind, data["source_id"], data["payment_mode"], data.get("amount"),
+        ):
+            raise PayoutConflict("This idempotency key was used with different payment details.")
+        return previous, False
+    configuration = OrganizationPaymentConfiguration.objects.filter(
+        organization=organization, is_active=True,
+    ).first()
+    if not configuration:
+        raise ValidationError("Select an active payout provider first.")
+    if not configuration.sandbox and not settings.DISBURSEMENTS_LIVE_ENABLED:
+        raise PermissionDenied("Live payouts are disabled.")
+    source = get_source(organization.id, kind, data["source_id"])
+    payable, beneficiary = get_payable_and_beneficiary(request, organization, kind, source, data["payment_mode"])
+    pending = DisbursementAttempt.objects.filter(
+        organization=organization, source_type=kind, source_id=source.pk,
+        configuration__sandbox=configuration.sandbox, status__in=OPEN,
+    ).aggregate(total=Sum("amount"))["total"] or 0
+    if pending and kind != "SALARY":
+        raise PayoutConflict()
+    requested = data.get("amount")
+    amount = payable - pending if requested is None else requested
+    if amount < 1 or amount > payable - pending or (kind != "SALARY" and amount != payable):
+        raise ValidationError("Amount must be at least INR 1 and within the available payable balance. Expenses and reimbursements require full payment.")
+    try:
+        encrypted_beneficiary = encrypt(beneficiary)
+    except ValueError as exc:
+        raise ValidationError("Payout encryption is unavailable.") from exc
+    attempt = DisbursementAttempt.objects.create(
+        organization=organization, configuration=configuration, requested_by=request.user,
+        source_type=kind, source_id=source.pk, amount=amount, requested_amount=requested,
+        payment_mode=data["payment_mode"], idempotency_key=key, encrypted_beneficiary=encrypted_beneficiary,
+    )
+    log_activity(request=request, module="DISBURSEMENTS", action="CREATE",
+                 object_type="DisbursementAttempt", object_id=attempt.pk, description="Payout reserved.")
+    return attempt, True
+
+
+def enqueue(attempt_id):
+    from .tasks import submit_disbursement
+
+    try:
+        submit_disbursement.delay(str(attempt_id))
+    except Exception:
+        logger.warning("Payout %s awaits scheduled dispatch.", attempt_id)
+
+
+def apply_provider_response(attempt, provider, payload):
+    if not payload:
+        return
+    reference, provider_id, provider_status, outcome, utr, amount, currency = provider.normalize(payload)
+    if reference != attempt.id.hex or amount != attempt.amount or currency != "INR" or not provider_id:
+        raise ProviderError("Provider payment identity, currency, or amount does not match.")
+
+    with transaction.atomic():
+        lock_organization(attempt.organization_id)
+        attempt = DisbursementAttempt.objects.select_for_update().get(pk=attempt.pk)
+        payment, _ = DisbursementTransaction.objects.get_or_create(
+            attempt=attempt, defaults={"provider_transaction_id": provider_id, "provider_status": provider_status},
+        )
+        if payment.provider_transaction_id != provider_id:
+            raise ProviderError("Provider payout ID does not match.")
+        if attempt.status == S.REVIEW_REQUIRED:
+            return
+        if attempt.status == S.SUCCEEDED and outcome != "REVERSED":
+            return
+        if attempt.status == S.FAILED and outcome != "SUCCEEDED":
+            return
+        if outcome == "REVERSED" or (attempt.status == S.FAILED and outcome == "SUCCEEDED"):
+            outcome = S.REVIEW_REQUIRED
+        if outcome == S.SUCCEEDED:
+            payment.confirmed_at = timezone.now()
+            if not attempt.configuration.sandbox:
+                try:
+                    with transaction.atomic():
+                        payment.payroll_payment = settle(attempt, utr, timezone.localdate(payment.confirmed_at))
+                except (ValueError, APIException):
+                    outcome = S.REVIEW_REQUIRED
+        payment.provider_status = provider_status
+        payment.provider_reference = utr
+        payment.save()
+        attempt.status = outcome
+        attempt.save(update_fields=["status", "updated_at"])
+        log_activity(user=attempt.requested_by, module="DISBURSEMENTS", action="UPDATE",
+                     object_type="DisbursementAttempt", object_id=attempt.pk,
+                     description=f"Payout status changed to {outcome}.")
+
+
+def settle(attempt, reference, payment_date):
+    source = get_source(attempt.organization_id, attempt.source_type, attempt.source_id)
+    if attempt.source_type == "SALARY":
+        payment = record_payment(
+            source, attempt.amount, payment_date, attempt.payment_mode,
+            transaction_reference=reference, recorded_by=attempt.requested_by, direct_payout=True,
+        )
+        employee_id = source.employee.user_id
+        event, title, kind = "PAYMENT_RECORDED", "Payment received", "payroll_record"
+    else:
+        payment = None
+        source.payment_date = payment_date
+        source.payment_method = attempt.payment_mode.lower()
+        source.updated_by = attempt.requested_by
+        employee_id = None
+        if attempt.source_type == "REIMBURSEMENT":
+            if source.status != "APPROVED" or source.amount != attempt.amount:
+                raise ValueError("Reimbursement changed during payout.")
+            source.status = "PAID"
+            source.payment_reference = reference
+            source.paid_by = attempt.requested_by
+            employee_id = source.employee.user_id
+            event, title, kind = "REIMBURSEMENT_PAID", "Reimbursement paid", "reimbursement"
+        else:
+            if source.payment_status != "unpaid" or source.amount != attempt.amount:
+                raise ValueError("Expense changed during payout.")
+            source.payment_status = "paid"
+            source.reference_number = reference
+        source.save()
+    if employee_id:
+        employee_user = source.employee.user
+        transaction.on_commit(lambda: notify(
+            users=employee_user, event_code=event, title=title,
+            body=f"INR {attempt.amount} was paid.", reference_type=kind,
+            reference_id=source.pk, priority="HIGH",
+        ), robust=True)
+    return payment

@@ -1,0 +1,30 @@
+================================================================================
+DISBURSEMENTS — UI GUIDE (BATCH 19)
+================================================================================
+Who      : Organization admin side
+Apps     : Web panel
+Details  : admin.txt and permission comments in urls.py
+
+PROVIDER SETTINGS
+  Show configuration for users with disbursement.configure. Offer RazorpayX
+  and Cashfree Payouts. Default to sandbox. Use password inputs for secrets.
+  Save selects the provider for the organization. Offer a connection test
+  and display the returned webhook path for setup.
+
+VENDOR FORM
+  Optional fields: bank_account_holder_name, bank_account_number, bank_ifsc, upi_id.
+  On edit, omit untouched fields. Send an empty value only to clear it.
+  Use payout_beneficiary in the detail response for account last four digits
+  and the bank/UPI configured flags.
+
+PAYMENT ACTIONS
+  Keep Manual Pay on the existing endpoints. Show Direct Pay when the user has
+  both disbursement.initiate and the source permission. Show beneficiary,
+  amount, and rail for confirmation. Send one initiation request for each
+  confirmed action and reuse the UUID on a network retry. Poll status using
+  payout_id. The provider supplies the reference and payment date.
+  Show the sandbox label prominently when sandbox is true.
+  For RESERVED, PENDING or UNKNOWN, show processing. For REVIEW_REQUIRED,
+  show that finance must review. For SUCCEEDED, refresh the business record.
+  Handle 409 conflicts on existing Manual Pay and edit/void actions with the
+  backend message. Bulk salary uses bulk-initiate and displays item results.

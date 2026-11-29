@@ -18,3 +18,8 @@ USED BY
 
 ACCESS (batch 4)
   - Menu: vendor.manage. Vendor dropdown in expense forms: expense.manage.
+
+BATCH 19 — PAYOUT DETAILS
+  In the Vendor form, add optional account holder, account number, IFSC and UPI ID.
+  Show configured flags and account last four digits from payout_beneficiary.
+  Never prefill the account input with masked digits. Omit untouched fields.

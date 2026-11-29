@@ -5,6 +5,7 @@ from rest_framework import status
 from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 from rest_framework.views import APIView
+from app.disbursements.services import PayoutConflict, lock_organization, protect_payment
 from .models import (
     Expense,
     ExpenseDocument,
@@ -318,6 +319,7 @@ class ExpenseUpdateAPIView(RequiredPermsMixin, APIView):
         if error_response:
             return error_response
 
+        lock_organization(organization.id)
         expense = (
             Expense.objects.filter(
                 id=expense_id,
@@ -333,6 +335,12 @@ class ExpenseUpdateAPIView(RequiredPermsMixin, APIView):
                 {"status": False, "message": "Expense not found."},
                 status=status.HTTP_404_NOT_FOUND,
             )
+
+        try:
+            for payout_source_id in (expense.pk,):
+                protect_payment(organization.id, "EXPENSE", payout_source_id)
+        except PayoutConflict as exc:
+            return Response({"status": False, "message": str(exc.detail)}, status=status.HTTP_409_CONFLICT)
 
         old_data = {
             "title": expense.title,
@@ -435,6 +443,7 @@ class ExpenseDeactivateAPIView(RequiredPermsMixin, APIView):
         if error_response:
             return error_response
 
+        lock_organization(organization.id)
         expense = Expense.objects.filter(
             id=expense_id,
             organization=organization,
@@ -446,6 +455,12 @@ class ExpenseDeactivateAPIView(RequiredPermsMixin, APIView):
                 {"status": False, "message": "Expense not found."},
                 status=status.HTTP_404_NOT_FOUND,
             )
+
+        try:
+            for payout_source_id in (expense.pk,):
+                protect_payment(organization.id, "EXPENSE", payout_source_id)
+        except PayoutConflict as exc:
+            return Response({"status": False, "message": str(exc.detail)}, status=status.HTTP_409_CONFLICT)
 
         old_data = {"is_active": expense.is_active}
         expense.is_active = False
@@ -705,6 +720,7 @@ class RecurringExpenseUpdateAPIView(RequiredPermsMixin, APIView):
         if error_response:
             return error_response
 
+        lock_organization(organization.id)
         recurring_expense = (
             RecurringExpense.objects.filter(
                 id=recurring_expense_id,
@@ -720,6 +736,12 @@ class RecurringExpenseUpdateAPIView(RequiredPermsMixin, APIView):
                 {"status": False, "message": "Recurring expense not found."},
                 status=status.HTTP_404_NOT_FOUND,
             )
+
+        try:
+            for payout_source_id in recurring_expense.entries.values_list("id", flat=True):
+                protect_payment(organization.id, "RECURRING_EXPENSE", payout_source_id)
+        except PayoutConflict as exc:
+            return Response({"status": False, "message": str(exc.detail)}, status=status.HTTP_409_CONFLICT)
 
         old_data = {
             "title": recurring_expense.title,
@@ -791,6 +813,7 @@ class RecurringExpenseDeactivateAPIView(RequiredPermsMixin, APIView):
         if error_response:
             return error_response
 
+        lock_organization(organization.id)
         recurring_expense = RecurringExpense.objects.filter(
             id=recurring_expense_id,
             organization=organization,
@@ -802,6 +825,12 @@ class RecurringExpenseDeactivateAPIView(RequiredPermsMixin, APIView):
                 {"status": False, "message": "Recurring expense not found."},
                 status=status.HTTP_404_NOT_FOUND,
             )
+
+        try:
+            for payout_source_id in recurring_expense.entries.values_list("id", flat=True):
+                protect_payment(organization.id, "RECURRING_EXPENSE", payout_source_id)
+        except PayoutConflict as exc:
+            return Response({"status": False, "message": str(exc.detail)}, status=status.HTTP_409_CONFLICT)
 
         old_data = {"is_active": recurring_expense.is_active}
         recurring_expense.is_active = False
@@ -931,6 +960,7 @@ class RecurringExpenseEntryUpdateAPIView(RequiredPermsMixin, APIView):
         if error_response:
             return error_response
 
+        lock_organization(organization.id)
         entry = (
             RecurringExpenseEntry.objects.filter(
                 id=entry_id,
@@ -946,6 +976,12 @@ class RecurringExpenseEntryUpdateAPIView(RequiredPermsMixin, APIView):
                 {"status": False, "message": "Recurring expense entry not found."},
                 status=status.HTTP_404_NOT_FOUND,
             )
+
+        try:
+            for payout_source_id in (entry.pk,):
+                protect_payment(organization.id, "RECURRING_EXPENSE", payout_source_id)
+        except PayoutConflict as exc:
+            return Response({"status": False, "message": str(exc.detail)}, status=status.HTTP_409_CONFLICT)
 
         old_data = {
             "recurring_expense": entry.recurring_expense_id,
@@ -1054,6 +1090,7 @@ class RecurringExpenseEntryDeactivateAPIView(RequiredPermsMixin, APIView):
         if error_response:
             return error_response
 
+        lock_organization(organization.id)
         entry = (
             RecurringExpenseEntry.objects.filter(
                 id=entry_id,
@@ -1069,6 +1106,12 @@ class RecurringExpenseEntryDeactivateAPIView(RequiredPermsMixin, APIView):
                 {"status": False, "message": "Recurring expense entry not found."},
                 status=status.HTTP_404_NOT_FOUND,
             )
+
+        try:
+            for payout_source_id in (entry.pk,):
+                protect_payment(organization.id, "RECURRING_EXPENSE", payout_source_id)
+        except PayoutConflict as exc:
+            return Response({"status": False, "message": str(exc.detail)}, status=status.HTTP_409_CONFLICT)
 
         old_data = {
             "recurring_expense": entry.recurring_expense_id,
@@ -1403,6 +1446,7 @@ class EmployeeReimbursementCancelAPIView(APIView):
         if error_response:
             return error_response
 
+        lock_organization(organization.id)
         reimbursement = (
             EmployeeReimbursement.objects.filter(
                 id=reimbursement_id,
@@ -1586,6 +1630,7 @@ class EmployeeReimbursementReviewAPIView(RequiredPermsMixin, APIView):
                 status=status.HTTP_400_BAD_REQUEST,
             )
 
+        lock_organization(organization.id)
         reimbursement = (
             EmployeeReimbursement.objects.filter(
                 id=serializer.validated_data["reimbursement_id"],
@@ -1748,6 +1793,7 @@ class EmployeeReimbursementMarkPaidAPIView(RequiredPermsMixin, APIView):
                 status=status.HTTP_400_BAD_REQUEST,
             )
 
+        lock_organization(organization.id)
         reimbursement = (
             EmployeeReimbursement.objects.filter(
                 id=serializer.validated_data["reimbursement_id"],
@@ -1779,6 +1825,12 @@ class EmployeeReimbursementMarkPaidAPIView(RequiredPermsMixin, APIView):
                 },
                 status=status.HTTP_400_BAD_REQUEST,
             )
+
+        try:
+            for payout_source_id in (reimbursement.pk,):
+                protect_payment(organization.id, "REIMBURSEMENT", payout_source_id)
+        except PayoutConflict as exc:
+            return Response({"status": False, "message": str(exc.detail)}, status=status.HTTP_409_CONFLICT)
 
         old_data = {
             "status": reimbursement.status,

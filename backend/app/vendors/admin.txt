@@ -444,3 +444,12 @@ Missing code -> 403 {"status": false, "message": "You do not have permission to 
 The organization owner has every code. Codes come from the caller's access role.
   create|update|deactivate/      vendor.manage
   list|detail/                   vendor.manage | expense.manage
+
+================================================================================
+BATCH 19 — VENDOR PAYOUT BENEFICIARY
+================================================================================
+POST create/ and update/ accept optional bank_account_holder_name,
+bank_account_number, bank_ifsc and upi_id. Omit an unchanged field.
+Detail, create and update responses expose payout_beneficiary with configured
+flags and account last four digits. Full account numbers and UPI IDs are not
+echoed by these endpoints.

@@ -49,6 +49,9 @@ PERMISSIONS = [
     ("project.manage", "Business", "Manage projects, teams, project heads and tasks"),
     ("payment.manage", "Business", "Manage project payments and invoices"),
 
+    ("disbursement.configure", "Disbursements", "Configure payout provider"),
+    ("disbursement.initiate", "Disbursements", "Initiate direct payouts"),
+
     ("ticket.manage", "Office", "Manage all helpdesk tickets and categories"),
     ("ticket.handle", "Office", "Handle helpdesk tickets of own department"),
     ("asset.view", "Office", "View company assets"),

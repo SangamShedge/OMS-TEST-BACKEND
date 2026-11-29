@@ -1,0 +1,65 @@
+================================================================================
+DISBURSEMENTS — ADMIN API REFERENCE (BATCH 19)
+================================================================================
+
+Base URL   : /disbursements/
+Method     : POST
+Auth       : Bearer token for #A endpoints. Verified provider signature for webhook.
+Envelope   : {"status": true|false, "message": "...", "data": {...}, "errors": {...}}
+Organization: Pass organization_id when the user has multiple active memberships.
+
+SETUP
+  1. Add DISBURSEMENTS_ENCRYPTION_KEY to backend/.env. Generate a Fernet key
+     with: python -c "from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())"
+     Use the same key in web, Celery worker, and Beat deployments.
+  2. Run migrations. Grant disbursement.configure and disbursement.initiate
+     explicitly to the appropriate custom access roles.
+  3. Save a sandbox provider, run the connection test, then register the
+     returned webhook_path at the provider using your backend HTTPS origin.
+  4. Keep DISBURSEMENTS_LIVE_ENABLED=False until provider sandbox tests pass
+     and live credentials, funding source, and webhook are provisioned.
+
+CONFIG/SAVE  #A  perm: disbursement.configure
+  {"provider":"RAZORPAYX","sandbox":true,"api_key":"rzp_test_...",
+   "api_secret":"...","webhook_secret":"...","account_number":"..."}
+  RazorpayX account_number is the payout debit account number.
+  Cashfree provider value is CASHFREE. account_number is its fundsource_id.
+  Include connection_test_beneficiary_id for a known Cashfree beneficiary.
+  For Cashfree v2 callbacks use the oldest active client secret for webhook_secret.
+  Response returns provider, sandbox, webhook_path. Secrets are write-only.
+  Saving selects the new configuration. Keep older webhook URLs registered
+  while payouts created under those configurations still need reconciliation.
+
+CONFIG/TEST  #A  perm: disbursement.configure
+  Body: {} or {"organization_id": 3}. Read-only provider credential check.
+  This check alone does not establish that funding or transfer rails are enabled.
+
+INITIATE  #A  perm: disbursement.initiate + source permission
+  Header: Idempotency-Key: 77e88e89-47cd-4a70-ad45-22cd87e76241
+  {"source_type":"EXPENSE","source_id":125,"payment_mode":"BANK_TRANSFER"}
+  SALARY uses payroll.finalize. EXPENSE and RECURRING_EXPENSE use expense.manage.
+  REIMBURSEMENT uses reimbursement.pay and forbids self-payment.
+  Recurring expenses use the monthly entry ID. Expenses require a linked active vendor.
+  Salary can specify amount for partial payment. Other sources use their full amount.
+  BANK_TRANSFER uses IMPS. UPI needs a saved vendor or reimbursement UPI ID.
+  Returns 202 with data.payout_id for new payouts, 200 for an identical retry,
+  and 409 if the key was already used with different details.
+
+BULK-INITIATE  #A  perm: disbursement.initiate + payroll.finalize
+  {"items":[{"source_id":125,"payment_mode":"BANK_TRANSFER",
+             "idempotency_key":"77e88e89-47cd-4a70-ad45-22cd87e76241"}]}
+  Up to 100 salary items. Each item is accepted or rejected independently.
+
+STATUS  #A  perm: source permission
+  {"payout_id":"<uuid>"}
+  Status: RESERVED, PENDING, UNKNOWN, SUCCEEDED, FAILED, REVIEW_REQUIRED.
+  UNKNOWN means the transfer outcome is unconfirmed. Do not submit a new payout.
+  REVIEW_REQUIRED needs finance reconciliation before another payment.
+  Sandbox payouts exercise the provider flow without settling ERP records.
+
+WEBHOOK  #PUB  verified provider signature
+  Use the configuration-specific webhook_path. Payout callbacks are reconciled
+  against the current provider status before updating business payment records.
+
+LOCAL TEST
+  python manage.py shell -c "exec(open('scripts/test_batch19.py').read())"

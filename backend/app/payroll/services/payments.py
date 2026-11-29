@@ -61,6 +61,7 @@ def record_payment(
     transaction_reference=None,
     notes=None,
     recorded_by=None,
+    direct_payout=False,
 ):
     """
     Record a payment against a FINALIZED payroll record.
@@ -73,6 +74,9 @@ def record_payment(
     """
     from ..models import PayrollRecord
 
+    from app.disbursements.services import OPEN, PayoutConflict, attempts_for, lock_organization
+
+    lock_organization(payroll_record.organization_id)
     locked = PayrollRecord.objects.select_for_update().get(
         pk=payroll_record.pk,
     )
@@ -106,6 +110,13 @@ def record_payment(
         or ZERO
     )
     remaining = q2(payroll_record.net - already_paid)
+
+    if not direct_payout:
+        reserved = attempts_for(payroll_record.organization_id, "SALARY", payroll_record.pk).filter(
+            status__in=OPEN,
+        ).aggregate(total=Sum("amount"))["total"] or ZERO
+        if reserved and amount > remaining - reserved:
+            raise PayoutConflict("A pending direct payout reserves part of this payroll balance.")
 
     if amount > remaining:
         raise ValueError(
@@ -161,6 +172,9 @@ def bulk_record_payment_for_run(
 
     Per-record errors are collected and returned; successful payments commit.
     """
+    from app.disbursements.services import PayoutConflict, lock_organization
+
+    lock_organization(payroll_run.organization_id)
     if payroll_run.status != "FINALIZED":
         raise ValueError(
             "Bulk payment is only allowed on FINALIZED payroll runs."
@@ -199,7 +213,7 @@ def bulk_record_payment_for_run(
                 recorded_by=recorded_by,
             )
             payments.append(payment)
-        except ValueError as exc:
+        except (ValueError, PayoutConflict) as exc:
             errors.append({
                 "record_id": record.id,
                 "employee_id": record.employee_id,
