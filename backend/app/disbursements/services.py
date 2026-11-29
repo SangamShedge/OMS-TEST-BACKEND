@@ -1,4 +1,6 @@
 import logging
+import re
+from decimal import InvalidOperation
 
 from django.conf import settings
 from django.db import transaction
@@ -72,12 +74,12 @@ def get_source(organization_id, kind, source_id):
 
 def get_payable_and_beneficiary(request, organization, kind, source, mode):
     employee = kind in {"SALARY", "REIMBURSEMENT"}
-    upi = ""
     if kind == "SALARY":
         if source.payroll_run.status != "FINALIZED" or source.generation_status != "GENERATED":
             raise ValidationError("A generated record in a finalized payroll run is required.")
         payable = source.net - (source.payments.aggregate(total=Sum("amount"))["total"] or 0)
         payee = source.employee
+        upi = payee.upi_id
     elif kind == "REIMBURSEMENT":
         own_employee = get_user_employee(request.user, organization)
         if own_employee and own_employee.id == source.employee_id:
@@ -86,25 +88,28 @@ def get_payable_and_beneficiary(request, organization, kind, source, mode):
             raise ValidationError("An active approved reimbursement is required.")
         payable = source.amount
         payee = source.employee
-        upi = source.payee_upi_id or ""
+        upi = (source.payee_upi_id or "").strip() or payee.upi_id
     else:
         parent = source.recurring_expense if kind == "RECURRING_EXPENSE" else source
         if not source.is_active or not parent.is_active or source.payment_status != "unpaid":
             raise ValidationError("An active unpaid expense is required.")
         payable = source.amount
         payee = parent.vendor
-        if not payee or not payee.is_active or payee.organization_id != organization.id:
-            raise ValidationError("An active linked vendor is required.")
+        if payee is None:
+            raise ValidationError({"beneficiary": "No payout beneficiary is saved. Link a vendor with payout details or record an external payment using Manual Pay."})
+        if not payee.is_active or payee.organization_id != organization.id:
+            raise ValidationError({"beneficiary": "The linked vendor must be active and belong to this organization."})
         upi = payee.upi_id
 
     if employee:
         name = f"{payee.first_name} {payee.last_name}".strip()
     else:
         name = (payee.bank_account_holder_name if mode == "BANK_TRANSFER" else "") or payee.vendor_name
-    account = payee.bank_account_number or ""
-    ifsc = payee.bank_ifsc or ""
-    if mode == "UPI" and not upi:
-        raise ValidationError("A saved UPI ID is required for this beneficiary.")
+    upi = (upi or "").strip()
+    account = (payee.bank_account_number or "").strip()
+    ifsc = (payee.bank_ifsc or "").strip().upper()
+    if mode == "UPI" and not re.fullmatch(r"[A-Za-z0-9._-]+@[A-Za-z0-9]+", upi):
+        raise ValidationError({"beneficiary": "A valid saved UPI ID is required for this beneficiary."})
     if mode == "BANK_TRANSFER" and (
         not account or not ifsc or (not employee and not payee.bank_account_holder_name)
     ):
@@ -170,7 +175,12 @@ def enqueue(attempt_id):
 def apply_provider_response(attempt, provider, payload):
     if not payload:
         return
-    reference, provider_id, provider_status, outcome, utr, amount, currency = provider.normalize(payload)
+    try:
+        reference, provider_id, provider_status, outcome, utr, amount, currency = provider.normalize(payload)
+    except (InvalidOperation, KeyError, TypeError, ValueError) as exc:
+        raise ProviderError("Invalid provider payout response.") from exc
+    if outcome not in {S.PENDING, S.SUCCEEDED, S.FAILED, "REVERSED"}:
+        raise ProviderError("Invalid provider payout outcome.")
     if reference != attempt.id.hex or amount != attempt.amount or currency != "INR" or not provider_id:
         raise ProviderError("Provider payment identity, currency, or amount does not match.")
 
@@ -186,7 +196,7 @@ def apply_provider_response(attempt, provider, payload):
             return
         if attempt.status == S.SUCCEEDED and outcome != "REVERSED":
             return
-        if attempt.status == S.FAILED and outcome != "SUCCEEDED":
+        if attempt.status == S.FAILED and outcome not in {S.SUCCEEDED, "REVERSED"}:
             return
         if outcome == "REVERSED" or (attempt.status == S.FAILED and outcome == "SUCCEEDED"):
             outcome = S.REVIEW_REQUIRED
@@ -218,6 +228,10 @@ def settle(attempt, reference, payment_date):
         employee_id = source.employee.user_id
         event, title, kind = "PAYMENT_RECORDED", "Payment received", "payroll_record"
     else:
+        if not source.is_active or (
+            attempt.source_type == "RECURRING_EXPENSE" and not source.recurring_expense.is_active
+        ):
+            raise ValueError("The payout source became inactive.")
         payment = None
         source.payment_date = payment_date
         source.payment_method = attempt.payment_mode.lower()

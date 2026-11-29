@@ -69,7 +69,8 @@ def record_payment(
     Validates:
       - parent run is FINALIZED
       - record generation_status is GENERATED
-      - record has bank details for BANK_TRANSFER / UPI / CHEQUE
+      - manual BANK_TRANSFER / UPI / CHEQUE records require bank details
+      - direct payouts use a beneficiary validated and captured at initiation
       - amount > 0 and does not exceed remaining balance
     """
     from ..models import PayrollRecord
@@ -92,7 +93,7 @@ def record_payment(
             "Cannot record a payment for a non-generated record."
         )
 
-    if payment_mode in {"BANK_TRANSFER", "UPI", "CHEQUE"}:
+    if not direct_payout and payment_mode in {"BANK_TRANSFER", "UPI", "CHEQUE"}:
         employee = payroll_record.employee
         if not employee.bank_account_number or not employee.bank_ifsc:
             raise ValueError(

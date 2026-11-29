@@ -63,3 +63,10 @@ WEBHOOK  #PUB  verified provider signature
 
 LOCAL TEST
   python manage.py shell -c "exec(open('scripts/test_batch19.py').read())"
+
+BENEFICIARIES
+  Salary UPI uses Employee.upi_id and requires no bank account details.
+  Reimbursement UPI uses the claim's UPI ID, falling back to the employee's.
+  Expense payouts use the linked vendor's saved details. The current expense
+  model and initiation payload have no standalone beneficiary fields. Link a
+  vendor to use Direct Pay, or use Manual Pay for an external payment.

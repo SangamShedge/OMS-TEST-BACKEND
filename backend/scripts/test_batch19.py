@@ -18,6 +18,8 @@ from app.accounts.models import Organization, OrganizationMembership, Permission
 from app.disbursements.models import DisbursementAttempt, OrganizationPaymentConfiguration
 from app.disbursements.providers.cashfree import Cashfree
 from app.disbursements.providers.base import ProviderError
+from app.disbursements.providers import decrypt, get_provider
+from app.disbursements.services import apply_provider_response
 from app.disbursements.tasks import submit_disbursement
 from app.employees.models import Employee
 from app.expenses.models import EmployeeReimbursement, Expense, RecurringExpense, RecurringExpenseEntry
@@ -100,6 +102,11 @@ def run():
     assert payout["payout_id"] == same["payout_id"]
     initiate({**payload, "payment_mode": "BANK_TRANSFER"}, 409, "idempotency payload conflict")
     initiate(payload, 409, "pending expense reserves full amount", str(uuid4()))
+    expense.vendor = None
+    expense.save(update_fields=["vendor"])
+    initiate(payload, 400, "expense without vendor has no payable beneficiary", str(uuid4()))
+    expense.vendor = vendor
+    expense.save(update_fields=["vendor"])
     status_data = {"payout_id": payout["payout_id"]}
     expect(outsider.post("/disbursements/status/", status_data, format="json"), 404, "organization isolation")
 
@@ -135,7 +142,7 @@ def run():
     }, format="json"), 200, "select separate live configuration")
     employee = Employee.objects.create(
         organization=org, employee_code=f"B19-{tag}", first_name="Test", last_name="Employee",
-        joining_date=date(2026, 10, 1), bank_account_number="123456789", bank_ifsc="SBIN0000001",
+        joining_date=date(2026, 10, 1), upi_id="employee@mock",
     )
     payroll = PayrollRun.objects.create(
         organization=org, period_start=date(2026, 11, 1), period_end=date(2026, 11, 30), status="FINALIZED",
@@ -144,11 +151,24 @@ def run():
         organization=org, payroll_run=payroll, employee=employee, net=100,
     )
     payout = initiate({
-        "source_type": "SALARY", "source_id": record.pk, "payment_mode": "BANK_TRANSFER",
-    }, 202, "reserve salary payout", str(uuid4()))
+        "source_type": "SALARY", "source_id": record.pk, "payment_mode": "UPI",
+    }, 202, "reserve salary UPI payout without bank details", str(uuid4()))
+    salary_attempt = DisbursementAttempt.objects.get(pk=payout["payout_id"])
+    assert decrypt(salary_attempt.encrypted_beneficiary)["upi_id"] == "employee@mock"
+    mismatched = {
+        "id": "pout_salary", "reference_id": salary_attempt.pk.hex, "amount": 10001,
+        "currency": "INR", "status": "processed",
+    }
+    try:
+        apply_provider_response(salary_attempt, get_provider(salary_attempt.configuration), mismatched)
+    except ProviderError:
+        assert record.payments.count() == 0
+        print("PASS provider amount mismatch cannot settle a payout")
+    else:
+        raise AssertionError("Accepted an incorrect provider amount")
     expect(client.post("/payroll/payments/record/", {
         "payroll_record_id": record.pk, "amount": 100, "payment_date": "2026-11-29",
-        "payment_mode": "BANK_TRANSFER",
+        "payment_mode": "CASH",
     }, format="json"), 409, "pending direct payout blocks duplicate manual pay")
     confirm(payout, 10000, config_data["webhook_path"], "pout_salary", "salary")
     assert record.payments.count() == 1
@@ -156,6 +176,9 @@ def run():
         "payment_id": record.payments.get().pk, "reason": "Test",
     }, format="json"), 409, "provider-backed salary payment cannot be manually voided")
 
+    employee.bank_account_number = "123456789"
+    employee.bank_ifsc = "SBIN0000001"
+    employee.save(update_fields=["bank_account_number", "bank_ifsc"])
     reimbursement = EmployeeReimbursement.objects.create(
         organization=org, employee=employee, reimbursement_number=f"B19-R-{tag}",
         title="Test claim", expense_type="travel", expense_date=date(2026, 11, 1),
