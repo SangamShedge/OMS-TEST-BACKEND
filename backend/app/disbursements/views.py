@@ -22,7 +22,8 @@ from .serializers import (
     InitiateDisbursementSerializer,
 )
 from .services import SOURCE_PERMISSIONS, apply_provider_response, enqueue, lock_organization, reserve
-from .dispatcher import broker_available, reconcile_attempt, sweep_organization
+from . import dispatcher
+from .dispatcher import reconcile_attempt, sweep_organization
 
 
 def success(message, data, code=200):
@@ -172,7 +173,7 @@ class BulkInitiateDisbursementAPIView(DisbursementAPIView):
         serializer.is_valid(raise_exception=True)
         from .dispatcher import INLINE_BULK_LIMIT, dispatch_disbursement
 
-        broker_ok = broker_available()           # checked once for the whole batch
+        broker_ok = dispatcher.broker_available()   # checked once for the whole batch
         inline_left = INLINE_BULK_LIMIT()
         results = []
         for item in serializer.validated_data["items"]:
