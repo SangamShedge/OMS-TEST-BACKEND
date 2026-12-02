@@ -148,7 +148,13 @@ def reconcile_due(organization_id=None, limit=100, force=False):
     attempts = list(qs.select_related("configuration", "disbursementtransaction").order_by("updated_at")[:limit])
     results = {}
     for attempt in attempts:
-        results[str(attempt.pk)] = reconcile_attempt(attempt, force=force)
+        # One bad payout (e.g. credentials saved with an older encryption key,
+        # provider down) must not stop the sweep for the others.
+        try:
+            results[str(attempt.pk)] = reconcile_attempt(attempt, force=force)
+        except Exception as exc:
+            logger.warning("Payout %s skipped by the sweep: %s", attempt.pk, exc.__class__.__name__)
+            results[str(attempt.pk)] = f"ERROR: {exc.__class__.__name__}"
     return results
 
 

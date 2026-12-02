@@ -125,7 +125,7 @@ def run():
     DisbursementAttempt.objects.filter(pk=pid).update(updated_at=timezone.now() - timedelta(minutes=5))
     with patch(f"{RZ}.fetch", side_effect=lambda a, pid_: processed(a)):
         out = io.StringIO()
-        call_command("reconcile_disbursements", stdout=out)
+        call_command("reconcile_disbursements", "--organization", str(org.id), stdout=out)
     e2.refresh_from_db()
     check("management command (no Celery Beat) reconciles PENDING -> SUCCEEDED",
           DisbursementAttempt.objects.get(pk=pid).status == "SUCCEEDED" and e2.payment_status == "paid",
@@ -142,11 +142,11 @@ def run():
     a3 = DisbursementAttempt.objects.get(source_type="EXPENSE", source_id=e3.pk)
     check("submit crash leaves UNKNOWN (claimed, never re-submitted)", a3.status == "UNKNOWN", a3.status)
     with patch(f"{RZ}.fetch", return_value=None), patch(f"{RZ}.submit") as submit:
-        reconcile_due(force=True)
+        reconcile_due(organization_id=org.id, force=True)
         check("UNKNOWN younger than 30 min stays UNKNOWN", DisbursementAttempt.objects.get(pk=a3.pk).status
               == "UNKNOWN" and submit.call_count == 0)
         DisbursementAttempt.objects.filter(pk=a3.pk).update(created_at=timezone.now() - timedelta(minutes=31))
-        reconcile_due(force=True)
+        reconcile_due(organization_id=org.id, force=True)
     check("provider has no record after 30 min -> REVIEW_REQUIRED (no auto re-submit)",
           DisbursementAttempt.objects.get(pk=a3.pk).status == "REVIEW_REQUIRED" and submit.call_count == 0)
 
@@ -224,7 +224,7 @@ def run():
     check("bulk, Redis down: first inline (SUCCEEDED), second left RESERVED for the sweep",
           s == 202 and states == ["SUCCEEDED", "RESERVED"] and submit.call_count == 1, b)
     with patch(f"{RZ}.submit", side_effect=processed):
-        reconcile_due(force=True)
+        reconcile_due(organization_id=org.id, force=True)
     check("sweep submits the rest", recs[1].payments.count() == 1)
 
     # ================= 6. List
@@ -243,6 +243,25 @@ def run():
     check("bad status -> 400", s == 400, b)
     s, b = post(M, "disbursements/list/")
     check("member without any source permission -> 403", s == 403, b)
+
+    # ================= 6b. One unreadable payout does not stop the sweep
+    e9 = expense(9)
+    with patch(f"{DP}.broker_available", return_value=True), patch(f"{DP}._queue"):
+        s, b = initiate("EXPENSE", e9.pk)
+    bad = DisbursementAttempt.objects.get(pk=b["data"]["payout_id"])
+    from app.disbursements.models import OrganizationPaymentConfiguration
+    other_cfg = OrganizationPaymentConfiguration.objects.create(
+        organization=org, provider="RAZORPAYX", encrypted_credentials="not-a-valid-token", sandbox=False)
+    DisbursementAttempt.objects.filter(pk=bad.pk).update(configuration=other_cfg)
+    e10 = expense(10)
+    with patch(f"{DP}.broker_available", return_value=True), patch(f"{DP}._queue"):
+        s, b = initiate("EXPENSE", e10.pk)
+    good_id = b["data"]["payout_id"]
+    with patch(f"{RZ}.submit", side_effect=processed):
+        res = reconcile_due(organization_id=org.id, force=True)
+    check("unreadable credentials on one payout: reported, others still processed",
+          str(res.get(str(bad.pk), "")).startswith("ERROR") and
+          DisbursementAttempt.objects.get(pk=good_id).status == "SUCCEEDED", res)
 
     # ================= 7. Throttles
     from app.attendance.views import KioskLoginAPIView, KioskPunchAPIView
