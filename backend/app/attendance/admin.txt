@@ -761,3 +761,6 @@ POST /attendance/corrections/cancel/            (#E; only the requester)
   for the request) is removed.
   200 { "withdrawn_correction_ids": [77, 78], "attendance_record_removed": true }
   400 "Only pending corrections can be withdrawn."  403 not your request.  404 not found.
+
+RATE LIMITS (batch 19 v2): kiosk/punch/ has no rate limit (one tablet sends
+many punches from one IP); kiosk/login/ allows 30 per minute per IP.

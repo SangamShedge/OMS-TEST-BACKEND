@@ -14,6 +14,7 @@ from rest_framework.parsers import (
 from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 from rest_framework.views import APIView
+from rest_framework.throttling import AnonRateThrottle
 
 from common.services import get_user_organization
 from common.permissions import (
@@ -2367,6 +2368,7 @@ class AttendanceDeviceDeactivateAPIView(AttendanceDeviceBaseAPIView):
 class KioskBaseAPIView(APIView):
     authentication_classes = []        # device token, not a user JWT
     permission_classes = []
+    throttle_classes = []              # one tablet = many punches from one IP; device token protects it
     parser_classes = [JSONParser, FormParser, MultiPartParser]
 
     def fail(self, message, http_status=status.HTTP_400_BAD_REQUEST, errors=None):
@@ -2395,7 +2397,14 @@ class KioskBaseAPIView(APIView):
 # KIOSK — LOGIN
 # =========================================================
 
+class KioskLoginThrottle(AnonRateThrottle):
+    """Kiosk login only: device password guessing is also locked after 5 tries (423)."""
+    scope = "kiosk_login"
+    rate = "30/minute"
+
+
 class KioskLoginAPIView(KioskBaseAPIView):
+    throttle_classes = [KioskLoginThrottle]
 
     def post(self, request):
         serializer = KioskLoginSerializer(data=request.data)

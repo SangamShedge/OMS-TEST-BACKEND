@@ -3,9 +3,9 @@
 python manage.py createsuperuser
 
 Username: admin                         
-Email: sravanfakesinha@gmail.com
-Password: Sravan@123
-Password (again): Sravan@123
+Email: admin@gmail.com
+Password: admin@123
+Password (again): admin@123
 
 
 

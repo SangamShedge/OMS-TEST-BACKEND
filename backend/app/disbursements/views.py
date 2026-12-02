@@ -22,6 +22,7 @@ from .serializers import (
     InitiateDisbursementSerializer,
 )
 from .services import SOURCE_PERMISSIONS, apply_provider_response, enqueue, lock_organization, reserve
+from .dispatcher import broker_available, reconcile_attempt, sweep_organization
 
 
 def success(message, data, code=200):
@@ -55,6 +56,8 @@ def serialize_attempt(attempt):
         "sandbox": attempt.configuration.sandbox,
         "status": attempt.status,
         "provider_reference": payment.provider_reference if payment else "",
+        "created_at": attempt.created_at.isoformat() if attempt.created_at else None,
+        "updated_at": attempt.updated_at.isoformat() if attempt.updated_at else None,
     }
 
 
@@ -148,7 +151,11 @@ class InitiateDisbursementAPIView(DisbursementAPIView):
             raise ValidationError("Idempotency-Key must be a UUID.") from exc
         attempt, created = reserve(request, organization, serializer.validated_data, key)
         if created:
-            transaction.on_commit(lambda: enqueue(attempt.pk))
+            # Celery when Redis answers, otherwise submitted right here (batch 19 v2).
+            enqueue(attempt.pk)
+            attempt = DisbursementAttempt.objects.select_related(
+                "configuration", "disbursementtransaction").get(pk=attempt.pk)
+        sweep_organization(organization.id)
         return success("Payout accepted." if created else "Existing payout.", serialize_attempt(attempt), 202 if created else 200)
 
 
@@ -163,6 +170,10 @@ class BulkInitiateDisbursementAPIView(DisbursementAPIView):
             return failure("Payroll payment permission is required.", 403)
         serializer = BulkDisbursementSerializer(data=request.data)
         serializer.is_valid(raise_exception=True)
+        from .dispatcher import INLINE_BULK_LIMIT, dispatch_disbursement
+
+        broker_ok = broker_available()           # checked once for the whole batch
+        inline_left = INLINE_BULK_LIMIT()
         results = []
         for item in serializer.validated_data["items"]:
             try:
@@ -171,7 +182,15 @@ class BulkInitiateDisbursementAPIView(DisbursementAPIView):
                 results.append({"source_id": item["source_id"], "status_code": exc.status_code, "error": exc.detail})
                 continue
             if created:
-                transaction.on_commit(lambda attempt_id=attempt.pk: enqueue(attempt_id))
+                if broker_ok or inline_left > 0:
+                    try:
+                        if dispatch_disbursement(attempt.pk, broker_ok=broker_ok) == "inline":
+                            inline_left -= 1
+                    except Exception:
+                        pass                     # stays RESERVED; the sweep submits it
+                # Redis down and inline limit reached: stays RESERVED for the sweep.
+                attempt = DisbursementAttempt.objects.select_related(
+                    "configuration", "disbursementtransaction").get(pk=attempt.pk)
             results.append(serialize_attempt(attempt))
         return success("Bulk payout request handled.", {"items": results}, 202)
 
@@ -190,12 +209,18 @@ class DisbursementStatusAPIView(DisbursementAPIView):
             return failure("Payout not found.", 404)
         if not has_perm(request, organization, SOURCE_PERMISSIONS[attempt.source_type]):
             return failure("You do not have permission for this payment source.", 403)
+        # Self-healing: submit / re-check this payout if the worker or Beat is not running.
+        reconcile_attempt(attempt)
+        sweep_organization(organization.id)
+        attempt = DisbursementAttempt.objects.select_related(
+            "configuration", "disbursementtransaction").get(pk=attempt.pk)
         return success("Payout status.", serialize_attempt(attempt))
 
 
 class DisbursementWebhookAPIView(APIView):
     authentication_classes = []
     permission_classes = [AllowAny]
+    throttle_classes = []        # provider callbacks; the signature is the protection
 
     def post(self, request):
         try:
@@ -225,3 +250,106 @@ class DisbursementWebhookAPIView(APIView):
         except (ValueError, KeyError, TypeError, AttributeError):
             return failure("Invalid payout webhook data.")
         return success("Webhook received.", {})
+
+
+# =========================================================
+# BATCH 19 v2 — LIST + FINANCE REVIEW
+# =========================================================
+
+class DisbursementListAPIView(DisbursementAPIView):
+    """Payout history. Only source types the caller may pay are listed."""
+
+    def post(self, request):
+        from datetime import datetime, time
+
+        from django.utils import timezone
+        from django.utils.dateparse import parse_date
+
+        organization, error = get_user_organization(request)
+        if error:
+            return error
+        allowed = [k for k, code in SOURCE_PERMISSIONS.items() if has_perm(request, organization, code)]
+        if not allowed:
+            return failure("You do not have permission to view payouts.", 403)
+        sweep_organization(organization.id)
+
+        data = request.data
+        qs = DisbursementAttempt.objects.filter(organization=organization, source_type__in=allowed)
+        source_type = (data.get("source_type") or "").upper()
+        if source_type:
+            if source_type not in SOURCE_PERMISSIONS:
+                return failure("Invalid source_type.", errors={"source_type": list(SOURCE_PERMISSIONS)})
+            qs = qs.filter(source_type=source_type)
+        if data.get("source_id"):
+            try:
+                qs = qs.filter(source_id=int(data.get("source_id")))
+            except (TypeError, ValueError):
+                return failure("source_id must be a number.")
+        statuses = data.get("status")
+        if statuses:
+            statuses = [statuses] if isinstance(statuses, str) else list(statuses)
+            bad = [x for x in statuses if x not in DisbursementAttempt.Status.values]
+            if bad:
+                return failure("Invalid status.", errors={"status": DisbursementAttempt.Status.values})
+            qs = qs.filter(status__in=statuses)
+        if "sandbox" in data and data.get("sandbox") not in (None, ""):
+            qs = qs.filter(configuration__sandbox=str(data.get("sandbox")).lower() in ("true", "1", "yes"))
+        tz = timezone.get_current_timezone()
+        for field, op in (("from_date", "gte"), ("to_date", "lt")):
+            if data.get(field):
+                day = parse_date(str(data.get(field)))
+                if day is None:
+                    return failure(f"{field} must be YYYY-MM-DD.")
+                if field == "to_date":
+                    from datetime import timedelta
+                    day = day + timedelta(days=1)
+                bound = timezone.make_aware(datetime.combine(day, time.min), tz)
+                qs = qs.filter(**{f"created_at__{op}": bound})
+        try:
+            page = max(int(data.get("page") or 1), 1)
+            size = min(max(int(data.get("page_size") or 50), 1), 200)
+        except (TypeError, ValueError):
+            return failure("page and page_size must be numbers.")
+        total = qs.count()
+        rows = qs.select_related("configuration", "disbursementtransaction", "requested_by") \
+            .order_by("-created_at")[(page - 1) * size: page * size]
+        items = []
+        for attempt in rows:
+            item = serialize_attempt(attempt)
+            user = attempt.requested_by
+            item["requested_by"] = {"id": user.id, "name": (f"{user.first_name} {user.last_name}".strip()
+                                                             or user.username)} if user else None
+            items.append(item)
+        return success("Payouts.", {
+            "items": items,
+            "pagination": {"page": page, "page_size": size, "total": total,
+                           "total_pages": (total + size - 1) // size if total else 0},
+        })
+
+
+class DisbursementReviewResolveAPIView(DisbursementAPIView):
+    required_perms = ("disbursement.initiate",)
+
+    def post(self, request):
+        from .services import resolve_review
+
+        organization, error = get_user_organization(request)
+        if error:
+            return error
+        data = request.data
+        try:
+            attempt_id = UUID(str(data.get("payout_id") or ""))
+        except ValueError:
+            return failure("payout_id must be a UUID.")
+        outcome = str(data.get("outcome") or "").upper()
+        if outcome not in ("SUCCEEDED", "FAILED"):
+            return failure("outcome must be SUCCEEDED or FAILED.")
+        reason = (data.get("reason") or "").strip()
+        if not reason:
+            return failure("reason is required.")
+        attempt, changed = resolve_review(request, organization, attempt_id, outcome, reason,
+                                          (data.get("reference") or "").strip())
+        attempt = DisbursementAttempt.objects.select_related(
+            "configuration", "disbursementtransaction").get(pk=attempt.pk)
+        return success("Payout review resolved.", {**serialize_attempt(attempt), "erp_change": changed})
+

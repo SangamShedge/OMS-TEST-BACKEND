@@ -77,3 +77,61 @@ BENEFICIARIES
   Expense payouts use the linked vendor's saved details. The current expense
   model and initiation payload have no standalone beneficiary fields. Link a
   vendor to use Direct Pay, or use Manual Pay for an external payment.
+
+
+================================================================================
+BATCH 19 v2 — DIRECT PAY WITH OR WITHOUT REDIS / CELERY
+================================================================================
+How a payout is submitted (app/disbursements/dispatcher.py):
+  Redis answers (2 s check)  -> queued for the Celery worker (as before)
+  Redis down / slow          -> submitted to the provider inside the request;
+                                initiate returns the real status (PENDING /
+                                SUCCEEDED / FAILED) instead of RESERVED
+  Redis up but worker down   -> stays RESERVED; after 60 s the sweep submits it
+Sweep (same code everywhere, at most once a minute per organization):
+  - Celery Beat reconcile_disbursements (every 120 s) when Beat runs
+  - initiate / bulk-initiate / status / list API calls (self-healing)
+  - python manage.py reconcile_disbursements            one pass (cron)
+    python manage.py reconcile_disbursements --loop 120 keep running (systemd)
+    python manage.py reconcile_disbursements --now      ignore grace periods
+Never paid twice: whoever moves RESERVED -> UNKNOWN under the row lock submits;
+everyone else only re-checks the provider. UNKNOWN is never re-submitted: if
+the provider still has no record after 30 minutes it becomes REVIEW_REQUIRED.
+Bulk with Redis down: the first 25 items are submitted inline, the rest stay
+RESERVED and the sweep submits them.
+Optional settings (defaults): DISBURSEMENTS_RESERVED_GRACE_SECONDS=60,
+DISBURSEMENTS_RECHECK_SECONDS=120, DISBURSEMENTS_UNKNOWN_REVIEW_MINUTES=30,
+DISBURSEMENTS_SWEEP_SECONDS=60, DISBURSEMENTS_BROKER_TIMEOUT_SECONDS=2,
+DISBURSEMENTS_INLINE_BULK_LIMIT=25.
+
+STATUS  (changed)  same request; also submits / re-checks this payout when it
+  is due (worker or Beat not running). Response adds created_at, updated_at.
+
+LIST  #A  perm: any source permission (only those source types are returned)
+  {"source_type"?: "SALARY|EXPENSE|REIMBURSEMENT|RECURRING_EXPENSE",
+   "source_id"?: 125, "status"?: "PENDING" or ["UNKNOWN","REVIEW_REQUIRED"],
+   "sandbox"?: false, "from_date"?: "2026-12-01", "to_date"?: "2026-12-31",
+   "page"?: 1, "page_size"?: 50 (max 200)}
+  200 {"items": [{payout_id, source_type, source_id, amount, payment_mode,
+        provider, sandbox, status, provider_reference, created_at, updated_at,
+        requested_by {id, name}}], "pagination": {page, page_size, total, total_pages}}
+
+REVIEW/RESOLVE  #A  perm: disbursement.initiate + source permission
+  {"payout_id": "<uuid>", "outcome": "SUCCEEDED" | "FAILED",
+   "reason": "Checked bank statement", "reference"?: "UTR..."}
+  Only REVIEW_REQUIRED payouts (reversed, failed-then-succeeded, or unknown to
+  the provider after 30 min).
+  SUCCEEDED: money reached the payee. If the ERP record is not paid yet it is
+             recorded now (salary payment / expense paid / reimbursement PAID);
+             needs a reference (UTR) when the provider gave none.
+  FAILED:    money did not reach the payee or came back. A recorded payment is
+             removed (salary payment deleted, expense back to unpaid,
+             reimbursement back to APPROVED) so it can be paid again.
+  200 -> payout + "erp_change": "payment recorded" | "payment removed" | "no ERP change"
+  400 not REVIEW_REQUIRED / bad outcome / no reason / UTR missing; 403; 404.
+  Reason and decision are in the activity log.
+
+RATE LIMITS
+  attendance/kiosk/punch/ and disbursements/webhook/: no rate limit (device
+  token / provider signature protect them). attendance/kiosk/login/: 30/minute
+  per IP (plus the 5-wrong-password lock).

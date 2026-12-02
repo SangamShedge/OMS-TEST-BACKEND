@@ -32,3 +32,13 @@ PAYMENT ACTIONS
   show that finance must review. For SUCCEEDED, refresh the business record.
   Handle 409 conflicts on existing Manual Pay and edit/void actions with the
   backend message. Bulk salary uses bulk-initiate and displays item results.
+
+BATCH 19 v2
+  - After initiate, show the returned status: with Redis down it can already be
+    PENDING / SUCCEEDED / FAILED. Keep polling status/ while RESERVED, PENDING
+    or UNKNOWN (polling also moves stuck payouts forward).
+  - Payout history page and the payout badge on a salary record / expense /
+    reimbursement: list/ with source_type + source_id.
+  - REVIEW_REQUIRED rows: "Resolve" -> dialog: "Money reached the payee"
+    (SUCCEEDED, ask UTR if provider_reference is empty) or "Money not received /
+    returned" (FAILED) + reason -> review/resolve/.

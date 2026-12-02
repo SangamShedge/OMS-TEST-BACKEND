@@ -164,12 +164,15 @@ def reserve(request, organization, data, key):
 
 
 def enqueue(attempt_id):
-    from .tasks import submit_disbursement
+    """Queue on Celery when Redis answers, otherwise submit directly (dispatcher)."""
+    from .dispatcher import dispatch_disbursement
 
     try:
-        submit_disbursement.delay(str(attempt_id))
+        return dispatch_disbursement(attempt_id)
     except Exception:
-        logger.warning("Payout %s awaits scheduled dispatch.", attempt_id)
+        # The payout stays RESERVED; the sweep (API calls / Beat / command) submits it.
+        logger.warning("Payout %s awaits the reconciliation sweep.", attempt_id)
+        return "deferred"
 
 
 def apply_provider_response(attempt, provider, payload):
@@ -259,3 +262,111 @@ def settle(attempt, reference, payment_date):
             reference_id=source.pk, priority="HIGH",
         ), robust=True)
     return payment
+
+
+# =========================================================
+# FINANCE REVIEW (batch 19 v2)
+# =========================================================
+
+def _undo_settlement(attempt, payment, user, reason):
+    """Reverse what settle() did for a payout that finally failed / was reversed."""
+    from app.payroll.services.payments import update_payment_status
+
+    source = get_source(attempt.organization_id, attempt.source_type, attempt.source_id)
+    if attempt.source_type == "SALARY":
+        payroll_payment = payment.payroll_payment if payment else None
+        if payroll_payment is None:
+            return False
+        record = payroll_payment.payroll_record
+        payment.payroll_payment = None
+        payment.save(update_fields=["payroll_payment", "updated_at"])
+        payroll_payment.delete()
+        record.refresh_from_db()
+        update_payment_status(record)
+        return True
+    if attempt.source_type == "REIMBURSEMENT":
+        if source.status != "PAID":
+            return False
+        source.status = "APPROVED"
+        source.payment_date = None
+        source.payment_reference = None
+        source.payment_method = None
+        source.paid_by = None
+    else:
+        if source.payment_status != "paid":
+            return False
+        source.payment_status = "unpaid"
+        source.payment_date = None
+        source.payment_method = None
+        source.reference_number = None
+    source.updated_by = user
+    source.save()
+    return True
+
+
+def _is_settled(attempt, payment):
+    if attempt.configuration.sandbox or payment is None or payment.confirmed_at is None:
+        return False
+    if attempt.source_type == "SALARY":
+        return payment.payroll_payment_id is not None
+    source = get_source(attempt.organization_id, attempt.source_type, attempt.source_id)
+    if attempt.source_type == "REIMBURSEMENT":
+        return source.status == "PAID"
+    return source.payment_status == "paid"
+
+
+@transaction.atomic
+def resolve_review(request, organization, attempt_id, outcome, reason, reference=""):
+    """
+    Finance decision for a REVIEW_REQUIRED payout (reversed, failed-then-
+    succeeded, or unknown to the provider):
+      SUCCEEDED -> money reached the payee: keep / record the ERP payment
+      FAILED    -> money did not reach the payee (or came back): undo the ERP
+                   payment so the record can be paid again
+    """
+    lock_organization(organization.id)
+    attempt = (
+        DisbursementAttempt.objects.select_for_update().select_related("configuration")
+        .filter(organization=organization, pk=attempt_id).first()
+    )
+    if attempt is None:
+        raise NotFound("Payout not found.")
+    if not has_perm(request, organization, SOURCE_PERMISSIONS[attempt.source_type]):
+        raise PermissionDenied("You do not have permission for this payment source.")
+    if attempt.status != S.REVIEW_REQUIRED:
+        raise ValidationError(f"Only REVIEW_REQUIRED payouts can be resolved. This payout is {attempt.status}.")
+    payment = DisbursementTransaction.objects.select_for_update().filter(attempt=attempt).first()
+    settled = _is_settled(attempt, payment)
+    changed = "no ERP change"
+
+    if outcome == S.SUCCEEDED:
+        if not settled and not attempt.configuration.sandbox:
+            reference = (reference or (payment.provider_reference if payment else "") or "").strip()
+            if not reference:
+                raise ValidationError({"reference": "Bank reference (UTR) is required to record this payment."})
+            if payment is None:
+                payment = DisbursementTransaction.objects.create(
+                    attempt=attempt, provider_transaction_id=f"manual-{attempt.pk.hex}",
+                    provider_status="MANUAL_REVIEW",
+                )
+            payment.confirmed_at = timezone.now()
+            payment.provider_reference = reference
+            try:
+                payment.payroll_payment = settle(attempt, reference, timezone.localdate())
+            except ValueError as exc:
+                raise ValidationError(str(exc)) from exc
+            payment.save()
+            changed = "payment recorded"
+    else:
+        if settled:
+            _undo_settlement(attempt, payment, request.user, reason)
+            changed = "payment removed"
+
+    attempt.status = outcome
+    attempt.save(update_fields=["status", "updated_at"])
+    log_activity(request=request, module="DISBURSEMENTS", action="UPDATE",
+                 object_type="DisbursementAttempt", object_id=attempt.pk,
+                 description=f"Payout review resolved as {outcome} ({changed}). Reason: {reason}",
+                 new_data={"status": outcome, "reason": reason, "reference": reference, "erp": changed})
+    return attempt, changed
+
