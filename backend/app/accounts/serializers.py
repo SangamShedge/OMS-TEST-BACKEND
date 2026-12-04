@@ -264,13 +264,9 @@ class ForgotPasswordSerializer(serializers.Serializer):
     )
 
     def validate_email(self, value):
-        value = value.strip().lower()
-
-        if not User.objects.filter(email__iexact=value, is_active=True).exists():
-            raise serializers.ValidationError(
-                "User with this email does not exist."
-            )
-        return value
+        # Batch 21: no "user does not exist" answer here (account probing);
+        # the view answers the same way for unknown emails and missing OTPs.
+        return value.strip().lower()
 
     def validate(self, attrs):
         new_password = attrs.get("new_password")

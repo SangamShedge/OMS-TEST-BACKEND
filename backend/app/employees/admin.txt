@@ -548,3 +548,22 @@ POST /employees/deactivate/  { "employee_id": 12, "last_working_day"?: "2026-12-
   The final payroll run then flags the record (assignment does not cover the
   whole period) so the final settlement is reviewed.
 POST /employees/update/  remove_document_ids now also works with a JSON body (list).
+
+
+================================================================================
+SECTION — MASKED BANK / UPI / PAN (batch 21)
+================================================================================
+employees/list/ and employees/detail/ (same keys):
+  full values  -> the employee themselves, and users with employee.update
+                  (HR; the owner)
+  masked       -> everyone else (e.g. managers with employee.view_team):
+                  bank_account_number  XXXXXXXXXX7890
+                  upi_id               ra**@okhdfc
+                  pan_number           XXXXXX234F
+  bank_ifsc, bank_name, bank_branch are not masked.
+employees/my-profile/: always full (own data).
+employees/update/: a masked value sent back unchanged (edit form filled from a
+  masked response) is ignored and the stored value is kept; a newly typed
+  value is validated and saved as before.
+Vendors: vendors/detail/ already returns only payout_beneficiary
+  (bank_account_last_four), never the full account; unchanged.

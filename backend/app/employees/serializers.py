@@ -1,5 +1,21 @@
 from rest_framework import serializers
+
+from common.masking import IgnoreMaskedInputMixin, MaskSensitiveFieldsMixin
 from .models import Department, Designation, Employee, EmployeeDocument
+
+EMPLOYEE_MASKED_FIELDS = ("bank_account_number", "upi_id", "pan_number")
+
+
+class _EmployeeMaskMixin(MaskSensitiveFieldsMixin):
+    """Batch 21: full bank / UPI / PAN for the employee and for employee.update; masked otherwise."""
+    masked_fields = EMPLOYEE_MASKED_FIELDS
+
+    def full_access(self, instance, request):
+        from common.permissions import has_perm
+
+        if instance.user_id and instance.user_id == request.user.id:
+            return True
+        return has_perm(request, instance.organization, "employee.update")
 
 
 # =========================================================
@@ -165,7 +181,7 @@ class EmployeeCreateSerializer(serializers.ModelSerializer):
         return value
 
 
-class EmployeeListSerializer(EmployeeOrgLinksMixin, serializers.ModelSerializer):
+class EmployeeListSerializer(_EmployeeMaskMixin, EmployeeOrgLinksMixin, serializers.ModelSerializer):
     full_name = serializers.SerializerMethodField()
     work_state_name = serializers.CharField(source="work_state.state_name", read_only=True, allow_null=True)
     documents = EmployeeDocumentSerializer(many=True, read_only=True)
@@ -230,7 +246,7 @@ class EmployeeListSerializer(EmployeeOrgLinksMixin, serializers.ModelSerializer)
 # =========================================================
 # EMPLOYEE DETAIL SERIALIZER
 # =========================================================
-class EmployeeDetailSerializer(EmployeeOrgLinksMixin, serializers.ModelSerializer):
+class EmployeeDetailSerializer(_EmployeeMaskMixin, EmployeeOrgLinksMixin, serializers.ModelSerializer):
     full_name = serializers.SerializerMethodField()
     work_state_name = serializers.CharField(source="work_state.state_name", read_only=True, allow_null=True)
     documents = EmployeeDocumentSerializer(many=True, read_only=True)
@@ -296,7 +312,9 @@ class EmployeeDetailSerializer(EmployeeOrgLinksMixin, serializers.ModelSerialize
 # =========================================================
 # EMPLOYEE UPDATE SERIALIZER
 # =========================================================
-class EmployeeUpdateSerializer(serializers.ModelSerializer):
+class EmployeeUpdateSerializer(IgnoreMaskedInputMixin, serializers.ModelSerializer):
+    masked_fields = EMPLOYEE_MASKED_FIELDS
+
     class Meta:
         model = Employee
         fields = [

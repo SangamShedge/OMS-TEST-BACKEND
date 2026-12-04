@@ -1,6 +1,7 @@
 from django.urls import path
 from .views import (
     RegisterAPIView, LoginAPIView, RefreshTokenAPIView, ChangePasswordAPIView, ForgotPasswordAPIView,
+    LogoutAPIView, LogoutAllAPIView,
     MyProfileAPIView,MyProfileUpdateAPIView,
     SendOTPAPIView, VerifyOTPAPIView,
     UserListAPIView, UserDetailAPIView, UserUpdateAPIView, UserDeactivateAPIView,
@@ -30,6 +31,8 @@ urlpatterns = [
     path("refresh-token/", RefreshTokenAPIView.as_view()),                           #E #A #SU
     path("change-password/", ChangePasswordAPIView.as_view()),                       #E #A #SU
     path("forgot-password/", ForgotPasswordAPIView.as_view()),                       #E #A #SU
+    path("logout/", LogoutAPIView.as_view()),                                        #E #A #SU  refresh (+ device_token) -> blacklisted
+    path("logout-all/", LogoutAllAPIView.as_view()),                                 #E #A #SU  every session of the logged-in user
 
     path("my-profile/", MyProfileAPIView.as_view()),                                 #E #A #SU
     path("my-profile/update/", MyProfileUpdateAPIView.as_view()),                    #E #A #SU

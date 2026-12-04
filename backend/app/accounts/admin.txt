@@ -632,3 +632,34 @@ SECTION — NEW PERMISSION CODE (batch 12)
 Default roles: HR Manager. For a front-desk / facilities person create a role
 with only this code.
 Existing organizations: run  python manage.py seed_org_access --update-defaults
+
+
+================================================================================
+SECTION — PASSWORD RESET SECURITY, LOGOUT (batch 21)
+================================================================================
+forgot-password/  (request / response unchanged)
+  Works only after send-otp + verify-otp for the same email: a verified OTP
+  (purpose FORGOT_PASSWORD or none) from the last 10 minutes is required and
+  used once. Otherwise / unknown email:
+    400 "OTP verification required. Verify the OTP sent to your email, then try again."
+  After a reset every existing session of the user is ended (refresh tokens
+  blacklisted). The "User with this email does not exist" / 404 answers are
+  gone (they let anyone check which emails have accounts).
+change-password/  (unchanged request / response) now ends the user's other
+  sessions; the response already asks to log in again.
+send-otp/ and verify-otp/: the throttle rate "5/10minutes" in settings was not
+  understood by DRF (KeyError -> 500 on every call). The OTP throttles now read
+  "<n>/<k><unit>" rates such as 5/10minutes.
+
+POST /accounts/logout/        (#E #A #SU, no access token needed)
+  { "refresh": "<refresh token>", "device_token"?: "<FCM token>" }
+  200 {"status": true, "message": "Logged out.", "data": null}
+  The refresh token can no longer be used; the device's push token is turned
+  off. Calling it again (or with an expired token) also returns 200.
+  400 "refresh is required."
+POST /accounts/logout-all/    (#E #A #SU, logged in)
+  {}
+  200 {"status": true, "message": "Logged out of all devices.",
+       "data": {"sessions_ended": 3, "devices_signed_out": 2}}
+  All refresh tokens blacklisted, all push tokens off. Access tokens already
+  issued stay valid until they expire (SIMPLE_JWT ACCESS_TOKEN_LIFETIME).

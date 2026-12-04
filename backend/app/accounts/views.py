@@ -73,11 +73,61 @@ logger = logging.getLogger(__name__)
 class LoginRateThrottle(AnonRateThrottle):
     scope = 'login'
 
-class OTPSendRateThrottle(AnonRateThrottle):
+class _FlexibleRateMixin:
+    """
+    Batch 21: DRF only understands "5/m", "5/h"... A rate like "5/10minutes"
+    (settings otp_send / otp_verify) made DRF raise KeyError -> every
+    send-otp / verify-otp call failed with 500. This accepts "<n>/<k><unit>",
+    e.g. "5/10minutes", "5/10m", "3/hour".
+    """
+
+    def parse_rate(self, rate):
+        import re
+
+        if rate is None:
+            return (None, None)
+        num, period = rate.split("/")
+        match = re.match(r"^\s*(\d*)\s*([smhd])", period.strip().lower())
+        if not match:
+            return super().parse_rate(rate)
+        count = int(match.group(1) or 1)
+        unit = {"s": 1, "m": 60, "h": 3600, "d": 86400}[match.group(2)]
+        return (int(num), count * unit)
+
+
+class OTPSendRateThrottle(_FlexibleRateMixin, AnonRateThrottle):
     scope = 'otp_send'
 
-class OTPVerifyRateThrottle(AnonRateThrottle):
+class OTPVerifyRateThrottle(_FlexibleRateMixin, AnonRateThrottle):
     scope = 'otp_verify'
+
+# Batch 21: forgot-password must follow a verified OTP within this window.
+RESET_WINDOW_MINUTES = 10
+
+
+def logout_all_sessions(user, keep_jti=None):
+    """Blacklist every unexpired refresh token of `user` (except keep_jti). Returns how many."""
+    from rest_framework_simplejwt.token_blacklist.models import BlacklistedToken, OutstandingToken
+
+    count = 0
+    tokens = OutstandingToken.objects.filter(user=user, expires_at__gt=timezone.now())
+    if keep_jti:
+        tokens = tokens.exclude(jti=keep_jti)
+    for token in tokens:
+        _, created = BlacklistedToken.objects.get_or_create(token=token)
+        count += int(created)
+    return count
+
+
+def deactivate_device_tokens(user, token=None):
+    """Stop push notifications to one device (token) or to all of the user's devices."""
+    from app.communications.models import DeviceToken
+
+    qs = DeviceToken.objects.filter(user=user, is_active=True)
+    if token:
+        qs = qs.filter(token=token)
+    return qs.update(is_active=False)
+
 
 class PasswordResetRateThrottle(AnonRateThrottle):
     scope = 'password_reset'
@@ -397,6 +447,9 @@ class ChangePasswordAPIView(APIView):
         # Update password
         user.set_password(new_password)
         user.save(update_fields=["password", "updated_at"])
+        # Batch 21: every refresh token of this user stops working; the
+        # response already says "Please login again".
+        logout_all_sessions(user)
 
         # --- Audit Logging ---
         log_activity(
@@ -450,20 +503,43 @@ class ForgotPasswordAPIView(APIView):
         email = serializer.validated_data["email"]
         new_password = serializer.validated_data["new_password"]
 
+        # Batch 21: a password can only be reset with an OTP for this email
+        # that was verified (verify-otp) in the last RESET_WINDOW_MINUTES. The
+        # OTP is used once. Same answer for an unknown email (no account probing).
+        not_verified = Response(
+            {
+                "status": False,
+                "message": "OTP verification required. Verify the OTP sent to your email, then try again.",
+                "data": None,
+            },
+            status=status.HTTP_400_BAD_REQUEST,
+        )
+
         try:
-            user = User.objects.get(
-                email__iexact=email,
-                is_active=True
-            )
+            with transaction.atomic():
+                otp_record = (
+                    EmailOTP.objects.select_for_update()
+                    .filter(
+                        email__iexact=email,
+                        is_verified=True,
+                        verified_at__gte=timezone.now() - timedelta(minutes=RESET_WINDOW_MINUTES),
+                    )
+                    .filter(Q(purpose="FORGOT_PASSWORD") | Q(purpose__isnull=True) | Q(purpose=""))
+                    .order_by("-verified_at")
+                    .first()
+                )
+                user = User.objects.filter(email__iexact=email, is_active=True).first()
+                if otp_record is None or user is None:
+                    return not_verified
 
-            user.set_password(new_password)
+                user.set_password(new_password)
+                user.save(update_fields=["password", "updated_at"])
 
-            user.save(
-                update_fields=[
-                    "password",
-                    "updated_at",
-                ]
-            )
+                # Single use: every verified reset OTP of this email is spent.
+                EmailOTP.objects.filter(email__iexact=email, is_verified=True).filter(
+                    Q(purpose="FORGOT_PASSWORD") | Q(purpose__isnull=True) | Q(purpose="")
+                ).delete()
+                logged_out = logout_all_sessions(user)
 
             log_activity(
                 request=request,
@@ -472,7 +548,7 @@ class ForgotPasswordAPIView(APIView):
                 module="AUTH",
                 object_type="User",
                 object_id=user.id,
-                description=f"Password reset for user '{user.username}'.",
+                description=f"Password reset for user '{user.username}' ({logged_out} session(s) ended).",
             )
 
             # ---- Notify user that their password was reset ----
@@ -497,16 +573,6 @@ class ForgotPasswordAPIView(APIView):
                     "data": None,
                 },
                 status=status.HTTP_200_OK,
-            )
-
-        except User.DoesNotExist:
-            return Response(
-                {
-                    "status": False,
-                    "message": "User not found.",
-                    "data": None,
-                },
-                status=status.HTTP_404_NOT_FOUND,
             )
 
         except Exception:
@@ -2509,3 +2575,62 @@ class AccessRoleDeactivateAPIView(OrgAPIView):
                      object_id=role.id, description=f"Access role '{role.name}' deactivated.",
                      old_data={"is_active": True}, new_data={"is_active": False})
         return self.ok("Access role deactivated successfully.", {"id": role.id, "is_active": False})
+
+
+# =========================================================
+# BATCH 21 — LOGOUT / LOGOUT FROM ALL DEVICES
+# =========================================================
+
+class LogoutAPIView(APIView):
+    """
+    End this device's session: the refresh token is blacklisted (cannot get
+    new access tokens) and, if sent, the device's push token is turned off.
+    Works even when the access token has already expired.
+    """
+    permission_classes = [AllowAny]
+
+    def post(self, request):
+        raw = (request.data.get("refresh") or "").strip()
+        if not raw:
+            return Response({"status": False, "message": "refresh is required.", "data": None},
+                            status=status.HTTP_400_BAD_REQUEST)
+        try:
+            token = RefreshToken(raw)
+        except TokenError:
+            # Already blacklisted / expired: the session is over anyway.
+            return Response({"status": True, "message": "Logged out.", "data": None}, status=status.HTTP_200_OK)
+        user = User.objects.filter(pk=token.get("user_id")).first()
+        try:
+            token.blacklist()
+        except Exception:
+            pass
+        if user is not None:
+            device_token = (request.data.get("device_token") or "").strip()
+            if device_token:
+                deactivate_device_tokens(user, device_token)
+            log_activity(request=request, user=user, action="LOGOUT", module="AUTH", object_type="User",
+                         object_id=user.id, description=f"User '{user.username}' logged out.")
+        return Response({"status": True, "message": "Logged out.", "data": None}, status=status.HTTP_200_OK)
+
+
+class LogoutAllAPIView(APIView):
+    """
+    End every session of the logged-in user (lost phone, suspected leak):
+    all refresh tokens blacklisted, all push tokens turned off. Access tokens
+    already issued stay valid until they expire.
+    """
+    permission_classes = [IsAuthenticated]
+
+    def post(self, request):
+        user = request.user
+        sessions = logout_all_sessions(user)
+        devices = deactivate_device_tokens(user)
+        log_activity(request=request, user=user, action="LOGOUT", module="AUTH", object_type="User",
+                     object_id=user.id,
+                     description=f"User '{user.username}' logged out of all devices ({sessions} session(s)).")
+        return Response({
+            "status": True,
+            "message": "Logged out of all devices.",
+            "data": {"sessions_ended": sessions, "devices_signed_out": devices},
+        }, status=status.HTTP_200_OK)
+
