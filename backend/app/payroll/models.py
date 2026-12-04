@@ -55,6 +55,14 @@ class PayrollSettings(models.Model):
     late_deduction_enabled = models.BooleanField(default=False)
     late_deduction_multiplier = models.DecimalField(max_digits=4, decimal_places=2, default=Decimal("1.00"))
 
+    # Late minutes and recorded overtime minutes offset each other for the
+    # month BEFORE the late-deduction / overtime-payment switches apply.
+    adjust_late_with_overtime = models.BooleanField(default=False)
+
+    # Work on a weekly off (PRESENT = 1, HALF_DAY = 0.5) offsets ABSENT days
+    # of the same period. Attendance records are never changed.
+    weekly_off_work_adjustment_enabled = models.BooleanField(default=False)
+
     standard_work_hours_per_day = models.DecimalField(max_digits=4, decimal_places=2, default=Decimal("8.00"))
 
     # Missing attendance policy

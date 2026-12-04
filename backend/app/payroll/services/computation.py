@@ -363,7 +363,44 @@ def vpf_line_item(vpf_amount, employee, pf_result):
     }
 
 
-def apply_late_deduction(line_items, settings, per_day_rate, late_minutes):
+def offset_late_with_overtime(settings, late_minutes, overtime_minutes):
+    """
+    PayrollSettings.adjust_late_with_overtime: recorded overtime minutes and
+    late minutes cancel each other out for the month BEFORE the separate
+    late-deduction and overtime-payment switches are applied.
+
+        late 30, OT 20 -> adjusted 20, late left 10, OT left 0
+        late 20, OT 30 -> adjusted 20, late left 0,  OT left 10
+
+    Attendance records are never changed. With the setting off nothing is
+    adjusted and both figures pass through unchanged.
+    """
+    late_minutes = max(int(late_minutes or 0), 0)
+    overtime_minutes = max(int(overtime_minutes or 0), 0)
+    enabled = bool(getattr(settings, "adjust_late_with_overtime", False))
+    adjusted = min(late_minutes, overtime_minutes) if enabled else 0
+    return {
+        "enabled": enabled,
+        "late_minutes": late_minutes,
+        "overtime_minutes": overtime_minutes,
+        "adjusted_minutes": adjusted,
+        "late_minutes_after_adjustment": late_minutes - adjusted,
+        "overtime_minutes_after_adjustment": overtime_minutes - adjusted,
+    }
+
+
+def late_ot_line_details(late_ot):
+    """Extra calculation_details keys for the LATE / OT lines (offset on only)."""
+    if not late_ot["enabled"] or late_ot["adjusted_minutes"] <= 0:
+        return {}
+    return {
+        "recorded_late_minutes": str(late_ot["late_minutes"]),
+        "recorded_overtime_minutes": str(late_ot["overtime_minutes"]),
+        "late_overtime_adjusted_minutes": str(late_ot["adjusted_minutes"]),
+    }
+
+
+def apply_late_deduction(line_items, settings, per_day_rate, late_minutes, extra_details=None):
     """
     Late mark deduction (PayrollSettings.late_deduction_enabled).
 
@@ -404,6 +441,7 @@ def apply_late_deduction(line_items, settings, per_day_rate, late_minutes):
             "rate_per_hour": str(q2(rate_per_minute * Decimal("60"))),
             "multiplier": str(multiplier),
             "capped_to_zero_net": capped,
+            **(extra_details or {}),
         },
     })
     return amount
@@ -458,6 +496,11 @@ def compute_payslip_data(employee, organization, period_start, period_end):
     requires_review = attendance["requires_review"]
     sources = attendance["sources"]
     notes = attendance.get("notes", [])
+    weekly_off_adj = attendance.get("weekly_off_adjustment") or {}
+
+    # ---- Late / overtime offset (PayrollSettings.adjust_late_with_overtime) ----
+    late_ot = offset_late_with_overtime(settings, late_minutes, overtime_minutes)
+    late_ot_details = late_ot_line_details(late_ot)
 
     # An assignment that does not cover the whole period would price the
     # whole period at this one structure. Flag it for review.
@@ -570,17 +613,23 @@ def compute_payslip_data(employee, organization, period_start, period_end):
         earned_ratio = ONE
 
     # ---- Overtime ----
+    # overtime_hours stays the recorded figure (snapshot); payment uses the
+    # minutes left after the late/overtime offset (same as recorded when the
+    # offset is off).
     overtime_hours = q2(Decimal(overtime_minutes) / Decimal("60"))
+    paid_overtime_hours = q2(
+        Decimal(late_ot["overtime_minutes_after_adjustment"]) / Decimal("60")
+    )
     overtime_amount = ZERO
     overtime_rate_per_hour = ZERO
 
-    if settings.overtime_enabled and overtime_hours > ZERO:
+    if settings.overtime_enabled and paid_overtime_hours > ZERO:
         divisor = settings.standard_work_hours_per_day or Decimal("8")
         hourly_base = q2(per_day_rate / divisor) if divisor > ZERO else ZERO
         overtime_rate_per_hour = q2(
             hourly_base * settings.overtime_rate_multiplier
         )
-        overtime_amount = q2(overtime_hours * overtime_rate_per_hour)
+        overtime_amount = q2(paid_overtime_hours * overtime_rate_per_hour)
 
     # ---- Statutory (FULL mode only) ----
     statutory_settings = CompanyStatutorySettings.objects.filter(
@@ -668,8 +717,9 @@ def compute_payslip_data(employee, organization, period_start, period_end):
                 "component_type": "EARNING",
                 "amount": overtime_amount,
                 "calculation_details": {
-                    "hours": str(overtime_hours),
+                    "hours": str(paid_overtime_hours),
                     "rate_per_hour": str(overtime_rate_per_hour),
+                    **late_ot_details,
                 },
             })
 
@@ -777,8 +827,9 @@ def compute_payslip_data(employee, organization, period_start, period_end):
                 "component_type": "EARNING",
                 "amount": overtime_amount,
                 "calculation_details": {
-                    "hours": str(overtime_hours),
+                    "hours": str(paid_overtime_hours),
                     "rate_per_hour": str(overtime_rate_per_hour),
+                    **late_ot_details,
                 },
             })
 
@@ -798,7 +849,11 @@ def compute_payslip_data(employee, organization, period_start, period_end):
             })
 
     # ---- Late mark deduction (after every other line, capped at net 0) ----
-    late_amount = apply_late_deduction(line_items, settings, per_day_rate, late_minutes)
+    late_amount = apply_late_deduction(
+        line_items, settings, per_day_rate,
+        late_ot["late_minutes_after_adjustment"],
+        extra_details=late_ot_details,
+    )
 
     gross_total = q2(sum(
         li["amount"] for li in line_items
@@ -831,6 +886,14 @@ def compute_payslip_data(employee, organization, period_start, period_end):
         },
         "late_minutes": late_minutes,
         "late_deduction": str(late_amount),
+        "adjust_late_with_overtime": late_ot["enabled"],
+        "late_overtime_adjusted_minutes": late_ot["adjusted_minutes"],
+        "late_minutes_after_adjustment": late_ot["late_minutes_after_adjustment"],
+        "overtime_minutes_after_adjustment": late_ot["overtime_minutes_after_adjustment"],
+        "weekly_off_work_adjustment_enabled": bool(weekly_off_adj.get("enabled", False)),
+        "absent_days_before_adjustment": str(weekly_off_adj.get("absent_days_before_adjustment", counts["absent_days"])),
+        "weekly_off_worked_days": str(weekly_off_adj.get("weekly_off_worked_days", ZERO)),
+        "weekly_off_credit_days": str(weekly_off_adj.get("weekly_off_credit_days", ZERO)),
         "employer_costs": {
             "pf_employer": str(pf_result["pf_employer"]),
             "eps": str(pf_result["eps"]),

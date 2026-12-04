@@ -16,6 +16,11 @@ Rules (per calendar day, first match wins):
 Notes:
   * Attendance on a weekly off / paid holiday earns nothing extra; it is only
     recorded in `sources["worked_on_off_days"]` for the audit trail.
+  * Exception (PayrollSettings.weekly_off_work_adjustment_enabled): work on a
+    WEEKLY OFF (PRESENT = 1, HALF_DAY = 0.5) offsets ABSENT days of the same
+    period, never more than those absent days. Only records with status
+    ABSENT are offset (not "missing record treated as absent", unpaid leave
+    or half days). The attendance records themselves are never changed.
   * Status is trusted as-is. Corrections approved by an admin are final;
     payroll never re-derives a status from punch times.
   * Today and later days with no finished record are NOT treated as absent.
@@ -89,6 +94,7 @@ def classify_period(
     exit_date=None,
     today=None,
     fallback_day_info=None,
+    weekly_off_credit=False,
 ):
     """
     day_info(date)          -> calendar dict for the employee's shift
@@ -101,6 +107,8 @@ def classify_period(
                                would have been working days)
     today                   -> days on/after this date are not evaluated
                                unless a finished record already exists
+    weekly_off_credit       -> True: weekly-off work offsets ABSENT days
+                               (see module notes)
     """
     counts = {
         "working_days": ZERO,
@@ -124,6 +132,7 @@ def classify_period(
         "no_shift_days_not_counted": ZERO,
         "no_shift_days_with_record": ZERO,
         "worked_on_off_days": ZERO,
+        "worked_on_weekly_off_days": ZERO,
         "held_for_review_days": ZERO,
         "not_evaluated_days": ZERO,
     }
@@ -135,6 +144,7 @@ def classify_period(
 
     first_no_shift = None
     first_not_evaluated = None
+    recorded_absent_days = ZERO   # status ABSENT only (what the credit may offset)
 
     def _is_unevaluated(day, rec):
         """Today/future day with nothing finished to evaluate yet."""
@@ -201,6 +211,9 @@ def classify_period(
             counts["weekly_off_days"] += ONE
             if worked:
                 sources["worked_on_off_days"] += ONE
+                sources["worked_on_weekly_off_days"] += (
+                    ONE if rec.status == "PRESENT" else Decimal("0.5")
+                )
                 notes.append(f"{current}: worked on a weekly off (no extra pay).")
             current += timedelta(days=1)
             continue
@@ -253,6 +266,7 @@ def classify_period(
 
         elif status == "ABSENT":
             counts["absent_days"] += ONE
+            recorded_absent_days += ONE
 
         elif status == "ON_LEAVE":
             is_paid = leave_map.get(current)
@@ -291,6 +305,24 @@ def classify_period(
 
         current += timedelta(days=1)
 
+    # ---- Weekly-off work credit (PayrollSettings.weekly_off_work_adjustment_enabled) ----
+    absent_before = counts["absent_days"]
+    worked_weekly_off = sources["worked_on_weekly_off_days"]
+    credit = ZERO
+    if weekly_off_credit and worked_weekly_off > ZERO and recorded_absent_days > ZERO:
+        credit = min(worked_weekly_off, recorded_absent_days)
+        counts["absent_days"] -= credit
+        notes.append(
+            f"{credit} absent day(s) adjusted against work on weekly off(s) "
+            f"({worked_weekly_off} day(s) worked)."
+        )
+    weekly_off_adjustment = {
+        "enabled": bool(weekly_off_credit),
+        "absent_days_before_adjustment": absent_before,
+        "weekly_off_worked_days": worked_weekly_off,
+        "weekly_off_credit_days": credit,
+    }
+
     # ---- Period-level warnings (force review so the admin looks) ----
     if first_no_shift is not None:
         warnings.append(
@@ -323,6 +355,7 @@ def classify_period(
         "notes": notes,
         "requires_review": requires_review,
         "sources": sources,
+        "weekly_off_adjustment": weekly_off_adjustment,
     }
 
 
@@ -413,4 +446,7 @@ def compute_attendance_counts(
         exit_date=exit_date,
         today=timezone.localdate(),
         fallback_day_info=fallback_day_info,
+        weekly_off_credit=bool(
+            getattr(settings, "weekly_off_work_adjustment_enabled", False)
+        ),
     )

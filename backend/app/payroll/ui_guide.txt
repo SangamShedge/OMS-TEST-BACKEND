@@ -83,3 +83,14 @@ SALARY PACKAGE (batch 17)
     (hint: "Leave empty to use the structure's amounts"); show the filled
     values from the response. For structures with a balancing / % of gross
     component make one of them required (the API returns 400 otherwise).
+
+WEEKLY-OFF CREDIT + LATE / OT OFFSET (batch 24)
+  - Settings: two switches next to Late deduction / Overtime:
+      "Adjust late minutes against overtime" (adjust_late_with_overtime)
+      help: "Overtime minutes cancel late minutes before deduction / OT pay"
+      "Weekly-off work offsets absent days" (weekly_off_work_adjustment_enabled)
+      help: "Each weekly off worked removes one absent day (half day = 0.5)"
+  - Preview / payslip detail (optional): from breakdown show
+      "Absent adjusted: weekly_off_credit_days of absent_days_before_adjustment"
+      "Late / OT adjusted: late_overtime_adjusted_minutes min"
+    Nothing else changes; existing columns keep working.

@@ -39,6 +39,8 @@ from .computation import (
     _compute_pt,
     _compute_lwf,
     apply_late_deduction,
+    late_ot_line_details,
+    offset_late_with_overtime,
     compute_vpf,
     vpf_line_item,
 )
@@ -225,6 +227,7 @@ def simulate_payslip(
         "overtime_rate_multiplier": str(settings.overtime_rate_multiplier),
         "late_deduction_enabled": bool(settings.late_deduction_enabled),
         "late_deduction_multiplier": str(settings.late_deduction_multiplier),
+        "adjust_late_with_overtime": bool(getattr(settings, "adjust_late_with_overtime", False)),
         "standard_work_hours_per_day": str(settings.standard_work_hours_per_day),
     }
     data["period"] = {
@@ -254,6 +257,10 @@ def _build_payslip(
     statutory (FULL mode) and the payslip dict. Reads settings / statutory
     rows but writes nothing.
     """
+    # ---- Late / overtime offset (PayrollSettings.adjust_late_with_overtime) ----
+    late_ot = offset_late_with_overtime(settings, late_minutes, overtime_minutes)
+    late_ot_details = late_ot_line_details(late_ot)
+
     # ---- Base days for per-day rate ----
     period_days = Decimal((period_end - period_start).days + 1)
     not_employed_days = counts.get("not_employed_days", ZERO)
@@ -333,17 +340,23 @@ def _build_payslip(
         earned_ratio = ONE
 
     # ---- Overtime ----
+    # overtime_hours stays the recorded figure (snapshot); payment uses the
+    # minutes left after the late/overtime offset (same as recorded when the
+    # offset is off).
     overtime_hours = q2(Decimal(overtime_minutes) / Decimal("60"))
+    paid_overtime_hours = q2(
+        Decimal(late_ot["overtime_minutes_after_adjustment"]) / Decimal("60")
+    )
     overtime_amount = ZERO
     overtime_rate_per_hour = ZERO
 
-    if settings.overtime_enabled and overtime_hours > ZERO:
+    if settings.overtime_enabled and paid_overtime_hours > ZERO:
         divisor = settings.standard_work_hours_per_day or Decimal("8")
         hourly_base = q2(per_day_rate / divisor) if divisor > ZERO else ZERO
         overtime_rate_per_hour = q2(
             hourly_base * settings.overtime_rate_multiplier
         )
-        overtime_amount = q2(overtime_hours * overtime_rate_per_hour)
+        overtime_amount = q2(paid_overtime_hours * overtime_rate_per_hour)
 
     # ---- Statutory (FULL mode only) ----
     statutory_settings = CompanyStatutorySettings.objects.filter(
@@ -431,8 +444,9 @@ def _build_payslip(
                 "component_type": "EARNING",
                 "amount": overtime_amount,
                 "calculation_details": {
-                    "hours": str(overtime_hours),
+                    "hours": str(paid_overtime_hours),
                     "rate_per_hour": str(overtime_rate_per_hour),
+                    **late_ot_details,
                 },
             })
 
@@ -540,8 +554,9 @@ def _build_payslip(
                 "component_type": "EARNING",
                 "amount": overtime_amount,
                 "calculation_details": {
-                    "hours": str(overtime_hours),
+                    "hours": str(paid_overtime_hours),
                     "rate_per_hour": str(overtime_rate_per_hour),
+                    **late_ot_details,
                 },
             })
 
@@ -561,7 +576,11 @@ def _build_payslip(
             })
 
     # ---- Late mark deduction (after every other line, capped at net 0) ----
-    late_amount = apply_late_deduction(line_items, settings, per_day_rate, late_minutes)
+    late_amount = apply_late_deduction(
+        line_items, settings, per_day_rate,
+        late_ot["late_minutes_after_adjustment"],
+        extra_details=late_ot_details,
+    )
 
     gross_total = q2(sum(
         li["amount"] for li in line_items
@@ -594,6 +613,10 @@ def _build_payslip(
         },
         "late_minutes": late_minutes,
         "late_deduction": str(late_amount),
+        "adjust_late_with_overtime": late_ot["enabled"],
+        "late_overtime_adjusted_minutes": late_ot["adjusted_minutes"],
+        "late_minutes_after_adjustment": late_ot["late_minutes_after_adjustment"],
+        "overtime_minutes_after_adjustment": late_ot["overtime_minutes_after_adjustment"],
         "employer_costs": {
             "pf_employer": str(pf_result["pf_employer"]),
             "eps": str(pf_result["eps"]),

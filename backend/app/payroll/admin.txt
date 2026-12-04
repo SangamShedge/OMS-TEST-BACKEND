@@ -2469,3 +2469,61 @@ Existing assignments without a package:
   python manage.py backfill_salary_packages --organization 3
 Fixed structures are filled; gross-based ones are listed as "NEEDS HR" (set
 annual_ctc or monthly_gross with assignments/update/).
+
+================================================================================
+SECTION — WEEKLY-OFF WORK CREDIT + LATE / OVERTIME OFFSET (batch 24)
+          perm: settings.manage, payroll.generate (any)  (payroll/settings/)
+================================================================================
+Two new switches in payroll/settings/ (request and response; both false by
+default, so existing payroll results do not change until they are turned on):
+
+  "adjust_late_with_overtime": false,
+  "weekly_off_work_adjustment_enabled": false
+
+Attendance records are never changed. Payroll applies both rules while it
+calculates (runs/preview/, runs/generate/ and recalculations). Finalised runs
+are not recalculated; reopen + generate to apply new settings.
+
+1) adjust_late_with_overtime
+   Month totals: late minutes (PRESENT days, after grace) and recorded
+   overtime minutes (attendance overtime_minutes) cancel each other out FIRST;
+   then late_deduction_enabled / overtime_enabled apply as before.
+     late 30, OT 20 -> adjusted 20 -> late deducted 10, OT paid 0
+     late 20, OT 30 -> adjusted 20 -> late deducted 0,  OT paid 10 (if OT on)
+   Note: with late deduction OFF and OT payment ON the offset still runs, so
+   late minutes reduce paid overtime. Turn it on only if that is the policy.
+   Overtime used = attendance overtime_minutes (no separate OT approval);
+   wrong figures are fixed with attendance corrections.
+
+2) weekly_off_work_adjustment_enabled
+   Work on a WEEKLY OFF (status PRESENT = 1 day, HALF_DAY = 0.5) offsets
+   ABSENT days of the same pay period:
+     credit = min(weekly-off days worked, days with status ABSENT)
+     absent_days = absent_days - credit
+   Not offset: "missing record treated as absent", unpaid leave, half days.
+   Work on a paid holiday gives no credit. No carry over to the next period.
+   Example: 25 present, 2 absent, 1 weekly off worked -> absent_days 1.
+
+Payroll record / preview / payslip responses: same keys. When a switch is on:
+  absent_days      value after the credit (Loss of Pay uses it)
+  late_minutes     recorded (unchanged)
+  overtime_hours   recorded (unchanged)
+New keys in "breakdown" (always present):
+  "adjust_late_with_overtime": true,
+  "late_overtime_adjusted_minutes": 20,
+  "late_minutes_after_adjustment": 10,
+  "overtime_minutes_after_adjustment": 0,
+  "weekly_off_work_adjustment_enabled": true,
+  "absent_days_before_adjustment": "2",
+  "weekly_off_worked_days": "1",
+  "weekly_off_credit_days": "1"
+  "attendance_sources" also gets "worked_on_weekly_off_days".
+Line items (only when minutes were offset): LATE and OT calculation_details
+gain "recorded_late_minutes", "recorded_overtime_minutes",
+"late_overtime_adjusted_minutes"; LATE "late_minutes" and OT "hours" are the
+minutes / hours actually deducted / paid.
+
+payroll/calculator/: request unchanged; the late / overtime offset applies to
+the late_minutes and overtime_hours sent. settings_used gains
+"adjust_late_with_overtime". The weekly-off credit does not apply there
+(absent days are typed in directly).

@@ -442,3 +442,8 @@ PAYSLIP PDF (batch 8)
   Shows every earning and deduction line in both payslip modes: overtime, loss
   of pay, late deduction, PF / VPF / ESI / PT (when the organization uses them),
   TDS and other deductions, plus "Late Time" in the attendance summary.
+
+WEEKLY-OFF CREDIT + LATE / OT OFFSET (batch 24)
+  my/payslips/detail/: same keys. If the company turns these on, absent_days
+  is already reduced by weekly offs worked, and breakdown shows
+  weekly_off_credit_days / late_overtime_adjusted_minutes (see admin.txt).
