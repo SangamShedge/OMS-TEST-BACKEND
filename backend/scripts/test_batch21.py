@@ -200,8 +200,8 @@ def run():
                                    bank_account_number="123456789012", bank_ifsc="SBIN0000001", upi_id="acme@oksbi")
     s, b = post(client(owner), "vendors/detail/", {"vendor_id": vendor.id})
     d = b.get("data", {})
-    check("vendor detail already shows only the last 4 digits (unchanged)",
-          s == 200 and "bank_account_number" not in d and d["payout_beneficiary"]["bank_account_last_four"] == "9012", d)
+    check("vendor detail: payout_beneficiary unchanged (batch 22 adds full details for vendor.manage)",
+          s == 200 and d["payout_beneficiary"]["bank_account_last_four"] == "9012", d)
 
 
 try:

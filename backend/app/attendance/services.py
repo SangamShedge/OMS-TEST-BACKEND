@@ -1625,3 +1625,145 @@ def apply_auto_absent(organization, employee, work_date, attendance_settings, re
         fields.append("updated_by")
     attendance.save(update_fields=fields)
     return "ABSENT"
+
+
+# =========================================================
+# BATCH 22 — ATTENDANCE REGISTER (employee x date grid)
+# =========================================================
+
+REGISTER_TOTAL_KEYS = ("PRESENT", "HALF_DAY", "ABSENT", "ON_LEAVE", "INCOMPLETE",
+                       "PENDING_REVIEW", "WEEKLY_OFF", "HOLIDAY")
+
+
+def build_attendance_register(organization, employees, from_date, to_date):
+    """
+    One row per employee, one cell per day that has something:
+      saved record      -> its status (+ in / out, record_id, manual, leave_type,
+                           day_off when worked on a holiday / weekly off)
+      no record         -> HOLIDAY (org-wide) or WEEKLY_OFF (employee's shift
+                           rules, same logic as calendar_app.get_calendar_day)
+      nothing / before joining / no shift -> no cell
+    Bulk-loaded: a fixed number of queries for any number of employees / days.
+    """
+    from django.db.models import Prefetch, Q
+
+    from app.calendar_app.models import CalendarHoliday, WeeklyOffRule
+    from app.leave.models import LeaveApplication
+
+    employee_ids = [e.id for e in employees]
+    days = []
+    d = from_date
+    while d <= to_date:
+        days.append(d)
+        d += timedelta(days=1)
+
+    holidays = {
+        h.date: h for h in CalendarHoliday.objects.filter(
+            organization=organization, is_active=True, date__range=(from_date, to_date))
+    }
+    records = {}
+    for r in (
+        AttendanceRecord.objects.filter(organization=organization, employee_id__in=employee_ids,
+                                        work_date__range=(from_date, to_date))
+        .prefetch_related(Prefetch("punches", queryset=AttendancePunch.objects.filter(is_manual=True),
+                                   to_attr="manual_punches"))
+    ):
+        records[(r.employee_id, r.work_date)] = r
+
+    assignments = {}
+    for a in (
+        EmployeeShiftAssignment.objects.filter(
+            organization=organization, employee_id__in=employee_ids, shift__is_active=True,
+            effective_from__lte=to_date,
+        ).filter(Q(effective_to__isnull=True) | Q(effective_to__gte=from_date))
+        .select_related("shift").order_by("-effective_from")
+    ):
+        assignments.setdefault(a.employee_id, []).append(a)
+    shift_ids = {a.shift_id for rows in assignments.values() for a in rows}
+    rules = {}
+    for rule in WeeklyOffRule.objects.filter(shift_id__in=shift_ids, is_active=True, effective_from__lte=to_date) \
+            .filter(Q(effective_to__isnull=True) | Q(effective_to__gte=from_date)):
+        rules.setdefault(rule.shift_id, []).append(rule)
+
+    leave_types = {}
+    for app in LeaveApplication.objects.filter(
+        organization=organization, employee_id__in=employee_ids, status="APPROVED",
+        start_date__lte=to_date, end_date__gte=from_date,
+    ).select_related("leave_type"):
+        d = max(app.start_date, from_date)
+        while d <= min(app.end_date, to_date):
+            leave_types[(app.employee_id, d)] = app.leave_type.name
+            d += timedelta(days=1)
+
+    def shift_on(employee_id, day):
+        for a in assignments.get(employee_id, ()):          # newest first, like get_employee_shift
+            if a.effective_from <= day and (a.effective_to is None or a.effective_to >= day):
+                return a.shift
+        return None
+
+    def is_weekly_off(shift, day):
+        occurrence = ((day.day - 1) // 7) + 1
+        for rule in rules.get(shift.id, ()):
+            if (rule.day_of_week == day.weekday() and rule.effective_from <= day
+                    and (rule.effective_to is None or rule.effective_to >= day)
+                    and (rule.week_of_month is None or rule.week_of_month == occurrence)):
+                return True
+        return False
+
+    def hhmm(value):
+        return timezone.localtime(value).strftime("%H:%M") if value else None
+
+    rows = []
+    for employee in employees:
+        cells = {}
+        totals = {k: 0 for k in REGISTER_TOTAL_KEYS}
+        for day in days:
+            key = str(day)
+            shift = shift_on(employee.id, day)
+            off = None
+            if day in holidays:
+                off = "HOLIDAY"
+            elif shift is not None and is_weekly_off(shift, day):
+                off = "WEEKLY_OFF"
+            record = records.get((employee.id, day))
+            if record is not None:
+                cell = {"status": record.status, "record_id": record.id,
+                        "in": hhmm(record.check_in), "out": hhmm(record.check_out)}
+                if record.manual_punches:
+                    cell["manual"] = True
+                if record.status == "ON_LEAVE":
+                    cell["leave_type"] = leave_types.get((employee.id, day))
+                if off:
+                    cell["day_off"] = off
+                cells[key] = cell
+                if record.status in totals:
+                    totals[record.status] += 1
+                continue
+            if employee.joining_date and day < employee.joining_date:
+                continue
+            if off == "HOLIDAY":
+                h = holidays[day]
+                cells[key] = {"status": "HOLIDAY", "holiday_name": h.name, "pay_type": h.pay_type}
+                totals["HOLIDAY"] += 1
+            elif off == "WEEKLY_OFF":
+                cells[key] = {"status": "WEEKLY_OFF"}
+                totals["WEEKLY_OFF"] += 1
+        rows.append({
+            "employee_id": employee.id,
+            "employee_code": employee.employee_code,
+            "name": " ".join(p for p in [employee.first_name, employee.last_name] if p),
+            "department": employee.department_ref.name if getattr(employee, "department_ref_id", None) else None,
+            "days": cells,
+            "totals": totals,
+        })
+
+    return {
+        "from_date": str(from_date),
+        "to_date": str(to_date),
+        "dates": [str(d) for d in days],
+        "employees": rows,
+        "holidays": [
+            {"date": str(h.date), "name": h.name, "pay_type": h.pay_type, "is_optional": h.is_optional}
+            for h in sorted(holidays.values(), key=lambda x: x.date)
+        ],
+    }

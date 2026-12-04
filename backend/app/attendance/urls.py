@@ -13,6 +13,7 @@ from .views import (
     KioskLoginAPIView, KioskPunchAPIView,
     AttendanceMissedDayRequestAPIView, AttendanceCorrectionCancelAPIView,
     MyAttendanceMissedDayAPIView,
+    AttendanceRegisterListAPIView,
 )
 
 # ---------------------------------------------------------------------------
@@ -49,6 +50,7 @@ urlpatterns = [
     path("my-attendance/", MyAttendanceListAPIView.as_view()),                                          #E
     path("my-shifts/", MyShiftAssignmentListAPIView.as_view()),                                         #E
     path("detail/", AttendanceDetailAPIView.as_view()),                                                 #E #A  own record, or in team/all scope
+    path("register/list/", AttendanceRegisterListAPIView.as_view()),                                    #E #A  employee x date grid; scope: self|team|all (attendance.view_*)
     path("bulk-mark-absent/", AttendanceBulkMarkAbsentAPIView.as_view()),                               #A  perm: attendance.correct  dates up to yesterday
 
     # Corrections

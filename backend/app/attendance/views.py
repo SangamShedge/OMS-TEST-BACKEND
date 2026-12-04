@@ -2809,3 +2809,72 @@ class MyAttendanceMissedDayAPIView(AttendanceBaseAPIView):
             },
         )
 
+
+
+# =========================================================
+# BATCH 22 — ATTENDANCE REGISTER
+# Employee x date grid for the register screen. Same scope as list/
+# (self | team | all); cells link to attendance/detail/ via record_id.
+# =========================================================
+
+class AttendanceRegisterListAPIView(AttendanceBaseAPIView):
+    MAX_DAYS = 62
+
+    def post(self, request):
+        from datetime import date as _date
+
+        from .services import build_attendance_register
+
+        organization, error_response = self.get_organization(request)
+        if error_response:
+            return error_response
+        scope, error_response = self.attendance_scope(request, organization, request.data.get("scope"))
+        if error_response:
+            return error_response
+
+        data = request.data
+        today = timezone.localdate()
+        try:
+            from_date = self.parse_date(data.get("from_date"), "from_date") if data.get("from_date") \
+                else today.replace(day=1)
+            to_date = self.parse_date(data.get("to_date"), "to_date") if data.get("to_date") \
+                else ((today.replace(day=28) + timedelta(days=4)).replace(day=1) - timedelta(days=1))
+            page = max(int(data.get("page") or 1), 1)
+            page_size = min(max(int(data.get("page_size") or 50), 1), 200)
+        except (TypeError, ValueError) as exc:
+            return self.failure(str(exc) if isinstance(exc, ValueError) and str(exc) else
+                                "page and page_size must be numbers.")
+        if from_date > to_date:
+            return self.failure("from_date cannot be later than to_date.")
+        if (to_date - from_date).days + 1 > self.MAX_DAYS:
+            return self.failure(f"Date range cannot exceed {self.MAX_DAYS} days.")
+
+        employees = scope.filter(
+            Employee.objects.filter(organization=organization, is_active=True), "id",
+        ).filter(Q(joining_date__isnull=True) | Q(joining_date__lte=to_date)).select_related("department_ref")
+        if data.get("employee_id"):
+            employees = employees.filter(id=data.get("employee_id"))
+        if data.get("department_id"):
+            employees = employees.filter(department_ref_id=data.get("department_id"))
+        if data.get("branch_id"):
+            employees = employees.filter(branch_id=data.get("branch_id"))
+        search = (data.get("search") or "").strip()
+        if search:
+            employees = employees.filter(
+                Q(first_name__icontains=search) | Q(last_name__icontains=search)
+                | Q(employee_code__icontains=search)
+            )
+        employees = employees.order_by("employee_code", "id")
+        total = employees.count()
+        page_rows = list(employees[(page - 1) * page_size: page * page_size])
+
+        register = build_attendance_register(organization, page_rows, from_date, to_date)
+        return self.success(
+            "Attendance register fetched.",
+            register,
+            extra={
+                "scope_applied": scope.scope,
+                "pagination": {"page": page, "page_size": page_size, "total": total,
+                               "total_pages": (total + page_size - 1) // page_size if total else 0},
+            },
+        )

@@ -1,5 +1,10 @@
 from rest_framework import serializers
+
+from common.masking import IgnoreMaskedInputMixin, MaskSensitiveFieldsMixin
 from .models import Vendor
+
+# Batch 22: same rule as employees (common/masking.py).
+VENDOR_MASKED_FIELDS = ("bank_account_number", "upi_id")
 
 
 class VendorBeneficiarySerializer(serializers.ModelSerializer):
@@ -84,8 +89,19 @@ class VendorListSerializer(serializers.ModelSerializer):
 # =========================================================
 # VENDOR DETAIL SERIALIZER
 # =========================================================
-class VendorDetailSerializer(serializers.ModelSerializer):
+class VendorDetailSerializer(MaskSensitiveFieldsMixin, serializers.ModelSerializer):
+    """
+    Batch 22: bank / UPI details are returned so they can be checked:
+    full for vendor.manage (who can edit them), masked for others
+    (expense.manage only). payout_beneficiary is unchanged.
+    """
+    masked_fields = VENDOR_MASKED_FIELDS
     payout_beneficiary = serializers.SerializerMethodField()
+
+    def full_access(self, instance, request):
+        from common.permissions import has_perm
+
+        return has_perm(request, instance.organization, "vendor.manage")
 
     def get_payout_beneficiary(self, vendor):
         account = vendor.bank_account_number
@@ -118,13 +134,15 @@ class VendorDetailSerializer(serializers.ModelSerializer):
             "created_at",
             "updated_at",
             "payout_beneficiary",
-        ]
+        ] + BENEFICIARY_FIELDS
 
 
 # =========================================================
 # VENDOR UPDATE SERIALIZER
 # =========================================================
-class VendorUpdateSerializer(VendorBeneficiarySerializer):
+class VendorUpdateSerializer(IgnoreMaskedInputMixin, VendorBeneficiarySerializer):
+    masked_fields = VENDOR_MASKED_FIELDS
+
     class Meta:
         model = Vendor
         fields = [

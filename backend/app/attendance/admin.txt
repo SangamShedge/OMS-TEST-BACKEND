@@ -786,3 +786,50 @@ server was down are filled. Optional setting ATTENDANCE_AUTO_ABSENT_CATCHUP_DAYS
 (default 7). Result adds from_date and absents_cleared.
 Bulk API: unchanged limits (to_date yesterday or earlier, max 62 days,
 auto_mark_absent must be on); use it for older ranges.
+
+
+================================================================================
+SECTION — ATTENDANCE REGISTER (batch 22)
+================================================================================
+POST /attendance/register/list/     #E #A  scope self | team | all (attendance.view_*), same as list/
+{
+  "from_date"?: "2026-11-01", "to_date"?: "2026-11-30",   // default: current month; max 62 days
+  "scope"?: "self" | "team" | "all",
+  "employee_id"?, "department_id"?, "branch_id"?, "search"?,
+  "page"?: 1, "page_size"?: 50 (max 200)
+}
+200
+{
+  "status": true, "message": "Attendance register fetched.",
+  "data": {
+    "from_date": "2026-11-01", "to_date": "2026-11-30",
+    "dates": ["2026-11-01", ...],
+    "employees": [
+      { "employee_id": 7, "employee_code": "EMP-000007", "name": "Akshay Kumar", "department": "Ops",
+        "days": {
+          "2026-11-03": {"status": "PRESENT", "record_id": 281, "in": "09:37", "out": "18:40"},
+          "2026-11-04": {"status": "PRESENT", "record_id": 282, "in": "09:30", "out": "18:30", "manual": true},
+          "2026-11-05": {"status": "ABSENT", "record_id": 283, "in": null, "out": null},
+          "2026-11-06": {"status": "ON_LEAVE", "record_id": 284, "in": null, "out": null, "leave_type": "Casual Leave"},
+          "2026-11-08": {"status": "PRESENT", "record_id": 285, "in": "10:00", "out": "14:00", "day_off": "WEEKLY_OFF"},
+          "2026-11-09": {"status": "WEEKLY_OFF"},
+          "2026-11-10": {"status": "HOLIDAY", "holiday_name": "Festival", "pay_type": "PAID"}
+        },
+        "totals": {"PRESENT": 3, "HALF_DAY": 0, "ABSENT": 1, "ON_LEAVE": 1, "INCOMPLETE": 0,
+                   "PENDING_REVIEW": 0, "WEEKLY_OFF": 5, "HOLIDAY": 1} }
+    ],
+    "holidays": [{"date": "2026-11-10", "name": "Festival", "pay_type": "PAID", "is_optional": false}]
+  },
+  "scope_applied": "all",
+  "pagination": {"page": 1, "page_size": 50, "total": 6, "total_pages": 1}
+}
+Rules
+  - A saved record always wins (PRESENT / HALF_DAY / ABSENT / ON_LEAVE /
+    INCOMPLETE / PENDING_REVIEW). "manual": true when it has a manual punch
+    (direct correction). "day_off" when worked on a holiday / weekly off.
+    ON_LEAVE adds leave_type from the approved leave.
+  - No record: HOLIDAY (organization-wide) or WEEKLY_OFF (the employee's
+    shift rules, same as the calendar). Otherwise no cell (blank in the UI);
+    nothing before the joining date or without a shift.
+  - Active employees only. Cell click -> attendance/detail/ with record_id.
+  - 400: from_date after to_date, range over 62 days, bad dates / paging.

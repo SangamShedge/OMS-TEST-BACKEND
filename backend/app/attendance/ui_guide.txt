@@ -76,3 +76,12 @@ MISSED DAY / WITHDRAW (batch 14)
     (same attendance, CHECK_IN + CHECK_OUT, both PENDING).
   - Approver screen: show a missed-day pair as one item; one Approve /
     Reject call handles both (response has paired_correction_id).
+
+ATTENDANCE REGISTER (batch 22)
+  - Screen "Attendance register": month picker (from_date / to_date), scope
+    tabs per scope_applied, department / branch / search filters, paging.
+  - Grid: rows = employees, columns = dates. Cell colour by status; WEEKLY_OFF
+    and HOLIDAY grey; blank when no cell. Badge for "manual"; small mark for
+    "day_off" (worked on an off day). Leave cells show leave_type.
+  - Click a cell with record_id -> attendance/detail/. Totals column per row.
+  - Employees see only their own row (scope self) - usable as "My calendar".

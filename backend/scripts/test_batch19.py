@@ -87,7 +87,9 @@ def run():
         "upi_id": "vendor@mock",
     }, format="json"), 201, "vendor beneficiary create")
     assert vendor_data["payout_beneficiary"]["bank_account_last_four"] == "6789"
-    assert "123456789" not in json.dumps(vendor_data)
+    # Batch 22: vendor.manage now sees the full details to verify them
+    # (masked for others, see test_batch22.py).
+    assert vendor_data["bank_account_number"] == "123456789"
     vendor = Vendor.objects.get(pk=vendor_data["id"])
     assert vendor.bank_ifsc == "SBIN0000001"
 

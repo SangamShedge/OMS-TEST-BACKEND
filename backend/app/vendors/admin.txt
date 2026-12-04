@@ -453,3 +453,13 @@ bank_account_number, bank_ifsc and upi_id. Omit an unchanged field.
 Detail, create and update responses expose payout_beneficiary with configured
 flags and account last four digits. Full account numbers and UPI IDs are not
 echoed by these endpoints.
+
+
+BATCH 22 — VENDOR BANK / UPI DETAILS (same rule as employees)
+vendors/detail/ (also the create / update response) now returns
+bank_account_holder_name, bank_account_number, bank_ifsc, upi_id:
+  vendor.manage        -> full (to check them)
+  expense.manage only  -> masked: XXXXXXXX9012, ac**@oksbi
+payout_beneficiary is unchanged. vendors/list/ still has no bank details.
+vendors/update/: a masked value sent back unchanged is ignored; a newly typed
+value is validated and saved.
