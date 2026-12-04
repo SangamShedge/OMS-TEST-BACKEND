@@ -764,3 +764,25 @@ POST /attendance/corrections/cancel/            (#E; only the requester)
 
 RATE LIMITS (batch 19 v2): kiosk/punch/ has no rate limit (one tablet sends
 many punches from one IP); kiosk/login/ allows 30 per minute per IP.
+
+
+================================================================================
+SECTION — AUTO ABSENT + BULK MARK ABSENT: ONE RULE (batch 20)
+================================================================================
+Request / response unchanged. Both now use services.apply_auto_absent:
+  - Working days only: holidays, weekly offs, days without a shift and days
+    before the joining date are skipped (nothing is stored for them; the
+    calendar is the source of truth for WEEKLY_OFF / HOLIDAY).
+  - Never overwrites a check-in, leave, other attendance or a PENDING
+    correction / missed-day request.
+  - An empty INCOMPLETE record (no punch, nothing pending — e.g. the days of a
+    cancelled leave) counts as missing and becomes ABSENT.
+  - An ABSENT with no punch / correction on a day that later became a
+    holiday or weekly off is removed (bulk counts it in skipped_non_working).
+  - Employees: active, employment_status ACTIVE or ON_LEAVE (both paths).
+Celery task (every 5 min): today (after shift start + absent_after_minutes)
+plus a catch-up of the previous 7 days, so days missed while Celery or the
+server was down are filled. Optional setting ATTENDANCE_AUTO_ABSENT_CATCHUP_DAYS
+(default 7). Result adds from_date and absents_cleared.
+Bulk API: unchanged limits (to_date yesterday or earlier, max 62 days,
+auto_mark_absent must be on); use it for older ranges.

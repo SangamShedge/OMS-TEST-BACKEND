@@ -145,6 +145,12 @@ Check container status	                docker compose ps
 
 
 
+Terminal	Command (in backend, venv active)
+1. Django	python manage.py runserver
+2. Celery worker	celery -A config worker -l info --pool=solo
+3. Celery Beat	celery -A config beat -l info
+
+
 
 >> mkdir app\reports 
 >> python manage.py startapp reports app\reports  

@@ -1336,13 +1336,17 @@ def bulk_mark_absent(
     Create ABSENT records for every eligible employee who has no
     AttendanceRecord on a working day in [from_date, to_date].
 
-    Rules:
+    Rules (batch 20: same as the auto-absent task, see apply_auto_absent):
       - Only runs when AttendanceSettings.auto_mark_absent is True.
       - Only active employees with employment_status in
         (ACTIVE, ON_LEAVE) belonging to `organization`.
-      - Skips non-working days (HOLIDAY / WEEKLY_OFF / NO_SHIFT_ASSIGNED).
-      - Skips days where an AttendanceRecord already exists.
-      - Never overwrites an existing record.
+      - Skips non-working days (HOLIDAY / WEEKLY_OFF / NO_SHIFT_ASSIGNED)
+        and days before the joining date.
+      - Never overwrites attendance, leave or a pending request. An empty
+        INCOMPLETE record (no punch, nothing pending, e.g. cancelled leave)
+        counts as missing and becomes ABSENT.
+      - An ABSENT with no punch on a day that is now a holiday / weekly off
+        is removed (counted in skipped_non_working).
       - Date range capped at MAX_DAYS (safety net).
     """
     from app.calendar_app.services import get_calendar_day
@@ -1372,7 +1376,7 @@ def bulk_mark_absent(
     employees_qs = Employee.objects.filter(
         organization=organization,
         is_active=True,
-        employment_status__in=["ACTIVE", "ON_LEAVE"],
+        employment_status__in=AUTO_ABSENT_EMPLOYMENT_STATUSES,
     ).order_by("id")
 
     if employee_ids:
@@ -1398,15 +1402,18 @@ def bulk_mark_absent(
             "to_date": str(to_date),
         }
 
-    employee_ids_set = [e.id for e in employees]
-
-    existing_pairs = set(
-        AttendanceRecord.objects.filter(
+    # Batch 20: same rule as the auto-absent task (apply_auto_absent):
+    # empty records (e.g. cancelled leave) count as missing, pending
+    # requests and joining date respected, stale ABSENT on a holiday /
+    # weekly off is cleared.
+    records = {
+        (r.employee_id, r.work_date): r
+        for r in AttendanceRecord.objects.filter(
             organization=organization,
-            employee_id__in=employee_ids_set,
+            employee_id__in=[e.id for e in employees],
             work_date__range=(from_date, to_date),
-        ).values_list("employee_id", "work_date")
-    )
+        )
+    }
 
     created_count = 0
     skipped_existing = 0
@@ -1415,41 +1422,20 @@ def bulk_mark_absent(
     current_date = from_date
     while current_date <= to_date:
         for employee in employees:
-            if (employee.id, current_date) in existing_pairs:
+            record = records.get((employee.id, current_date))
+            if record is not None and record.status not in ("INCOMPLETE", "ABSENT"):
                 skipped_existing += 1
                 continue
-
-            shift = get_employee_shift(employee, organization, current_date)
-
-            calendar_day = get_calendar_day(
-                organization=organization,
-                target_date=current_date,
-                shift=shift,
+            outcome = apply_auto_absent(
+                organization, employee, current_date, attendance_settings,
+                record=record, marked_by=marked_by, use_cutoff=False,
             )
-
-            if not calendar_day.get("is_working_day"):
+            if outcome == "ABSENT":
+                created_count += 1
+            elif outcome in ("NON_WORKING", "CLEARED"):
                 skipped_non_working += 1
-                continue
-
-            attendance = get_or_create_attendance(
-                employee, organization, current_date,
-            )
-
-            if attendance.check_in or attendance.status in {
-                "PRESENT", "HALF_DAY", "ON_LEAVE",
-            }:
+            else:
                 skipped_existing += 1
-                continue
-
-            attendance.status = "ABSENT"
-            attendance.created_by = marked_by
-            attendance.updated_by = marked_by
-            attendance.save(
-                update_fields=[
-                    "status", "created_by", "updated_by", "updated_at",
-                ]
-            )
-            created_count += 1
 
         current_date += timedelta(days=1)
 
@@ -1555,3 +1541,87 @@ def withdraw_attendance_correction(correction):
         attendance.delete()
         record_removed = True
     return removed, record_removed
+
+
+# =========================================================
+# BATCH 20 — ONE ABSENT RULE FOR THE TASK AND THE BULK API
+# =========================================================
+
+AUTO_ABSENT_EMPLOYMENT_STATUSES = ("ACTIVE", "ON_LEAVE")
+
+
+def is_empty_attendance(record):
+    """
+    True for a record that holds nothing: no check-in / check-out, status
+    INCOMPLETE, no punches and no pending correction (e.g. the days of a
+    cancelled leave). Such a day is treated like a day without a record.
+    """
+    if record is None:
+        return True
+    if record.check_in or record.check_out or record.status != "INCOMPLETE":
+        return False
+    if record.punches.exists():
+        return False
+    return not record.corrections.filter(status="PENDING").exists()
+
+
+def apply_auto_absent(organization, employee, work_date, attendance_settings, record=None,
+                      now=None, marked_by=None, use_cutoff=True):
+    """
+    Decide one employee-day for auto-absent (task) and bulk-mark-absent.
+    Returns one of:
+      "ABSENT"       marked absent now
+      "EXISTING"     day already has attendance / leave / a pending request
+      "NON_WORKING"  holiday, weekly off, no shift, or before joining
+      "CLEARED"      an ABSENT with no punch on a holiday / weekly off was
+                     removed (holiday or weekly off set after it was marked)
+      "NOT_DUE"      today, before shift start + absent_after_minutes
+    """
+    from app.calendar_app.services import get_calendar_day
+
+    now = now or timezone.now()
+    if record is not None and not is_empty_attendance(record) and record.status != "ABSENT":
+        return "EXISTING"
+
+    joining = getattr(employee, "joining_date", None)
+    shift = get_employee_shift(employee, organization, work_date)
+    calendar_day = get_calendar_day(organization=organization, target_date=work_date, shift=shift)
+    working = (
+        shift is not None
+        and bool(calendar_day.get("is_working_day"))
+        and not (joining and work_date < joining)
+    )
+
+    if record is not None and record.status == "ABSENT":
+        # Keep a real absent; clear it only when the day turned into a
+        # holiday / weekly off afterwards and nothing else is attached.
+        if (
+            calendar_day.get("day_type") in ("HOLIDAY", "WEEKLY_OFF")
+            and not record.check_in and not record.check_out
+            and not record.punches.exists() and not record.corrections.exists()
+        ):
+            record.delete()
+            return "CLEARED"
+        return "EXISTING"
+
+    if not working:
+        return "NON_WORKING"
+
+    if use_cutoff:
+        scheduled_start, _ = get_shift_datetimes(shift, work_date, attendance_settings)
+        if now < scheduled_start + timedelta(minutes=attendance_settings.absent_after_minutes):
+            return "NOT_DUE"
+
+    attendance = record or get_or_create_attendance(employee, organization, work_date)
+    if not is_empty_attendance(attendance):
+        return "EXISTING"
+    attendance.status = "ABSENT"
+    fields = ["status", "updated_at"]
+    if marked_by is not None:
+        if record is None:
+            attendance.created_by = marked_by
+            fields.append("created_by")
+        attendance.updated_by = marked_by
+        fields.append("updated_by")
+    attendance.save(update_fields=fields)
+    return "ABSENT"
