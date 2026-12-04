@@ -85,3 +85,5 @@ ATTENDANCE REGISTER (batch 22)
     "day_off" (worked on an off day). Leave cells show leave_type.
   - Click a cell with record_id -> attendance/detail/. Totals column per row.
   - Employees see only their own row (scope self) - usable as "My calendar".
+  - "Export" button: same request + "format": "xlsx"; download the file
+    (responseType blob). On 400 show the message.

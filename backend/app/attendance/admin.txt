@@ -833,3 +833,13 @@ Rules
     nothing before the joining date or without a shift.
   - Active employees only. Cell click -> attendance/detail/ with record_id.
   - 400: from_date after to_date, range over 62 days, bad dates / paging.
+
+EXPORT (batch 23): send "format": "xlsx" to attendance/register/list/ with the
+same filters -> Excel file "attendance_register_<from>_<to>.xlsx" of every
+employee in scope (paging ignored; at most 1000 employees, otherwise 400
+"Too many employees to export ... Narrow the filters").
+Columns: Emp code, Name, Department, one column per date ("01 Sun"), then
+totals P, HD, A, L, WO, H, I, PR; last row "Total". Codes: P = Present,
+HD = Half day, A = Absent, L = Leave, WO = Weekly off, H = Holiday,
+I = Incomplete, PR = Pending review, * = manual entry, blank = nothing.
+The legend is printed in the filters line at the top of the sheet.

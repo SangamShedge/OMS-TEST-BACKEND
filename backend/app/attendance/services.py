@@ -1767,3 +1767,65 @@ def build_attendance_register(organization, employees, from_date, to_date):
             for h in sorted(holidays.values(), key=lambda x: x.date)
         ],
     }
+
+
+# =========================================================
+# BATCH 23 — ATTENDANCE REGISTER EXCEL EXPORT
+# =========================================================
+
+REGISTER_CODES = {
+    "PRESENT": "P", "HALF_DAY": "HD", "ABSENT": "A", "ON_LEAVE": "L",
+    "WEEKLY_OFF": "WO", "HOLIDAY": "H", "INCOMPLETE": "I", "PENDING_REVIEW": "PR",
+}
+REGISTER_CODE_LEGEND = ("P = Present, HD = Half day, A = Absent, L = Leave, WO = Weekly off, "
+                        "H = Holiday, I = Incomplete, PR = Pending review, * = manual entry, "
+                        "blank = nothing recorded")
+
+
+def register_to_report(register, filters=None):
+    """
+    Turn build_attendance_register() data into the report shape that
+    common.exports.xlsx_response writes: one row per employee, one column per
+    date (short codes), then the totals per status.
+    """
+    from datetime import date as _date
+
+    columns = [
+        {"key": "employee_code", "label": "Emp code", "type": "text"},
+        {"key": "name", "label": "Name", "type": "text"},
+        {"key": "department", "label": "Department", "type": "text"},
+    ]
+    for d in register["dates"]:
+        day = _date.fromisoformat(d)
+        columns.append({"key": d, "label": day.strftime("%d %a"), "type": "text"})
+    for status, code in REGISTER_CODES.items():
+        columns.append({"key": f"total_{code}", "label": code, "type": "number"})
+
+    rows = []
+    totals = {f"total_{code}": 0 for code in REGISTER_CODES.values()}
+    for emp in register["employees"]:
+        row = {"employee_code": emp["employee_code"], "name": emp["name"], "department": emp["department"]}
+        for d in register["dates"]:
+            cell = emp["days"].get(d)
+            if not cell:
+                row[d] = ""
+                continue
+            code = REGISTER_CODES.get(cell["status"], cell["status"])
+            if cell.get("manual"):
+                code += "*"
+            row[d] = code
+        for status, code in REGISTER_CODES.items():
+            value = emp["totals"].get(status, 0)
+            row[f"total_{code}"] = value
+            totals[f"total_{code}"] += value
+        rows.append(row)
+
+    return {
+        "report": "attendance_register",
+        "title": f"Attendance register {register['from_date']} to {register['to_date']}",
+        "filters": {**(filters or {}), "from_date": register["from_date"], "to_date": register["to_date"],
+                    "codes": REGISTER_CODE_LEGEND},
+        "columns": columns,
+        "rows": rows,
+        "totals": totals,
+    }

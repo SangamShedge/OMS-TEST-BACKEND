@@ -2819,6 +2819,7 @@ class MyAttendanceMissedDayAPIView(AttendanceBaseAPIView):
 
 class AttendanceRegisterListAPIView(AttendanceBaseAPIView):
     MAX_DAYS = 62
+    MAX_EXPORT_EMPLOYEES = 1000
 
     def post(self, request):
         from datetime import date as _date
@@ -2866,6 +2867,26 @@ class AttendanceRegisterListAPIView(AttendanceBaseAPIView):
             )
         employees = employees.order_by("employee_code", "id")
         total = employees.count()
+
+        # Batch 23: "format": "xlsx" -> Excel file of every employee in scope
+        # (no paging), same filters; JSON response unchanged otherwise.
+        if str(data.get("format") or "").lower() == "xlsx":
+            from common.exports import xlsx_response
+
+            from .services import register_to_report
+
+            if total > self.MAX_EXPORT_EMPLOYEES:
+                return self.failure(
+                    f"Too many employees to export ({total}). Narrow the filters "
+                    f"(department / branch) to {self.MAX_EXPORT_EMPLOYEES} or fewer."
+                )
+            register = build_attendance_register(organization, list(employees), from_date, to_date)
+            filters = {"scope": scope.scope}
+            for key in ("employee_id", "department_id", "branch_id", "search"):
+                if data.get(key) not in (None, ""):
+                    filters[key] = data.get(key)
+            return xlsx_response(register_to_report(register, filters), organization)
+
         page_rows = list(employees[(page - 1) * page_size: page * page_size])
 
         register = build_attendance_register(organization, page_rows, from_date, to_date)
