@@ -134,6 +134,10 @@ def get_employee_calendar(organization, employee, date_from, date_to):
     assignments = list(assignments)
     calendar = []
 
+    # Batch 25: an approved shift swap replaces the shift for its date.
+    from app.attendance.shift_swaps import swapped_shift_map
+    swaps = swapped_shift_map(organization, [employee.id], date_from, date_to)
+
     current_date = date_from
 
     while current_date <= date_to:
@@ -155,6 +159,9 @@ def get_employee_calendar(organization, employee, date_from, date_to):
             if applicable_assignment
             else None
         )
+        swapped = swaps.get((employee.id, current_date))
+        if swapped is not None:
+            shift = swapped
 
         day_data = get_calendar_day(
             organization=organization,
@@ -162,6 +169,7 @@ def get_employee_calendar(organization, employee, date_from, date_to):
             shift=shift,
         )
 
+        day_data["shift_swapped"] = swapped is not None
         calendar.append(day_data)
         current_date += timedelta(days=1)
 

@@ -14,6 +14,9 @@ from .views import (
     AttendanceMissedDayRequestAPIView, AttendanceCorrectionCancelAPIView,
     MyAttendanceMissedDayAPIView,
     AttendanceRegisterListAPIView,
+    # Batch 25: shift swap
+    ShiftSwapPeerListAPIView, ShiftSwapCreateAPIView, MyShiftSwapListAPIView, ShiftSwapRespondAPIView,
+    MyShiftSwapCancelAPIView, ShiftSwapListAPIView, ShiftSwapReviewAPIView, ShiftSwapRevokeAPIView,
 )
 
 # ---------------------------------------------------------------------------
@@ -75,4 +78,14 @@ urlpatterns = [
     # Kiosk (device login, no user)
     path("kiosk/login/", KioskLoginAPIView.as_view()),                                                  #KIOSK  device_code + password -> device token
     path("kiosk/punch/", KioskPunchAPIView.as_view()),                                                  #KIOSK  Authorization: Device <token>
+
+    # Shift swap (batch 25) — one-date exchange of shifts between two employees
+    path("shift-swaps/peers/", ShiftSwapPeerListAPIView.as_view()),                                     #E  colleagues I can swap with on a date
+    path("shift-swaps/create/", ShiftSwapCreateAPIView.as_view()),                                      #E
+    path("shift-swaps/my/", MyShiftSwapListAPIView.as_view()),                                          #E  sent + received
+    path("shift-swaps/respond/", ShiftSwapRespondAPIView.as_view()),                                    #E  colleague accepts / rejects
+    path("shift-swaps/cancel/my/", MyShiftSwapCancelAPIView.as_view()),                                 #E  pending only
+    path("shift-swaps/list/", ShiftSwapListAPIView.as_view()),                                          #A  scope: self|team|all (attendance.view_*)
+    path("shift-swaps/review/", ShiftSwapReviewAPIView.as_view()),                                      #A  perm: attendance.approve_correction  + both in scope, not own
+    path("shift-swaps/cancel/organization/", ShiftSwapRevokeAPIView.as_view()),                         #A  perm: attendance.approve_correction  + both in scope, not own
 ]

@@ -2115,8 +2115,34 @@ class MyShiftAssignmentListAPIView(AttendanceBaseAPIView):
                 ).replace("  ", " ").strip(),
                 "current_shift": current_row,
                 "assignments": serializer.data,
+                # Batch 25: approved one-day swaps from today on.
+                "upcoming_swaps": _upcoming_swaps(organization, employee),
             },
         )
+
+
+def _upcoming_swaps(organization, employee):
+    from .models import ShiftSwapRequest
+    from .serializers import ShiftSwapRequestSerializer
+    swaps = (
+        ShiftSwapRequest.objects.filter(organization=organization, status="APPROVED",
+                                        swap_date__gte=timezone.localdate())
+        .filter(Q(requester=employee) | Q(peer=employee))
+        .select_related("requester", "peer", "requester_shift", "peer_shift",
+                        "requester__branch", "peer__branch", "requester__department_ref",
+                        "peer__department_ref", "reviewed_by", "cancelled_by")
+        .order_by("swap_date")
+    )
+    rows = []
+    for s in swaps:
+        mine = s.peer_shift if s.requester_id == employee.id else s.requester_shift
+        rows.append({
+            "swap_id": s.id,
+            "swap_date": s.swap_date,
+            "shift": ShiftSwapRequestSerializer._shift(mine),
+            "with_employee": ShiftSwapRequestSerializer._employee(s.peer if s.requester_id == employee.id else s.requester),
+        })
+    return rows
 
 
 # =========================================================
@@ -2899,3 +2925,363 @@ class AttendanceRegisterListAPIView(AttendanceBaseAPIView):
                                "total_pages": (total + page_size - 1) // page_size if total else 0},
             },
         )
+
+
+# =========================================================
+# =========================================================
+# SHIFT SWAP (batch 25)
+#   #E  shift-swaps/peers/, create/, my/, respond/, cancel/my/
+#   #A  shift-swaps/list/ (scope), review/, cancel/organization/
+#       (perm: attendance.approve_correction)
+# Rules and state changes: app/attendance/shift_swaps.py
+# =========================================================
+# =========================================================
+
+from .models import ShiftSwapRequest
+from .serializers import ShiftSwapRequestSerializer
+from . import shift_swaps as swap_service
+
+
+class ShiftSwapBaseAPIView(AttendanceBaseAPIView):
+
+    SELECT = ("requester", "peer", "requester_shift", "peer_shift", "requester__branch", "peer__branch",
+              "requester__department_ref", "peer__department_ref", "reviewed_by", "cancelled_by")
+
+    def my_employee(self, request, organization):
+        employee = get_employee_for_user(request.user, organization)
+        if not employee:
+            return None, self.failure("No active employee profile is linked to this user.",
+                                      status.HTTP_404_NOT_FOUND)
+        return employee, None
+
+    def required_date(self, value, field="swap_date"):
+        if not value:
+            raise ValueError(f"{field} is required.")
+        return self.parse_date(value, field)
+
+    def data_for(self, swap, viewer=None):
+        swap = ShiftSwapRequest.objects.select_related(*self.SELECT).get(pk=swap.pk)
+        return ShiftSwapRequestSerializer(swap, context={"viewer": viewer}).data
+
+    def paged(self, request, queryset, viewer=None):
+        data = request.data
+        try:
+            page = max(int(data.get("page") or 1), 1)
+            page_size = min(max(int(data.get("page_size") or 20), 1), 100)
+        except (TypeError, ValueError):
+            raise ValueError("page and page_size must be numbers.")
+        total = queryset.count()
+        rows = queryset.select_related(*self.SELECT)[(page - 1) * page_size: page * page_size]
+        return (
+            ShiftSwapRequestSerializer(rows, many=True, context={"viewer": viewer}).data,
+            {"page": page, "page_size": page_size, "total": total,
+             "total_pages": (total + page_size - 1) // page_size if total else 0},
+        )
+
+    def date_filters(self, request, queryset):
+        status_value = request.data.get("status")
+        if status_value:
+            valid = {c[0] for c in ShiftSwapRequest.STATUS_CHOICES}
+            if status_value not in valid:
+                raise ValueError("status must be one of: " + ", ".join(sorted(valid)) + ".")
+            queryset = queryset.filter(status=status_value)
+        from_date = self.parse_date(request.data.get("from_date"), "from_date")
+        to_date = self.parse_date(request.data.get("to_date"), "to_date")
+        if from_date:
+            queryset = queryset.filter(swap_date__gte=from_date)
+        if to_date:
+            queryset = queryset.filter(swap_date__lte=to_date)
+        return queryset
+
+    @staticmethod
+    def users_of(*employees):
+        return [e.user for e in employees if e.user_id and e.user and e.user.is_active]
+
+    def approvers_for(self, organization, swap):
+        a = get_approver_users(organization, swap.requester, "attendance.approve_correction",
+                               team_code="attendance.view_team", all_code="attendance.view_all")
+        b_ids = {u.id for u in get_approver_users(organization, swap.peer, "attendance.approve_correction",
+                                                  team_code="attendance.view_team",
+                                                  all_code="attendance.view_all")}
+        both = [u for u in a if u.id in b_ids and u.id not in (swap.requester.user_id, swap.peer.user_id)]
+        if not both and organization.owner_id and organization.owner_id not in (
+                swap.requester.user_id, swap.peer.user_id):
+            both = [organization.owner]
+        return both
+
+    @staticmethod
+    def send(users, event, title, body, swap, priority="NORMAL"):
+        users = [u for u in users if u]
+        if users:
+            transaction.on_commit(lambda: notify(
+                users=users, event_code=event, title=title, body=body,
+                reference_type="shift_swap", reference_id=swap.id, priority=priority,
+            ))
+
+    @staticmethod
+    def label(swap):
+        return f"{swap.swap_date} ({swap.requester_shift.name} <-> {swap.peer_shift.name})"
+
+    def log(self, request, swap, description, old_status=None):
+        self.audit(
+            request=request, action="CREATE" if old_status is None else "UPDATE",
+            module="ATTENDANCE", object_type="ShiftSwapRequest", object_id=swap.id,
+            description=description,
+            old_data={"status": old_status} if old_status else None,
+            new_data={"status": swap.status, "swap_date": str(swap.swap_date),
+                      "requester_id": swap.requester_id, "peer_id": swap.peer_id},
+        )
+
+
+class ShiftSwapPeerListAPIView(ShiftSwapBaseAPIView):
+    """#E Colleagues the caller can swap with on swap_date (picker)."""
+
+    def post(self, request):
+        organization, error_response = self.get_organization(request)
+        if error_response:
+            return error_response
+        employee, error_response = self.my_employee(request, organization)
+        if error_response:
+            return error_response
+        try:
+            swap_date = self.required_date(request.data.get("swap_date"))
+            my_shift, peers = swap_service.eligible_peers(
+                organization, employee, swap_date, search=(request.data.get("search") or "").strip() or None,
+            )
+        except ValueError as exc:
+            return self.failure(str(exc))
+        return self.success("Colleagues available for a shift swap fetched successfully.", {
+            "swap_date": swap_date,
+            "my_shift": ShiftSwapRequestSerializer._shift(my_shift),
+            "peers": peers,
+        })
+
+
+class ShiftSwapCreateAPIView(ShiftSwapBaseAPIView):
+    """#E Ask a colleague to swap shifts on one date."""
+
+    def post(self, request):
+        organization, error_response = self.get_organization(request)
+        if error_response:
+            return error_response
+        employee, error_response = self.my_employee(request, organization)
+        if error_response:
+            return error_response
+        peer_id = request.data.get("peer_id")
+        reason = (request.data.get("reason") or "").strip()
+        try:
+            peer_id = int(peer_id)
+        except (TypeError, ValueError):
+            return self.failure("peer_id is required.")
+        if len(reason) > 1000:
+            return self.failure("reason can be at most 1000 characters.")
+        try:
+            swap_date = self.required_date(request.data.get("swap_date"))
+            swap = swap_service.create_swap(organization, employee, peer_id, swap_date, reason, request.user)
+        except ValueError as exc:
+            return self.failure(str(exc))
+
+        self.log(request, swap, f"Shift swap requested for {self.label(swap)}.")
+        self.send(self.users_of(swap.peer), "SHIFT_SWAP_REQUESTED", "Shift swap request",
+                  f"{employee.first_name} asked to swap shifts with you on {self.label(swap)}.", swap, "HIGH")
+        return self.success("Shift swap request sent.", self.data_for(swap, employee), status.HTTP_201_CREATED)
+
+
+class MyShiftSwapListAPIView(ShiftSwapBaseAPIView):
+    """#E Requests I sent or received."""
+
+    def post(self, request):
+        organization, error_response = self.get_organization(request)
+        if error_response:
+            return error_response
+        employee, error_response = self.my_employee(request, organization)
+        if error_response:
+            return error_response
+        swap_service.expire_stale(organization)
+
+        direction = (request.data.get("direction") or "ALL").upper()
+        queryset = ShiftSwapRequest.objects.filter(organization=organization)
+        if direction == "SENT":
+            queryset = queryset.filter(requester=employee)
+        elif direction == "RECEIVED":
+            queryset = queryset.filter(peer=employee)
+        elif direction == "ALL":
+            queryset = queryset.filter(Q(requester=employee) | Q(peer=employee))
+        else:
+            return self.failure("direction must be SENT, RECEIVED or ALL.")
+        try:
+            queryset = self.date_filters(request, queryset).order_by("-swap_date", "-id")
+            rows, pagination = self.paged(request, queryset, employee)
+        except ValueError as exc:
+            return self.failure(str(exc))
+        return self.success("Your shift swap requests fetched successfully.", rows,
+                            extra={"pagination": pagination})
+
+
+class ShiftSwapRespondAPIView(ShiftSwapBaseAPIView):
+    """#E The colleague accepts or rejects."""
+
+    def post(self, request):
+        organization, error_response = self.get_organization(request)
+        if error_response:
+            return error_response
+        employee, error_response = self.my_employee(request, organization)
+        if error_response:
+            return error_response
+        accept = request.data.get("accept")
+        if not isinstance(accept, bool):
+            return self.failure("accept must be a boolean: true or false.")
+        swap_service.expire_stale(organization)
+        try:
+            swap = swap_service.respond_swap(organization, request.data.get("swap_id"), employee, accept,
+                                             (request.data.get("note") or "").strip(), request.user)
+        except ValueError as exc:
+            return self.failure(str(exc))
+
+        self.log(request, swap, f"Shift swap {self.label(swap)} {'accepted' if accept else 'rejected'} by colleague.",
+                 "PENDING_PEER")
+        name = employee.first_name
+        if swap.status == "REJECTED":
+            body = f"{name} declined your shift swap for {self.label(swap)}."
+            if swap.peer_note:
+                body += f" Note: {swap.peer_note}"
+            self.send(self.users_of(swap.requester), "SHIFT_SWAP_REJECTED", "Shift swap declined", body, swap)
+        elif swap.status == "PENDING_APPROVAL":
+            self.send(self.users_of(swap.requester), "SHIFT_SWAP_ACCEPTED", "Shift swap accepted",
+                      f"{name} accepted your shift swap for {self.label(swap)}. Waiting for approval.", swap)
+            self.send(self.approvers_for(organization, swap), "SHIFT_SWAP_SUBMITTED", "Shift swap to approve",
+                      f"{swap.requester.employee_code} and {swap.peer.employee_code} want to swap shifts on "
+                      f"{self.label(swap)}.", swap, "HIGH")
+        else:
+            self.send(self.users_of(swap.requester, swap.peer), "SHIFT_SWAP_APPROVED", "Shift swap confirmed",
+                      f"Shift swap for {self.label(swap)} is confirmed.", swap, "HIGH")
+        return self.success("Response saved.", self.data_for(swap, employee))
+
+
+class MyShiftSwapCancelAPIView(ShiftSwapBaseAPIView):
+    """#E Requester (or the colleague after accepting) withdraws a pending request."""
+
+    def post(self, request):
+        organization, error_response = self.get_organization(request)
+        if error_response:
+            return error_response
+        employee, error_response = self.my_employee(request, organization)
+        if error_response:
+            return error_response
+        try:
+            before = ShiftSwapRequest.objects.filter(
+                id=request.data.get("swap_id"), organization=organization).values_list("status", flat=True).first()
+            swap = swap_service.cancel_swap_by_employee(organization, request.data.get("swap_id"), employee,
+                                                        (request.data.get("reason") or "").strip(), request.user)
+        except (ValueError, TypeError) as exc:
+            return self.failure(str(exc) if isinstance(exc, ValueError) else "swap_id is required.")
+
+        self.log(request, swap, f"Shift swap {self.label(swap)} cancelled by {employee.employee_code}.", before)
+        other = swap.peer if employee.id == swap.requester_id else swap.requester
+        self.send(self.users_of(other), "SHIFT_SWAP_CANCELLED", "Shift swap cancelled",
+                  f"{employee.first_name} cancelled the shift swap for {self.label(swap)}.", swap)
+        return self.success("Shift swap request cancelled.", self.data_for(swap, employee))
+
+
+class ShiftSwapListAPIView(ShiftSwapBaseAPIView):
+    """#A Requests where the requester or the colleague is in the caller's scope."""
+
+    def post(self, request):
+        organization, error_response = self.get_organization(request)
+        if error_response:
+            return error_response
+        scope, error_response = self.attendance_scope(request, organization, request.data.get("scope"))
+        if error_response:
+            return error_response
+        swap_service.expire_stale(organization)
+
+        queryset = ShiftSwapRequest.objects.filter(organization=organization)
+        if scope.employee_ids is not None:
+            queryset = queryset.filter(Q(requester_id__in=scope.employee_ids) | Q(peer_id__in=scope.employee_ids))
+        employee_id = request.data.get("employee_id")
+        if employee_id:
+            queryset = queryset.filter(Q(requester_id=employee_id) | Q(peer_id=employee_id))
+        try:
+            queryset = self.date_filters(request, queryset).order_by("-swap_date", "-id")
+            rows, pagination = self.paged(request, queryset)
+        except ValueError as exc:
+            return self.failure(str(exc))
+        return self.success("Shift swap requests fetched successfully.", rows,
+                            extra={"scope_applied": scope.scope, "pagination": pagination})
+
+
+class ShiftSwapReviewAPIView(ShiftSwapBaseAPIView):
+    """#A Approve / reject a request both colleagues agreed on."""
+    required_perms = ("attendance.approve_correction",)
+
+    def post(self, request):
+        organization, error_response = self.get_organization(request)
+        if error_response:
+            return error_response
+        approve = request.data.get("approve")
+        if not isinstance(approve, bool):
+            return self.failure("approve must be a boolean: true or false.")
+        swap = ShiftSwapRequest.objects.filter(
+            id=request.data.get("swap_id") or 0, organization=organization).first()
+        if swap is None:
+            return self.failure("Shift swap request not found.", status.HTTP_404_NOT_FOUND)
+        scope, error_response = self.attendance_scope(request, organization)
+        if error_response:
+            return error_response
+        if scope.employee and scope.employee.id in (swap.requester_id, swap.peer_id):
+            return own_request_denied()
+        if not (scope.allows(swap.requester_id) and scope.allows(swap.peer_id)):
+            return out_of_scope_denied()
+        swap_service.expire_stale(organization)
+        try:
+            swap = swap_service.review_swap(organization, swap.id, request.user, approve,
+                                            (request.data.get("review_note") or "").strip())
+        except ValueError as exc:
+            return self.failure(str(exc))
+
+        self.log(request, swap, f"Shift swap {self.label(swap)} {'approved' if approve else 'rejected'}.",
+                 "PENDING_APPROVAL")
+        if approve:
+            self.send(self.users_of(swap.requester, swap.peer), "SHIFT_SWAP_APPROVED", "Shift swap approved",
+                      f"Your shift swap for {self.label(swap)} was approved.", swap, "HIGH")
+        else:
+            body = f"Your shift swap for {self.label(swap)} was rejected."
+            if swap.review_note:
+                body += f" Reason: {swap.review_note}"
+            self.send(self.users_of(swap.requester, swap.peer), "SHIFT_SWAP_REJECTED", "Shift swap rejected",
+                      body, swap, "HIGH")
+        return self.success("Shift swap reviewed successfully.", self.data_for(swap))
+
+
+class ShiftSwapRevokeAPIView(ShiftSwapBaseAPIView):
+    """#A Cancel any pending request, or an approved one before its shift starts."""
+    required_perms = ("attendance.approve_correction",)
+
+    def post(self, request):
+        organization, error_response = self.get_organization(request)
+        if error_response:
+            return error_response
+        swap = ShiftSwapRequest.objects.filter(
+            id=request.data.get("swap_id") or 0, organization=organization).first()
+        if swap is None:
+            return self.failure("Shift swap request not found.", status.HTTP_404_NOT_FOUND)
+        scope, error_response = self.attendance_scope(request, organization)
+        if error_response:
+            return error_response
+        if scope.employee and scope.employee.id in (swap.requester_id, swap.peer_id):
+            return own_request_denied()
+        if not (scope.allows(swap.requester_id) and scope.allows(swap.peer_id)):
+            return out_of_scope_denied()
+        reason = (request.data.get("reason") or "").strip()
+        if not reason:
+            return self.failure("reason is required.")
+        before = swap.status
+        try:
+            swap = swap_service.revoke_swap(organization, swap.id, request.user, reason)
+        except ValueError as exc:
+            return self.failure(str(exc))
+
+        self.log(request, swap, f"Shift swap {self.label(swap)} revoked.", before)
+        self.send(self.users_of(swap.requester, swap.peer), "SHIFT_SWAP_CANCELLED", "Shift swap cancelled",
+                  f"The shift swap for {self.label(swap)} was cancelled. Reason: {reason}", swap, "HIGH")
+        return self.success("Shift swap cancelled.", self.data_for(swap))

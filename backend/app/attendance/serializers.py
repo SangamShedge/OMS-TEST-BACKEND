@@ -13,6 +13,7 @@ from .models import (
     AttendancePunch,
     AttendanceCorrection,
     AttendanceDevice,
+    ShiftSwapRequest,
 )
 
 
@@ -56,6 +57,9 @@ class AttendanceSettingsSerializer(serializers.ModelSerializer):
             "overtime_include_threshold",
             "auto_mark_absent",
             "absent_after_minutes",
+            "shift_swap_enabled",
+            "shift_swap_requires_approval",
+            "shift_swap_peer_scope",
             "created_by",
             "updated_by",
             "created_at",
@@ -635,3 +639,98 @@ class KioskPunchRequestSerializer(AttendancePunchRequestSerializer):
 
     punch_type = serializers.ChoiceField(choices=["CHECK_IN", "CHECK_OUT"])
     employee_code = serializers.CharField(max_length=50)
+
+
+# =========================================================
+# SHIFT SWAP (batch 25)
+# =========================================================
+
+class ShiftSwapRequestSerializer(serializers.ModelSerializer):
+    """
+    context: "viewer" = Employee of the caller (adds direction / can_* flags
+    for the employee screens), optional.
+    """
+    status_display = serializers.CharField(source="get_status_display", read_only=True)
+    requester = serializers.SerializerMethodField()
+    peer = serializers.SerializerMethodField()
+    requester_shift = serializers.SerializerMethodField()
+    peer_shift = serializers.SerializerMethodField()
+    reviewed_by_name = serializers.SerializerMethodField()
+    cancelled_by_name = serializers.SerializerMethodField()
+    direction = serializers.SerializerMethodField()
+    can_respond = serializers.SerializerMethodField()
+    can_cancel = serializers.SerializerMethodField()
+
+    class Meta:
+        model = ShiftSwapRequest
+        fields = [
+            "id", "swap_date", "status", "status_display",
+            "requester", "peer", "requester_shift", "peer_shift",
+            "reason", "peer_note", "peer_responded_at",
+            "review_note", "reviewed_by_name", "reviewed_at", "rejected_by_role",
+            "cancel_reason", "cancelled_by_name", "cancelled_at",
+            "direction", "can_respond", "can_cancel",
+            "created_at", "updated_at",
+        ]
+
+    @staticmethod
+    def _employee(e):
+        return {
+            "id": e.id,
+            "employee_code": e.employee_code,
+            "name": f"{e.first_name} {e.last_name or ''}".strip(),
+            "department": e.department_ref.name if e.department_ref_id else e.department,
+            "branch": e.branch.name if e.branch_id else None,
+        }
+
+    @staticmethod
+    def _shift(s):
+        return {"id": s.id, "name": s.name, "start_time": s.start_time.strftime("%H:%M"),
+                "end_time": s.end_time.strftime("%H:%M"), "crosses_midnight": s.crosses_midnight}
+
+    @staticmethod
+    def _user_name(u):
+        if not u:
+            return None
+        return (u.get_full_name() if hasattr(u, "get_full_name") else "") or u.username
+
+    def get_requester(self, obj):
+        return self._employee(obj.requester)
+
+    def get_peer(self, obj):
+        return self._employee(obj.peer)
+
+    def get_requester_shift(self, obj):
+        return self._shift(obj.requester_shift)
+
+    def get_peer_shift(self, obj):
+        return self._shift(obj.peer_shift)
+
+    def get_reviewed_by_name(self, obj):
+        return self._user_name(obj.reviewed_by)
+
+    def get_cancelled_by_name(self, obj):
+        return self._user_name(obj.cancelled_by)
+
+    def _viewer_id(self):
+        viewer = self.context.get("viewer")
+        return viewer.id if viewer else None
+
+    def get_direction(self, obj):
+        vid = self._viewer_id()
+        if vid == obj.requester_id:
+            return "SENT"
+        if vid == obj.peer_id:
+            return "RECEIVED"
+        return None
+
+    def get_can_respond(self, obj):
+        return obj.status == "PENDING_PEER" and self._viewer_id() == obj.peer_id
+
+    def get_can_cancel(self, obj):
+        vid = self._viewer_id()
+        if obj.status == "PENDING_PEER":
+            return vid == obj.requester_id
+        if obj.status == "PENDING_APPROVAL":
+            return vid in (obj.requester_id, obj.peer_id)
+        return False

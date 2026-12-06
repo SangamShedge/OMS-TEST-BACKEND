@@ -24,6 +24,11 @@ class LeaveType(models.Model):
     carry_forward_enabled = models.BooleanField(default=False)
     max_carry_forward_days = models.DecimalField(max_digits=6, decimal_places=2, null=True, blank=True, validators=[MinValueValidator(0)])
 
+    # Batch 25: an employee who joins during the leave year gets only the
+    # months left (joining month counts if joined on or before the 15th),
+    # rounded to the nearest 0.5 day. Applies when the balance is created.
+    prorate_for_joiners = models.BooleanField(default=False)
+
     is_paid = models.BooleanField(default=True)
     is_active = models.BooleanField(default=True, db_index=True)
 

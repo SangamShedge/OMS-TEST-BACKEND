@@ -484,12 +484,32 @@ class LeaveBalanceInitializeAPIView(LeaveBaseAPIView):
                         "One or more leave types are invalid or inactive."
                     )
 
+        # Batch 25: optional employee_ids — initialize only these employees
+        # (e.g. a new joiner). Existing balances are never touched.
+        employee_ids = request.data.get("employee_ids")
+        if employee_ids is not None:
+            if not isinstance(employee_ids, list) or not all(
+                isinstance(i, int) and not isinstance(i, bool) for i in employee_ids
+            ):
+                return self.failure("employee_ids must be a list of employee ids.")
+            employee_ids = list(set(employee_ids))
+            if employee_ids:
+                found = Employee.objects.filter(
+                    organization=organization, is_active=True,
+                    employment_status__in=("ACTIVE", "ON_LEAVE"), id__in=employee_ids,
+                ).count()
+                if found != len(employee_ids):
+                    return self.failure(
+                        "One or more employees are invalid or not active in this organization."
+                    )
+
         try:
             result = initialize_leave_balances(
                 organization=organization,
                 leave_year=leave_year,
                 leave_type_ids=leave_type_ids,
                 created_by=request.user,
+                employee_ids=employee_ids or None,
             )
         except Exception as e:
             import traceback

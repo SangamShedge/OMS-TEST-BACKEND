@@ -87,3 +87,19 @@ ATTENDANCE REGISTER (batch 22)
   - Employees see only their own row (scope self) - usable as "My calendar".
   - "Export" button: same request + "format": "xlsx"; download the file
     (responseType blob). On 400 show the message.
+
+SHIFT SWAP (batch 25)
+  Employee app
+    - "Swap shift": pick date -> shift-swaps/peers/ -> pick colleague (show
+      their shift) -> reason -> shift-swaps/create/.
+    - "Swap requests" tabs Received / Sent (shift-swaps/my/ direction):
+      Accept / Reject when can_respond, Cancel when can_cancel.
+    - My shifts: show upcoming_swaps as "Swapped with <name>: <shift>".
+  Admin panel
+    - Attendance > Shift swaps: shift-swaps/list/ with status filter
+      (default PENDING_APPROVAL); Approve / Reject (review/), Revoke
+      (cancel/organization/, reason required) on PENDING_* and APPROVED.
+    - Settings: "Allow shift swap", "Swaps need approval",
+      "Who can swap with whom" (4 options).
+  Status chips: PENDING_PEER grey, PENDING_APPROVAL amber, APPROVED green,
+  REJECTED red, CANCELLED / EXPIRED muted.

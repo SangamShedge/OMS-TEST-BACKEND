@@ -57,6 +57,19 @@ class AttendanceSettings(models.Model):
     auto_mark_absent = models.BooleanField(default=False)
     absent_after_minutes = models.PositiveIntegerField(default=30)
 
+    # Shift swap (batch 25): employees exchange shifts for one date.
+    SHIFT_SWAP_SCOPE_CHOICES = [
+        ("BRANCH_DEPARTMENT", "Same branch and same department"),
+        ("BRANCH", "Same branch"),
+        ("DEPARTMENT", "Same department"),
+        ("ORGANIZATION", "Anyone in the organization"),
+    ]
+    shift_swap_enabled = models.BooleanField(default=True)
+    shift_swap_requires_approval = models.BooleanField(default=True)
+    shift_swap_peer_scope = models.CharField(
+        max_length=20, choices=SHIFT_SWAP_SCOPE_CHOICES, default="BRANCH_DEPARTMENT",
+    )
+
     created_by = models.ForeignKey(
         settings.AUTH_USER_MODEL,
         on_delete=models.SET_NULL,
@@ -523,3 +536,81 @@ class AttendanceDevice(models.Model):
 
     def __str__(self):
         return f"{self.device_code} - {self.name}"
+
+
+# =========================================================
+# SHIFT SWAP REQUEST (batch 25)
+# =========================================================
+
+class ShiftSwapRequest(models.Model):
+    """
+    Two employees exchange their shifts for ONE date. Shift assignments are
+    never edited: while APPROVED the request is a one-day override read by
+    get_employee_shift() (requester works peer_shift, peer works
+    requester_shift). Shifts are snapshotted at request time.
+    """
+
+    STATUS_CHOICES = [
+        ("PENDING_PEER", "Waiting for colleague"),
+        ("PENDING_APPROVAL", "Waiting for approval"),
+        ("APPROVED", "Approved"),
+        ("REJECTED", "Rejected"),
+        ("CANCELLED", "Cancelled"),
+        ("EXPIRED", "Expired"),
+    ]
+    PENDING_STATUSES = ("PENDING_PEER", "PENDING_APPROVAL")
+    ACTIVE_STATUSES = ("PENDING_PEER", "PENDING_APPROVAL", "APPROVED")
+
+    organization = models.ForeignKey(
+        "accounts.Organization", on_delete=models.CASCADE, related_name="shift_swap_requests",
+    )
+    requester = models.ForeignKey(
+        "employees.Employee", on_delete=models.CASCADE, related_name="shift_swaps_requested",
+    )
+    peer = models.ForeignKey(
+        "employees.Employee", on_delete=models.CASCADE, related_name="shift_swaps_received",
+    )
+    swap_date = models.DateField(db_index=True)
+    requester_shift = models.ForeignKey(Shift, on_delete=models.PROTECT, related_name="+")
+    peer_shift = models.ForeignKey(Shift, on_delete=models.PROTECT, related_name="+")
+    reason = models.TextField(blank=True)
+
+    status = models.CharField(max_length=20, choices=STATUS_CHOICES, default="PENDING_PEER", db_index=True)
+
+    peer_responded_at = models.DateTimeField(null=True, blank=True)
+    peer_note = models.TextField(blank=True)
+
+    reviewed_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, blank=True,
+        related_name="shift_swaps_reviewed",
+    )
+    reviewed_at = models.DateTimeField(null=True, blank=True)
+    review_note = models.TextField(blank=True)
+
+    rejected_by_role = models.CharField(max_length=10, blank=True)   # PEER / APPROVER
+
+    cancelled_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, blank=True,
+        related_name="shift_swaps_cancelled",
+    )
+    cancelled_at = models.DateTimeField(null=True, blank=True)
+    cancel_reason = models.TextField(blank=True)
+
+    created_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, blank=True,
+        related_name="shift_swaps_created",
+    )
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        db_table = "attendance_shift_swap_requests"
+        ordering = ["-created_at"]
+        indexes = [
+            models.Index(fields=["organization", "swap_date", "status"], name="swap_org_date_status_idx"),
+            models.Index(fields=["requester", "swap_date"], name="swap_requester_date_idx"),
+            models.Index(fields=["peer", "swap_date"], name="swap_peer_date_idx"),
+        ]
+
+    def __str__(self):
+        return f"Swap {self.swap_date}: {self.requester_id} <-> {self.peer_id} ({self.status})"

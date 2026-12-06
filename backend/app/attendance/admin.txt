@@ -843,3 +843,85 @@ totals P, HD, A, L, WO, H, I, PR; last row "Total". Codes: P = Present,
 HD = Half day, A = Absent, L = Leave, WO = Weekly off, H = Holiday,
 I = Incomplete, PR = Pending review, * = manual entry, blank = nothing.
 The legend is printed in the filters line at the top of the sheet.
+
+================================================================================
+SECTION — SHIFT SWAP (batch 25)
+================================================================================
+Two employees exchange their shifts for ONE date. Employees create and
+answer requests (employee.txt); admins see, approve and revoke them here.
+
+Flow
+  A creates (date, colleague B)            -> PENDING_PEER       (B notified)
+  B accepts                                -> PENDING_APPROVAL   (approvers notified)
+     (shift_swap_requires_approval=false   -> APPROVED directly)
+  approver approves / rejects              -> APPROVED / REJECTED (both notified)
+  B rejects                                -> REJECTED (rejected_by_role PEER)
+  A cancels (pending) / B cancels after accepting -> CANCELLED
+  admin revokes (pending, or approved before the shift starts) -> CANCELLED
+  still pending after the date             -> EXPIRED
+
+Effect: shift assignments are NEVER edited. On that date A works B's shift and
+B works A's (shifts snapshotted at request time). Punch / kiosk, late and
+overtime, auto-absent, register, employee calendar and payroll all use it.
+
+Rules (checked at create, accept and approve, with row locks):
+  - feature on; both active; same organization; not yourself
+  - colleague inside shift_swap_peer_scope (see settings)
+  - date today .. today + 90 days
+  - both have a shift that day, with different timings
+  - a working day for both shifts (no holiday / weekly off)
+  - no pending or approved leave, no attendance record yet, no other active
+    swap that day for either
+  - neither shift has started yet
+  - accept / approve: the shift assignments are still the ones snapshotted
+
+Settings (attendance/settings/, perm settings.manage) — new keys:
+  "shift_swap_enabled": true,
+  "shift_swap_requires_approval": true,
+  "shift_swap_peer_scope": "BRANCH_DEPARTMENT"   // BRANCH | DEPARTMENT | ORGANIZATION
+
+Swap object (all shift-swap responses):
+{
+  "id": 7, "swap_date": "2026-12-09", "status": "PENDING_APPROVAL",
+  "status_display": "Waiting for approval",
+  "requester": {"id": 12, "employee_code": "EMP012", "name": "Asha T", "department": "Ops", "branch": "Pune"},
+  "peer":      {"id": 15, "employee_code": "EMP015", "name": "Bala T", "department": "Ops", "branch": "Pune"},
+  "requester_shift": {"id": 1, "name": "Day", "start_time": "09:00", "end_time": "18:00", "crosses_midnight": false},
+  "peer_shift":      {"id": 2, "name": "Night", "start_time": "21:00", "end_time": "06:00", "crosses_midnight": true},
+  "reason": "family function", "peer_note": "ok", "peer_responded_at": "...",
+  "review_note": "", "reviewed_by_name": null, "reviewed_at": null, "rejected_by_role": "",
+  "cancel_reason": "", "cancelled_by_name": null, "cancelled_at": null,
+  "direction": null, "can_respond": false, "can_cancel": false,   // filled on employee screens
+  "created_at": "...", "updated_at": "..."
+}
+
+--------------------------------------------------------------------------------
+POST /attendance/shift-swaps/list/                 scope: self|team|all (attendance.view_*)
+--------------------------------------------------------------------------------
+Request : {"scope": "team", "status": "PENDING_APPROVAL", "employee_id": 12,
+           "from_date": "2026-12-01", "to_date": "2026-12-31", "page": 1, "page_size": 20}
+          all optional; a request is visible when requester OR colleague is in scope.
+Response: {"status": true, "message": "Shift swap requests fetched successfully.",
+           "data": [<swap>], "scope_applied": "team",
+           "pagination": {"page": 1, "page_size": 20, "total": 1, "total_pages": 1}}
+
+--------------------------------------------------------------------------------
+POST /attendance/shift-swaps/review/               perm: attendance.approve_correction
+--------------------------------------------------------------------------------
+Both employees must be in the caller's scope; not your own request.
+Request : {"swap_id": 7, "approve": true, "review_note": "ok"}
+Response: {"status": true, "message": "Shift swap reviewed successfully.", "data": <swap>}
+Errors  : 400 "Only requests waiting for approval can be reviewed." / any rule above
+          403 own request / out of scope
+
+--------------------------------------------------------------------------------
+POST /attendance/shift-swaps/cancel/organization/  perm: attendance.approve_correction
+--------------------------------------------------------------------------------
+Revoke a pending request, or an approved one before its shift starts and
+before any attendance exists that day (then use attendance correction).
+Request : {"swap_id": 7, "reason": "staffing"}          // reason required
+Response: {"status": true, "message": "Shift swap cancelled.", "data": <swap>}
+
+Also changed (additive):
+  attendance/my-shifts/  data.upcoming_swaps: [{"swap_id", "swap_date", "shift", "with_employee"}]
+  calendar employee calendar days: "shift_swapped": true|false (shift_* show the swapped shift)

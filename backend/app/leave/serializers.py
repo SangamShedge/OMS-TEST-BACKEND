@@ -20,6 +20,7 @@ class LeaveTypeSerializer(serializers.ModelSerializer):
             "annual_allocation",
             "carry_forward_enabled",
             "max_carry_forward_days",
+            "prorate_for_joiners",
             "is_paid",
             "is_active",
             "created_at",

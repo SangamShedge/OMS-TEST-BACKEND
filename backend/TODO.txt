@@ -1,0 +1,25 @@
+TO DO LIST
+
+Total system for shift swap with approval by admin or perm user and the 
+    shift-swaps/create/
+    shift-swaps/list/
+    shift-swaps/respond/
+    shift-swaps/approve/
+    shift-swaps/cancel/
+
+My Work Diary basically work catalog api
+
+    Employee opens My Work
+
+    Registers work performed
+
+    Adds description, time, files and optional location
+
+    Submits work entry
+
+    Approved
+    Verified work
+
+    Returned
+    Employee revises entry
+

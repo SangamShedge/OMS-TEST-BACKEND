@@ -621,3 +621,40 @@ POST /attendance/corrections/missed-day/
 POST /attendance/corrections/cancel/   { "correction_id": 77 }
   Withdraw your own pending request (a missed-day pair goes together).
   200 -> { withdrawn_correction_ids, attendance_record_removed }
+
+================================================================================
+SHIFT SWAP (batch 25)                       full rules + swap object: admin.txt
+================================================================================
+1) POST /attendance/shift-swaps/peers/      colleagues you can swap with
+   Request : {"swap_date": "2026-12-09", "search": "bal"}       // search optional
+   Response: {"status": true, "message": "Colleagues available for a shift swap fetched successfully.",
+              "data": {"swap_date": "2026-12-09",
+                       "my_shift": {"id": 1, "name": "Day", "start_time": "09:00", "end_time": "18:00", "crosses_midnight": false},
+                       "peers": [{"id": 15, "employee_code": "EMP015", "name": "Bala T", "department": "Ops",
+                                  "designation": "Operator", "branch": "Pune",
+                                  "shift": {"id": 2, "name": "Night", "start_time": "21:00", "end_time": "06:00", "crosses_midnight": true}}]}}
+   Only colleagues in your swap group, on a different shift, working that day,
+   without leave / attendance / another swap. 400 explains why YOU cannot swap
+   (no shift, holiday, leave, already punched, shift started ...).
+
+2) POST /attendance/shift-swaps/create/
+   Request : {"peer_id": 15, "swap_date": "2026-12-09", "reason": "family function"}
+   Response 201: {"status": true, "message": "Shift swap request sent.", "data": <swap>}
+
+3) POST /attendance/shift-swaps/my/         sent + received
+   Request : {"direction": "ALL", "status": "PENDING_PEER", "from_date": "...", "to_date": "...",
+              "page": 1, "page_size": 20}        // all optional; direction SENT | RECEIVED | ALL
+   Response: {"status": true, "data": [<swap>], "pagination": {...}}
+   Each row: direction SENT / RECEIVED, can_respond, can_cancel for the buttons.
+
+4) POST /attendance/shift-swaps/respond/    colleague only, status PENDING_PEER
+   Request : {"swap_id": 7, "accept": true, "note": "ok"}
+   Response: {"status": true, "message": "Response saved.", "data": <swap>}
+   accept -> PENDING_APPROVAL (or APPROVED when the company needs no approval)
+
+5) POST /attendance/shift-swaps/cancel/my/
+   Request : {"swap_id": 7, "reason": "plans changed"}
+   Requester: while PENDING_PEER / PENDING_APPROVAL. Colleague: after accepting,
+   while PENDING_APPROVAL. Approved swaps: ask your manager.
+
+my-shifts/ now also returns data.upcoming_swaps (approved swaps from today).

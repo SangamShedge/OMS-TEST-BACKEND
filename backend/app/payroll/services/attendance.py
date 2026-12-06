@@ -410,8 +410,12 @@ def compute_attendance_counts(
     joining_date = getattr(employee, "joining_date", None)
     exit_date = getattr(employee, "resignation_date", None)
 
+    # Batch 25: approved shift swaps of the period, loaded once.
+    from app.attendance.shift_swaps import swapped_shift_map
+    swap_map = swapped_shift_map(organization, [employee.id], period_start, period_end)
+
     def day_info(day):
-        shift = get_employee_shift(employee, organization, day)
+        shift = get_employee_shift(employee, organization, day, swap_map=swap_map)
         return get_calendar_day(
             organization=organization,
             target_date=day,

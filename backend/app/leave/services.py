@@ -1,6 +1,6 @@
 from collections import defaultdict
 from datetime import timedelta
-from decimal import Decimal
+from decimal import ROUND_HALF_UP, Decimal
 
 from django.db import transaction
 from django.db.models import Sum
@@ -63,6 +63,28 @@ def get_employee_for_leave(employee_id, organization):
 # LEAVE BALANCE
 # =========================================================
 
+def annual_allocation_for(employee, leave_type, leave_year):
+    """
+    Days granted when a balance is created (batch 25).
+    leave_type.prorate_for_joiners and the employee joined during leave_year:
+    only the months left, the joining month counted when joined on or before
+    the 15th, rounded to the nearest 0.5 day. Joined after leave_year: 0.
+    Returns (days, remark suffix).
+    """
+    annual = leave_type.annual_allocation or ZERO
+    joined = getattr(employee, "joining_date", None)
+    if not getattr(leave_type, "prorate_for_joiners", False) or not joined or annual <= ZERO:
+        return annual, ""
+    if joined.year < leave_year:
+        return annual, ""
+    if joined.year > leave_year:
+        return ZERO, f" Pro-rated: joined {joined} (after {leave_year})."
+    months = 12 - joined.month + (1 if joined.day <= 15 else 0)
+    days = (annual * Decimal(months) / Decimal(12) * 2).quantize(Decimal("1"), rounding=ROUND_HALF_UP) / 2
+    days = min(days.quantize(Decimal("0.01")), annual)
+    return days, f" Pro-rated: joined {joined}, {months}/12 months."
+
+
 @transaction.atomic
 def get_or_create_leave_balance(
     employee,
@@ -75,6 +97,8 @@ def get_or_create_leave_balance(
             "Employee and leave type must belong to the same organization."
         )
 
+    allocation, prorate_note = annual_allocation_for(employee, leave_type, leave_year)
+
     balance, created = EmployeeLeaveBalance.objects.get_or_create(
         organization=employee.organization,
         employee=employee,
@@ -82,19 +106,19 @@ def get_or_create_leave_balance(
         leave_year=leave_year,
         defaults={
             "opening_balance": ZERO,
-            "allocated_days": leave_type.annual_allocation,
+            "allocated_days": allocation,
             "used_days": ZERO,
             "pending_days": ZERO,
         },
     )
 
-    if created and leave_type.annual_allocation > ZERO:
+    if created and allocation > ZERO:
         create_leave_transaction(
             balance=balance,
             transaction_type="ALLOCATION",
-            days=leave_type.annual_allocation,
+            days=allocation,
             created_by=created_by,
-            remarks=f"Annual allocation for {leave_year}.",
+            remarks=f"Annual allocation for {leave_year}.{prorate_note}",
         )
 
     return balance, created 
@@ -106,13 +130,24 @@ def initialize_leave_balances(
     leave_year,
     leave_type_ids=None,
     created_by=None,
+    employee_ids=None,
 ):
     # 1. Convert to list() so they can be iterated multiple times safely
-    employees = list(Employee.objects.filter(
-        organization=organization,
-        is_active=True,
-        employment_status="ACTIVE",
-    ))
+    # Batch 25: employee_ids limits it to those employees (ACTIVE or ON_LEAVE);
+    # without it every ACTIVE employee, as before.
+    if employee_ids:
+        employees = list(Employee.objects.filter(
+            organization=organization,
+            is_active=True,
+            employment_status__in=("ACTIVE", "ON_LEAVE"),
+            id__in=employee_ids,
+        ))
+    else:
+        employees = list(Employee.objects.filter(
+            organization=organization,
+            is_active=True,
+            employment_status="ACTIVE",
+        ))
 
     leave_types = list(LeaveType.objects.filter(
         organization=organization,

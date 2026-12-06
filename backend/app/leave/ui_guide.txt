@@ -42,3 +42,8 @@ CARRY FORWARD (batch 15, settings.manage)
     "Confirm" runs it (enabled from 1 January). "Recalculate" option for
     late changes.
   - Employee balances: show opening_balance as "Carried forward".
+
+BATCH 25
+  - Leave type form: checkbox "Pro-rate for mid-year joiners" (prorate_for_joiners).
+  - Employee profile / new joiner: "Initialize leave" button ->
+    balances/initialize/ {"leave_year": <year>, "employee_ids": [<id>]}.

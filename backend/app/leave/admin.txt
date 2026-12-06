@@ -850,3 +850,33 @@ Response 200:
 Year-end steps: set carry forward on the leave types -> in December preview
 (dry_run) -> from 1 January run it (and balances/initialize for the new year,
 either order) -> employees see opening_balance in balances/my/.
+
+
+================================================================================
+SECTION — SINGLE-EMPLOYEE INITIALIZE + PRO-RATA FOR JOINERS (batch 25)
+================================================================================
+POST /leave/balances/initialize/   (perm: settings.manage) — new optional key
+Request :
+{
+  "leave_year": 2026,
+  "leave_type_ids": [1, 2],         // optional
+  "employee_ids": [45]              // optional; only these employees
+}
+  - employee_ids: employees must be active with status ACTIVE or ON_LEAVE,
+    else 400 "One or more employees are invalid or not active in this organization."
+  - omitted / []: every ACTIVE employee, as before.
+  - existing balances are never changed (counted in "existing").
+Response unchanged: {"created": 2, "existing": 0}
+
+Leave types (types/create/, types/update/, types/list/) — new key:
+  "prorate_for_joiners": false
+When true and the employee joined during the leave year, a NEW balance gets
+only the remaining months:
+  months = 12 - joining month + (1 if joined on or before the 15th else 0)
+  days   = annual_allocation x months / 12, rounded to the nearest 0.5
+  joined 10 Nov, 12 days/year -> 2 months -> 2 days
+  joined 20 Nov               -> 1 month  -> 1 day
+  joined in an earlier year   -> full allocation; joined after the year -> 0
+Applies wherever a balance is created (initialize, or automatically on the
+first leave application). The ALLOCATION transaction remark says
+"Pro-rated: joined <date>, <n>/12 months."

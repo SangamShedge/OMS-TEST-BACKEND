@@ -194,7 +194,25 @@ def verify_office_location(
 # SHIFT AND SCHEDULE
 # =========================================================
 
-def get_employee_shift(employee, organization, work_date):
+def get_employee_shift(employee, organization, work_date, swap_map=None):
+    """
+    Shift the employee works on work_date. An APPROVED shift swap for that
+    date (batch 25) wins over the assignment; otherwise the assignment.
+    swap_map: optional preloaded {(employee_id, date): Shift} from
+    shift_swaps.swapped_shift_map() for loops over many days.
+    """
+    if swap_map is not None:
+        swapped = swap_map.get((employee.id, work_date))
+    else:
+        from .shift_swaps import get_swapped_shift
+        swapped = get_swapped_shift(employee, organization, work_date)
+    if swapped is not None:
+        return swapped
+    return get_assigned_shift(employee, organization, work_date)
+
+
+def get_assigned_shift(employee, organization, work_date):
+    """Shift from the employee's shift assignment only (no swap)."""
     assignment = (
         EmployeeShiftAssignment.objects.filter(
             organization=organization,
@@ -1679,7 +1697,10 @@ def build_attendance_register(organization, employees, from_date, to_date):
         .select_related("shift").order_by("-effective_from")
     ):
         assignments.setdefault(a.employee_id, []).append(a)
-    shift_ids = {a.shift_id for rows in assignments.values() for a in rows}
+    # Batch 25: approved shift swaps override the assignment for their date.
+    from .shift_swaps import swapped_shift_map
+    swaps = swapped_shift_map(organization, employee_ids, from_date, to_date)
+    shift_ids = {a.shift_id for rows in assignments.values() for a in rows} | {s.id for s in swaps.values()}
     rules = {}
     for rule in WeeklyOffRule.objects.filter(shift_id__in=shift_ids, is_active=True, effective_from__lte=to_date) \
             .filter(Q(effective_to__isnull=True) | Q(effective_to__gte=from_date)):
@@ -1696,6 +1717,8 @@ def build_attendance_register(organization, employees, from_date, to_date):
             d += timedelta(days=1)
 
     def shift_on(employee_id, day):
+        if (employee_id, day) in swaps:
+            return swaps[(employee_id, day)]
         for a in assignments.get(employee_id, ()):          # newest first, like get_employee_shift
             if a.effective_from <= day and (a.effective_to is None or a.effective_to >= day):
                 return a.shift
