@@ -1,0 +1,30 @@
+================================================================================
+MY WORK DIARY (batch 26) — EMPLOYEE APIs            entry object + rules: admin.txt
+================================================================================
+1) POST /worklog/categories/options/     {} -> {"categories": [...], "rules": {"backdate_days": 7,
+     "max_attachments": 5, "max_file_mb": 10, "allow_off_day_entries": true, "allowed_extensions": [...]}}
+2) POST /worklog/my/projects/            {} -> [{"id", "project_code", "project_name", "is_project_head",
+     "tasks": [{"id", "title", "status"}]}]       (projects I am allocated to, my open tasks)
+3) POST /worklog/my/create/              multipart when sending files (repeat "attachments")
+     work_date (YYYY-MM-DD, today .. backdate_days ago), title, start_time, end_time (HH:MM,
+     end <= start = past midnight), optional category_id, description, project_id, task_id
+     (sets the project), latitude, longitude, location_address, submit (true = submit now)
+     -> 201 <entry>
+4) POST /worklog/my/update/              entry_id + only changed fields; files to add;
+     remove_attachment_ids [5] (JSON list or "5,6"); submit true. DRAFT / RETURNED only.
+5) POST /worklog/my/submit/              {"entry_id": 41}
+6) POST /worklog/my/submit-day/          {"work_date": "2026-12-05"}  all drafts / returned of the day,
+     all or nothing; errors.entries {"<id>": {...}} says what each one misses.
+7) POST /worklog/my/withdraw/            {"entry_id": 41}   SUBMITTED -> DRAFT
+8) POST /worklog/my/delete/              {"entry_id": 41}   DRAFT / RETURNED only (files removed)
+9) POST /worklog/my/list/                {"from_date", "to_date", "status", "category_id", "project_id",
+     "search", "page", "page_size"}  (default last 30 days)
+     -> data [<entry>], pagination, period, day_totals [{"work_date", "entries", "minutes", "hours"}]
+10) POST /worklog/my/detail/             {"entry_id": 41} -> <entry> + history
+
+Rules: no future dates; not older than backdate_days (only when creating or moving
+the date); no overlapping times (also with last night's entry); not on approved
+leave; weekly off / holiday / absent days allowed and flagged off_day unless the
+organization turned that off; files: images, PDF, Office, txt, csv, max size and
+count from rules; category may require a file, location or project at submit;
+project only if allocated; task only if assigned to you (or you head the project).

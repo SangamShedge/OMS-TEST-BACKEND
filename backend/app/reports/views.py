@@ -160,3 +160,7 @@ class AssetsReportAPIView(ReportAPIView):
 class VisitorsReportAPIView(ReportAPIView):
     report_key = "visitors"
 
+
+class WorklogReportAPIView(ReportAPIView):
+    report_key = "worklog"
+

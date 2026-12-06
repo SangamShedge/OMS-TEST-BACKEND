@@ -1,0 +1,22 @@
+MY WORK DIARY (batch 26)
+  Employee app
+    - My Work: week strip / date picker; list of the day's entries (my/list
+      day_totals for the strip: hours per day); FAB "Add work".
+    - Form: date, category (categories/options), project -> task (my/projects),
+      title, description, from / to time (show calculated hours), files (camera +
+      picker, limits from rules), "Use my location" (lat/long + address);
+      buttons "Save draft" and "Submit" (submit=true).
+    - Entry card: status chip, hours, project, files count; buttons from actions
+      (Edit / Delete / Submit / Withdraw). RETURNED shows review_comment on top.
+    - "Submit day" button when the day has drafts (my/submit-day).
+  Admin panel
+    - Work diary > Entries: filters (period, status default SUBMITTED, employee,
+      category, project, off day), checkbox column + bulk Verify / Return
+      (comment dialog), row opens detail drawer with files, map link, history.
+      Export button -> list format xlsx.
+    - Work diary > Summary: per-employee table (logged / verified / pending /
+      attended / difference), Export.
+    - Settings > Work diary: settings form + categories table (create / edit /
+      deactivate, requires_* toggles).
+  Status chips: DRAFT grey, SUBMITTED amber, APPROVED ("Verified") green,
+  RETURNED red. off_day: small "Off day" tag.

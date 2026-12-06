@@ -1,0 +1,96 @@
+================================================================================
+MY WORK DIARY (worklog app, batch 26) — ADMIN SIDE
+================================================================================
+Employees log the work they did; a manager or the project head verifies it.
+
+  DRAFT --submit--> SUBMITTED --approve--> APPROVED ("Verified", locked)
+  SUBMITTED --return (comment)--> RETURNED --edit + submit--> SUBMITTED
+  SUBMITTED --withdraw--> DRAFT          DRAFT / RETURNED can be deleted
+
+Permissions (run: python manage.py seed_org_access --update-defaults)
+  worklog.view_team   team entries (reporting line)       Department Manager
+  worklog.view_all    all entries                         HR Manager
+  worklog.approve     verify / return entries in scope    HR Manager, Department Manager
+  worklog.manage      categories + settings               HR Manager
+  Project head of an entry's project may also see and verify it (setting
+  project_head_can_approve). Nobody verifies their own entry. Other people's
+  DRAFTs are never shown.
+
+Entry object (all responses)
+{
+  "id": 41, "work_date": "2026-12-05", "status": "SUBMITTED", "status_display": "Submitted",
+  "employee": {"id": 12, "employee_code": "EMP012", "name": "Asha T", "department": "Ops"},
+  "category": {"id": 1, "name": "Development", "code": "DEV"},
+  "project": {"id": 3, "project_code": "PRJ-003", "project_name": "Portal"},
+  "task": {"id": 9, "title": "Login page"},
+  "title": "Built login", "description": "OTP login + tests",
+  "start_time": "09:00", "end_time": "10:30", "duration_minutes": 90, "hours": 1.5,
+  "location": {"latitude": "18.520400", "longitude": "73.856700", "address": "Client office"},   // or null
+  "attachments": [{"id": 5, "name": "proof.pdf", "size_bytes": 20480, "content_type": "application/pdf", "url": "https://..."}],
+  "day_type": "WORKING_DAY", "attendance_status": "PRESENT", "off_day": false,
+  "submitted_at": "...", "reviewed_by_name": null, "reviewed_at": null, "review_comment": "",
+  "reviewer_role": "",            // APPROVER | PROJECT_HEAD once reviewed
+  "actions": {"can_edit": false, "can_delete": false, "can_submit": false, "can_withdraw": false, "can_review": true},
+  "created_at": "...", "updated_at": "..."
+}
+off_day = weekly off / holiday / ABSENT that day (shown to the approver).
+
+--------------------------------------------------------------------------------
+POST /worklog/settings/                    perm: worklog.manage
+--------------------------------------------------------------------------------
+Empty body = get. Any key = update (partial).
+{"backdate_days": 7, "max_attachments": 5, "max_file_mb": 10,
+ "allow_off_day_entries": true, "project_head_can_approve": true}
+Limits: backdate_days 0-90, max_attachments 0-10, max_file_mb 1-25.
+
+--------------------------------------------------------------------------------
+Categories (the work catalog)              perm: worklog.manage
+--------------------------------------------------------------------------------
+POST /worklog/categories/list/        {"include_inactive": false}  -> rows + "entries" count
+POST /worklog/categories/create/      {"name": "Site visit", "code": "SITE", "description": "",
+                                       "requires_attachment": true, "requires_location": true,
+                                       "requires_project": false}           -> 201
+POST /worklog/categories/update/      {"category_id": 2, ...any field..., "is_active": true}
+POST /worklog/categories/deactivate/  {"category_id": 2}   (existing entries keep it)
+Name and code unique per organization (code stored upper case).
+requires_* are checked when an entry is SUBMITTED (drafts may be incomplete).
+
+--------------------------------------------------------------------------------
+POST /worklog/list/                        scope (team / all) + projects I head
+--------------------------------------------------------------------------------
+Request : {"scope": "team", "from_date": "2026-12-01", "to_date": "2026-12-31",   // default last 30 days
+           "status": "SUBMITTED", "employee_id": 12, "category_id": 1, "project_id": 3, "task_id": 9,
+           "off_day_only": false, "search": "login", "page": 1, "page_size": 20,
+           "format": "json"}                    // "xlsx" downloads every matching row
+Response: {"status": true, "data": [<entry>], "scope_applied": "team",
+           "pagination": {...}, "period": {"from_date": "...", "to_date": "..."}}
+Excel columns: Date, Code, Employee, Department, Category, Project, Task, Work,
+Description, From, To, Hours, Location, Files, Status, Off day, Verified by, Comment (+ total hours).
+
+--------------------------------------------------------------------------------
+POST /worklog/summary/                     same scope + filters (drafts excluded)
+--------------------------------------------------------------------------------
+Response data (report shape): {"report": "worklog", "title", "filters", "columns", "rows", "totals",
+  "scope_applied"}; one row per employee:
+  employee_code, employee, department, entries, logged_hours, approved_hours, pending_hours,
+  returned_entries, attended_hours (attendance net minutes), difference_hours, off_day_entries
+"format": "xlsx" downloads it.
+
+--------------------------------------------------------------------------------
+POST /worklog/detail/                      {"entry_id": 41} -> <entry> + "history": [
+  {"id", "action": "SUBMITTED", "from_status": "DRAFT", "to_status": "SUBMITTED", "comment": "", "by_name", "at"}]
+
+--------------------------------------------------------------------------------
+POST /worklog/review/                      worklog.approve in scope, or project head; not own
+--------------------------------------------------------------------------------
+Request : {"entry_ids": [41, 42], "action": "APPROVE", "comment": ""}     // or "entry_id": 41
+          action RETURN needs a comment (what to fix).
+Response: {"status": true, "message": "2 entries verified.",
+           "data": {"updated": [41, 42], "skipped": [{"entry_id": 50, "reason": "..."}], "entries": [<entry>]}}
+Each entry is checked on its own; none updated -> 400 with errors.skipped.
+The employee is notified (WORKLOG_APPROVED / WORKLOG_RETURNED).
+
+Reports: reports/worklog/ (perm worklog.view_all | view_team) with
+view entries | summary, status, employee_id, category_id, project_id,
+department_id, branch_id, off_day_only, search, format json | xlsx.
+Notifications reference_type "work_entry", reference_id = entry id.

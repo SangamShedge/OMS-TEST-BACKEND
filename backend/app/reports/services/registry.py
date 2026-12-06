@@ -15,6 +15,7 @@ from .projects import projects_report
 from .receivables import receivables_report
 from .recruitment import recruitment_report
 from .visitors import visitors_report
+from .worklog import worklog_report
 
 PERIOD = [
     {"key": "from_date", "type": "date", "default": "first day of this month"},
@@ -198,6 +199,23 @@ def _visitors_filters(features):
     return out
 
 
+def _worklog_filters(features):
+    out = PERIOD + [
+        {"key": "view", "type": "choice", "options": ["entries", "summary"], "default": "entries"},
+        {"key": "status", "type": "choice", "options": ["SUBMITTED", "APPROVED", "RETURNED"]},
+        {"key": "employee_id", "type": "employee"},
+        {"key": "category_id", "type": "work_category"},
+        {"key": "project_id", "type": "project"},
+        {"key": "off_day_only", "type": "bool"},
+    ]
+    if features["has_departments"]:
+        out.append({"key": "department_id", "type": "department"})
+    if features["has_branches"]:
+        out.append({"key": "branch_id", "type": "branch"})
+    out.append({"key": "search", "type": "text"})
+    return out
+
+
 # key: (title, group, any-of codes, filters builder, report function)
 REPORTS = {
     "attendance": ("Attendance", "People", ("attendance.view_all", "attendance.view_team"),
@@ -214,6 +232,7 @@ REPORTS = {
     "helpdesk": ("Helpdesk", "Work", ("ticket.manage", "ticket.handle"), _helpdesk_filters, helpdesk_report),
     "assets": ("Assets", "Office", ("asset.view", "asset.manage"), _assets_filters, assets_report),
     "visitors": ("Visitors", "Office", ("visitor.manage",), _visitors_filters, visitors_report),
+    "worklog": ("Work diary", "Work", ("worklog.view_all", "worklog.view_team"), _worklog_filters, worklog_report),
 }
 
 

@@ -58,6 +58,11 @@ PERMISSIONS = [
     ("asset.manage", "Office", "Manage and assign company assets"),
     ("visitor.manage", "Office", "Manage the visitor log (front desk)"),
 
+    ("worklog.view_team", "Work diary", "View team work entries"),
+    ("worklog.view_all", "Work diary", "View all work entries"),
+    ("worklog.approve", "Work diary", "Verify / return work entries"),
+    ("worklog.manage", "Work diary", "Manage work categories and settings"),
+
     ("org.manage", "Administration", "Manage branches, departments, designations"),
     ("access.manage", "Administration", "Manage access roles and assign them"),
     ("settings.manage", "Administration", "Manage settings"),
@@ -89,6 +94,7 @@ DEFAULT_ACCESS_ROLES = {
             "reimbursement.review", "payroll.view_self", "salary.assign",
             "calendar.manage", "announcement.manage",
             "ticket.manage", "asset.manage", "visitor.manage",
+            "worklog.view_all", "worklog.approve", "worklog.manage",
         ],
     },
     "HR Executive": {
@@ -106,6 +112,7 @@ DEFAULT_ACCESS_ROLES = {
             "dashboard.view", "applicant.view", "employee.view_team", "attendance.view_self",
             "attendance.view_team", "attendance.approve_correction", "leave.apply",
             "leave.view_team", "leave.approve", "payroll.view_self",
+            "worklog.view_team", "worklog.approve",
         ],
     },
     "Payroll Manager": {

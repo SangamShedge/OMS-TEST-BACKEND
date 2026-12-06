@@ -52,6 +52,7 @@ INSTALLED_APPS = [
     'app.assets',
     'app.visitors',
     'app.reports',
+    'app.worklog',
 ]
 
 # Middleware

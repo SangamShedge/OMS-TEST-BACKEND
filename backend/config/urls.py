@@ -52,4 +52,5 @@ urlpatterns = [
     path("assets/", include("app.assets.urls")),
     path("visitors/", include("app.visitors.urls")),
     path("reports/", include("app.reports.urls")),
+    path("worklog/", include("app.worklog.urls")),
 ]

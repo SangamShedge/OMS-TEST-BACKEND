@@ -82,7 +82,7 @@ def run():
     # ================= LIST
     s, b = post(C["owner"], "reports/list/")
     keys = {r["key"] for r in b["data"]["reports"]}
-    check("owner: 11 reports incl. assets + visitors", len(keys) == 11 and {"assets", "visitors"} <= keys, keys)
+    check("owner: all reports incl. assets + visitors", len(keys) >= 11 and {"assets", "visitors"} <= keys, keys)
     s, b = post(C["pay"], "reports/list/")
     keys = {r["key"] for r in b["data"]["reports"]}
     check("Payroll Manager (asset.view): assets yes, visitors no", "assets" in keys and "visitors" not in keys, keys)

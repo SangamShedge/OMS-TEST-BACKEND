@@ -23,3 +23,68 @@ My Work Diary basically work catalog api
     Returned
     Employee revises entry
 
+
+
+
+
+Employee mobile app
+
+    New: "Swap shift" flow
+
+        Pick date. Allow today up to 90 days ahead.
+        Pick colleague: attendance/shift-swaps/peers/ {swap_date, search?}.
+        Show my_shift at the top, then each colleague with name, department, designation and shift timings.
+        A 400 response explains why you can't swap that day (no shift, holiday, leave, already punched, shift started). Show the message as it is.
+        If peers is empty, show "No colleagues available on this date".
+        Reason, optional, up to 1000 characters.
+        Submit: shift-swaps/create/ {peer_id, swap_date, reason}. The response is 201 with the swap object.
+
+    New: "Swap requests" screen with Received / Sent tabs
+
+        shift-swaps/my/ {direction: "RECEIVED" | "SENT", status?, page, page_size}, paginated with pagination.
+        Each card shows the date, "Your shift → their shift", the other person, the reason and a status chip.
+        Buttons come from the row:
+        can_respond shows Accept / Reject (with an optional note) → shift-swaps/respond/ {swap_id, accept, note}.
+        can_cancel shows Cancel → shift-swaps/cancel/my/ {swap_id, reason?}.
+        Status chips:
+        Status	Colour
+        PENDING_PEER	grey
+        PENDING_APPROVAL	amber
+        APPROVED	green
+        REJECTED	red; show peer_note or review_note
+        CANCELLED / EXPIRED	muted
+
+    Update existing screens
+
+        My shifts (my-shifts/): show the new data.upcoming_swaps as "Swapped with Bala on 9 Dec, Night 21:00–06:00".
+        Calendar: days with shift_swapped: true get a small "Swapped" badge. The shift name and times already show the swapped shift.
+        Punch screen: no change. On a swap day the system automatically uses the swapped shift's times.
+        Notifications: reference_type: "shift_swap" and reference_id should open the Swap requests screen. The event codes are SHIFT_SWAP_REQUESTED, _ACCEPTED, _SUBMITTED, _APPROVED, _REJECTED and _CANCELLED.
+
+Admin web panel
+
+    New: Attendance → Shift swaps page
+
+        attendance/shift-swaps/list/ {scope?, status?, employee_id?, from_date?, to_date?, page, page_size}.
+        Default filter status: "PENDING_APPROVAL", with an employee filter and date range.
+        Columns: date, requester (with shift), colleague (with shift), status, reason, reviewed by.
+        Actions (show only if the role has attendance.approve_correction):
+        Approve / Reject on PENDING_APPROVAL → shift-swaps/review/ {swap_id, approve, review_note}.
+        Revoke on PENDING_PEER, PENDING_APPROVAL and APPROVED → shift-swaps/cancel/organization/ {swap_id, reason}. The reason is required, so make it a mandatory field in the dialog.
+        403 responses mean "your own request" or "out of scope". 400 responses carry a readable reason, such as "attendance already exists" or "shift already started".
+
+    Attendance settings form: 3 new fields
+
+        "Allow shift swap": shift_swap_enabled.
+        "Swaps need approval": shift_swap_requires_approval.
+        "Who can swap with whom": shift_swap_peer_scope dropdown with Same branch + department / Same branch / Same department / Anyone.
+
+    Leave
+
+        Leave type form: a "Pro-rate for mid-year joiners" checkbox, prorate_for_joiners.
+        Initialize leave: add an optional employee multi-select → balances/initialize/ {leave_year, leave_type_ids?, employee_ids?}. Also add an "Initialize leave" button on the employee profile for new joiners, sending employee_ids: [id]. The response is the same {created, existing}.
+
+        Calendar and register: no change needed. Swapped shifts show automatically, and the employee calendar can show the shift_swapped badge too.
+
+In short, the employee app gets 2 new screens and small updates to My shifts and the calendar. The admin panel gets 1 new page, 3 settings fields and 2 small leave additions.
+
