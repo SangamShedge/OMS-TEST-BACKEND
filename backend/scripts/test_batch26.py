@@ -118,6 +118,9 @@ def run():
         site = body["data"]["id"]
         s, body = post(CA, "worklog/categories/create/", {"name": "X", "code": "X"})
         check("employee cannot manage categories", s == 403, s)
+        s, body = post(CO, "worklog/categories/list/")
+        check("categories list with entries count", s == 200 and len(body["data"]) == 2
+              and all(r["entries"] == 0 for r in body["data"]), (s, body))
         s, body = post(CA, "worklog/categories/options/")
         check("options: categories + rules for employee", s == 200 and len(body["data"]["categories"]) == 2
               and body["data"]["rules"]["backdate_days"] == 7, body)
@@ -249,6 +252,23 @@ def run():
                                           "SUBMITTED", "APPROVED"], acts)
 
         # ---- summary, export, reports
+        s, body = post(CO, "worklog/categories/update/", {"category_id": site, "name": "Field visit",
+                                                          "requires_attachment": False})
+        check("category update", s == 200 and body["data"]["name"] == "Field visit"
+              and body["data"]["requires_attachment"] is False, body)
+        s, body = post(CO, "worklog/categories/update/", {"category_id": site, "code": "dev"})
+        check("category update duplicate code refused", s == 400, body)
+        s, body = post(CO, "worklog/categories/deactivate/", {"category_id": site})
+        check("category deactivate", s == 200 and body["data"]["is_active"] is False, body)
+        s, body = post(CA, "worklog/categories/options/")
+        check("inactive category hidden from options", [c["code"] for c in body["data"]["categories"]] == ["DEV"], body)
+        s, body = post(CM, "worklog/detail/", {"entry_id": e1["id"]})
+        check("admin detail with history", s == 200 and body["data"]["id"] == e1["id"] and body["data"]["history"], s)
+        s, body = post(CB, "worklog/detail/", {"entry_id": e1["id"]})
+        check("admin detail out of scope -> 404", s == 404, s)
+        s, body = post(CO, "worklog/categories/list/", {"include_inactive": True})
+        cnt = {r["code"]: r["entries"] for r in body.get("data", [])}
+        check("categories list counts entries", s == 200 and cnt.get("DEV") == 1, (s, cnt))
         s, body = post(CO, "worklog/summary/", {})
         row = next((r for r in body["data"]["rows"] if r["employee_code"] == "B26-a"), {})
         check("summary: logged 2.5h, verified 2.5h for a", s == 200 and row.get("logged_hours") == 2.5

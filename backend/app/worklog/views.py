@@ -368,10 +368,10 @@ class CategoryListAPIView(WorkLogBaseAPIView):
         qs = WorkCategory.objects.filter(organization=organization)
         if not self.parse_bool(request.data.get("include_inactive")):
             qs = qs.filter(is_active=True)
-        qs = qs.annotate(entries=Count("entries"))
+        qs = list(qs.annotate(entry_count=Count("entries")))
         data = WorkCategorySerializer(qs, many=True).data
         for row, c in zip(data, qs):
-            row["entries"] = c.entries
+            row["entries"] = c.entry_count
         return self.ok("Work categories fetched successfully.", data)
 
 
