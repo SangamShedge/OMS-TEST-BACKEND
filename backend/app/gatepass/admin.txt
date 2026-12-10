@@ -1,0 +1,99 @@
+================================================================================
+GATE PASS (gatepass app, batch 27) — ADMIN / APPROVER / DESK
+================================================================================
+Permission to step out during work hours. A record only: attendance and
+payroll are NOT changed.
+
+Flow
+  request  -> approval_levels 0: APPROVED at once
+           -> PENDING stage 1 (reporting manager) [-> stage 2 (HR)] -> APPROVED
+  issue/   -> APPROVED directly (HR / manager gives the pass)
+  APPROVED -> mark out -> OUT -> mark in -> CLOSED
+  APPROVED -> mark out (returning=false) -> CLOSED
+  rejected at any stage -> REJECTED; employee cancels (PENDING / APPROVED) or
+  admin revokes (APPROVED) -> CANCELLED
+  day over: PENDING -> EXPIRED; APPROVED -> EXPIRED (CLOSED when exit_tracking
+  NONE); OUT -> CLOSED with return_not_recorded = true
+
+Permissions (python manage.py seed_org_access --update-defaults)
+  gatepass.view_team / view_all   scope for list / detail / report
+  gatepass.approve                stage 1 (reporting line)          Department Manager
+  gatepass.approve_final          stage 2 (HR)                      HR Manager
+  gatepass.issue                  issue + revoke                    HR Manager, Department Manager
+  gatepass.desk                   desk list + mark out / in         HR Manager, HR Executive
+  gatepass.manage                 settings                          HR Manager
+  Stage 2 must be a different person from stage 1 (the owner may do both).
+  Nobody reviews, issues or revokes their own pass.
+
+Settings — POST /gatepass/settings/   perm gatepass.manage  (empty body = get)
+{
+  "approval_levels": 1,                 // 0 none, 1 manager, 2 manager then HR
+  "exit_tracking": "SELF",              // NONE | SELF (employee app) | DESK (security)
+  "max_passes_per_month": 0,            // personal passes per month, 0 = no limit
+  "max_minutes_per_pass": 240,          // planned time out, 0 = no limit (max 1440)
+  "same_day_only": true,                // false: up to 30 days ahead
+  "overdue_grace_minutes": 15,
+  "require_location_on_self_mark": false
+}
+Changing approval_levels does not change passes already requested (snapshot).
+
+Gate pass object (all responses)
+{
+  "id": 7, "pass_number": "GP-261210-04821", "pass_date": "2026-12-10",
+  "pass_type": "PERSONAL", "pass_type_display": "Personal",
+  "status": "PENDING", "status_display": "Pending approval",
+  "employee": {"id": 12, "employee_code": "EMP012", "name": "Asha T", "department": "Ops"},
+  "out_time": "14:00", "returning": true, "expected_return_time": "15:00", "planned_minutes": 60,
+  "reason": "Bank work", "destination": "SBI Main branch",
+  "approval": {"levels": 2, "current_stage": 2, "issued": false, "awaiting_you": true,
+               "stages": [{"stage": 1, "label": "Reporting manager", "status": "APPROVED",
+                           "by_name": "Mgr T", "at": "...", "note": "ok"},
+                          {"stage": 2, "label": "HR", "status": "PENDING", "by_name": null, "at": null, "note": null}]},
+               // stage status: PENDING | WAITING | APPROVED | REJECTED | NOT_REACHED
+  "issued_by_name": null,
+  "movement": {"actual_out_at": null, "out_method": null, "out_marked_by_name": null,
+               "actual_in_at": null, "in_method": null, "in_marked_by_name": null,
+               "late_return_minutes": 0, "return_not_recorded": false},
+  "overdue": false,                     // OUT and past expected return + grace
+  "cancel_reason": "",
+  "actions": {"can_cancel": false, "can_review": true, "can_revoke": false,
+              "can_mark_out": false, "can_mark_in": false},
+  "created_at": "...", "updated_at": "..."
+}
+
+POST /gatepass/list/          scope; filters: scope, status, pass_type, employee_id, from_date,
+  to_date, search, awaiting_me (true = only passes waiting for MY stage), overdue_only,
+  page, page_size, format ("xlsx" downloads from_date..to_date, default last 30 days)
+  -> data [<pass>], scope_applied, pagination
+
+POST /gatepass/review/        {"gate_pass_id": 7, "approve": true, "note": "ok"}
+  reject needs "note". Acts on the pass's current stage only:
+  stage 1 perm gatepass.approve, stage 2 perm gatepass.approve_final; employee in scope; not own.
+  -> message "Approved; waiting for final approval." | "Gate pass approved." | "Gate pass rejected."
+
+POST /gatepass/issue/         perm gatepass.issue; employee in scope; not yourself
+  {"employee_id": 12, "pass_date": "2026-12-10", "out_time": "16:00", "returning": false,
+   "expected_return_time": null, "pass_type": "OFFICIAL", "reason": "Courier to client",
+   "destination": "Acme office"}     -> 201 <pass> (APPROVED, approval.issued true)
+  Same rules as a request (time, overlap, leave, limits).
+
+POST /gatepass/revoke/        {"gate_pass_id": 7, "reason": "Not needed"}   APPROVED only
+  perm gatepass.issue | approve | approve_final; employee in scope; not own.
+
+POST /gatepass/detail/        {"gate_pass_id": 7} -> <pass> + "history": [{"action", "stage",
+  "from_status", "to_status", "note", "by_name", "at"}]   (own | scope | gatepass.desk)
+
+Desk (exit_tracking DESK)     perm gatepass.desk
+POST /gatepass/desk/list/     {"section": "ALL", "search": "", "page": 1}
+  section ALL | EXPECTED (approved, not out) | OUT | RETURNED  — today only
+  -> data [<pass>], date, exit_tracking, counts {"expected", "out", "returned", "overdue"}, pagination
+POST /gatepass/desk/mark-out/ {"gate_pass_id": 7}   today, APPROVED
+POST /gatepass/desk/mark-in/  {"gate_pass_id": 7}   OUT; late_return_minutes = past return + grace
+  The employee is notified of each mark.
+
+Report: POST /reports/gatepass/ (gatepass.view_all | view_team): status, pass_type, employee_id,
+department_id, branch_id, search, period, format json | xlsx. Columns: pass no., date, employee,
+type, reason, destination, planned out / back, actual out / in, minutes away, late by, status,
+approved by, issued by.
+Notifications: reference_type "gate_pass". Events GATEPASS_REQUESTED (approvers of the current
+stage), _APPROVED, _REJECTED, _ISSUED, _REVOKED, _CANCELLED (stage approvers), _OUT, _IN (desk marks).

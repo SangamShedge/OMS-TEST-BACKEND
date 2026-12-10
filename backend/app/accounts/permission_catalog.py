@@ -63,6 +63,14 @@ PERMISSIONS = [
     ("worklog.approve", "Work diary", "Verify / return work entries"),
     ("worklog.manage", "Work diary", "Manage work categories and settings"),
 
+    ("gatepass.view_team", "Gate pass", "View team gate passes"),
+    ("gatepass.view_all", "Gate pass", "View all gate passes"),
+    ("gatepass.approve", "Gate pass", "Approve gate passes (stage 1, reporting manager)"),
+    ("gatepass.approve_final", "Gate pass", "Approve gate passes (stage 2, HR)"),
+    ("gatepass.issue", "Gate pass", "Issue gate passes directly to employees"),
+    ("gatepass.desk", "Gate pass", "Gate desk: mark exit / return"),
+    ("gatepass.manage", "Gate pass", "Manage gate pass settings"),
+
     ("org.manage", "Administration", "Manage branches, departments, designations"),
     ("access.manage", "Administration", "Manage access roles and assign them"),
     ("settings.manage", "Administration", "Manage settings"),
@@ -95,6 +103,8 @@ DEFAULT_ACCESS_ROLES = {
             "calendar.manage", "announcement.manage",
             "ticket.manage", "asset.manage", "visitor.manage",
             "worklog.view_all", "worklog.approve", "worklog.manage",
+            "gatepass.view_all", "gatepass.approve_final", "gatepass.issue", "gatepass.desk",
+            "gatepass.manage",
         ],
     },
     "HR Executive": {
@@ -104,6 +114,7 @@ DEFAULT_ACCESS_ROLES = {
             "applicant.status_update", "verification.update", "onboarding.complete",
             "employee.view_all", "attendance.view_self", "leave.apply", "payroll.view_self",
             "ticket.handle", "visitor.manage",
+            "gatepass.view_all", "gatepass.desk",
         ],
     },
     "Department Manager": {
@@ -113,6 +124,7 @@ DEFAULT_ACCESS_ROLES = {
             "attendance.view_team", "attendance.approve_correction", "leave.apply",
             "leave.view_team", "leave.approve", "payroll.view_self",
             "worklog.view_team", "worklog.approve",
+            "gatepass.view_team", "gatepass.approve", "gatepass.issue",
         ],
     },
     "Payroll Manager": {

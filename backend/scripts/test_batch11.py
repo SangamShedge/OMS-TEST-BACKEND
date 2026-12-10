@@ -187,7 +187,8 @@ def run():
     s, b = post(C["owner"], "reports/receivables/", {"overdue_only": True})
     ageing = b["data"]["summary"]["ageing_days"]
     check("overdue_only + ageing buckets", s == 200 and any(r["days_overdue"] >= 61 for r in b["data"]["rows"])
-          and ageing["61-90"] == 100000.0, (ageing, [r["days_overdue"] for r in b["data"]["rows"]]))
+          and ageing["61-90"] >= 100000.0          # the fixed Oct due date moves buckets as time passes
+          and sum(ageing.values()) == 140000.0, (ageing, [r["days_overdue"] for r in b["data"]["rows"]]))
 
     # ================= PROJECTS
     ProjectTeamAllocation.objects.create(project=project, employee=mgr, is_project_head=True)

@@ -16,6 +16,7 @@ from .receivables import receivables_report
 from .recruitment import recruitment_report
 from .visitors import visitors_report
 from .worklog import worklog_report
+from .gatepass import gatepass_report
 
 PERIOD = [
     {"key": "from_date", "type": "date", "default": "first day of this month"},
@@ -216,6 +217,21 @@ def _worklog_filters(features):
     return out
 
 
+def _gatepass_filters(features):
+    out = PERIOD + [
+        {"key": "status", "type": "choice",
+         "options": ["PENDING", "APPROVED", "OUT", "CLOSED", "REJECTED", "CANCELLED", "EXPIRED"]},
+        {"key": "pass_type", "type": "choice", "options": ["PERSONAL", "OFFICIAL"]},
+        {"key": "employee_id", "type": "employee"},
+    ]
+    if features["has_departments"]:
+        out.append({"key": "department_id", "type": "department"})
+    if features["has_branches"]:
+        out.append({"key": "branch_id", "type": "branch"})
+    out.append({"key": "search", "type": "text"})
+    return out
+
+
 # key: (title, group, any-of codes, filters builder, report function)
 REPORTS = {
     "attendance": ("Attendance", "People", ("attendance.view_all", "attendance.view_team"),
@@ -233,6 +249,8 @@ REPORTS = {
     "assets": ("Assets", "Office", ("asset.view", "asset.manage"), _assets_filters, assets_report),
     "visitors": ("Visitors", "Office", ("visitor.manage",), _visitors_filters, visitors_report),
     "worklog": ("Work diary", "Work", ("worklog.view_all", "worklog.view_team"), _worklog_filters, worklog_report),
+    "gatepass": ("Gate passes", "Office", ("gatepass.view_all", "gatepass.view_team"), _gatepass_filters,
+                 gatepass_report),
 }
 
 

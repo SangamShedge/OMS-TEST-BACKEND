@@ -1,0 +1,20 @@
+GATE PASS (batch 27)
+  Employee app
+    - "Gate pass" tile: my/list (rules tell what the form needs).
+    - Request form: type (Personal / Official), out time, "Coming back?" toggle ->
+      return time, reason, destination. Show "x of y personal passes this month"
+      when max_passes_per_month > 0.
+    - Pass card: number, times, status chip, approval stepper from approval.stages
+      (1 or 2 steps; "Issued by HR" when approval.issued). Overdue badge.
+    - Buttons from actions: Cancel, "I'm leaving" (my/mark-out), "I'm back"
+      (my/mark-in); ask for location when require_location_on_self_mark.
+  Admin panel
+    - Gate passes page: tabs "Awaiting me" (awaiting_me true) / All; filters;
+      Approve / Reject (note) per row; Revoke on approved; Export.
+    - "Issue gate pass" button (employee picker + same form).
+    - Settings > Gate pass: the settings form.
+  Desk screen (security / reception, gatepass.desk): today only, big counters
+    (expected / out / overdue / returned), search by name or pass number,
+    Mark out / Mark in buttons. Auto-refresh every 30-60 s.
+  Status chips: PENDING amber, APPROVED blue, OUT purple (red when overdue),
+  CLOSED green, REJECTED red, CANCELLED / EXPIRED grey.

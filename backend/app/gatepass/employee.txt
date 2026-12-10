@@ -1,0 +1,19 @@
+================================================================================
+GATE PASS (batch 27) — EMPLOYEE APIs                 pass object + rules: admin.txt
+================================================================================
+1) POST /gatepass/create/
+   {"pass_date": "2026-12-10", "out_time": "14:00", "returning": true, "expected_return_time": "15:00",
+    "pass_type": "PERSONAL", "reason": "Bank work", "destination": "SBI"}
+   returning false -> no expected_return_time. -> 201 <pass>
+   ("Gate pass approved." when the organization needs no approval)
+   Refused: past time, other day when same day only, longer than max minutes,
+   overlapping your other pass, approved leave that day, monthly personal limit.
+2) POST /gatepass/my/list/   {"status", "from_date", "to_date", "page", "page_size"}
+   -> data [<pass>], pagination, rules {"approval_levels", "exit_tracking", "same_day_only",
+      "max_minutes_per_pass", "max_passes_per_month", "personal_passes_this_month",
+      "require_location_on_self_mark"}
+3) POST /gatepass/cancel/    {"gate_pass_id": 7, "reason": "..."}   PENDING / APPROVED (not used)
+4) POST /gatepass/my/mark-out/  {"gate_pass_id": 7, "latitude": "18.52", "longitude": "73.85"}
+5) POST /gatepass/my/mark-in/   same body                 (only when exit_tracking is SELF)
+6) POST /gatepass/detail/    {"gate_pass_id": 7} -> <pass> + history
+Use the actions block for buttons (can_cancel, can_mark_out, can_mark_in).

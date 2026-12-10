@@ -15,6 +15,7 @@ from .views import (
     ReportListAPIView,
     VisitorsReportAPIView,
     WorklogReportAPIView,
+    GatepassReportAPIView,
 )
 
 
@@ -42,4 +43,5 @@ urlpatterns = [
     path("assets/", AssetsReportAPIView.as_view(), name="reports-assets"),                       #A     perm: asset.view, asset.manage (any)
     path("visitors/", VisitorsReportAPIView.as_view(), name="reports-visitors"),                 #A     perm: visitor.manage
     path("worklog/", WorklogReportAPIView.as_view(), name="reports-worklog"),                    #A     perm: worklog.view_all, worklog.view_team (any)
+    path("gatepass/", GatepassReportAPIView.as_view(), name="reports-gatepass"),                 #A     perm: gatepass.view_all, gatepass.view_team (any)
 ]

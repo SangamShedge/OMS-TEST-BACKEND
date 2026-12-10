@@ -164,3 +164,7 @@ class VisitorsReportAPIView(ReportAPIView):
 class WorklogReportAPIView(ReportAPIView):
     report_key = "worklog"
 
+
+class GatepassReportAPIView(ReportAPIView):
+    report_key = "gatepass"
+
