@@ -447,3 +447,7 @@ WEEKLY-OFF CREDIT + LATE / OT OFFSET (batch 24)
   my/payslips/detail/: same keys. If the company turns these on, absent_days
   is already reduced by weekly offs worked, and breakdown shows
   weekly_off_credit_days / late_overtime_adjusted_minutes (see admin.txt).
+
+BATCH 29
+  - Payslip deductions (PF, ESI, PT, LWF) show how they were worked out.
+  - Arrears from a backdated raise appear as "Arrears".

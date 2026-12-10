@@ -132,7 +132,8 @@ def run():
     t = rows["B22-a"]["totals"]
     check("totals", t["PRESENT"] == 3 and t["ABSENT"] == 1 and t["ON_LEAVE"] == 1 and t["HOLIDAY"] == 1
           and t["WEEKLY_OFF"] == 5, t)                       # Sundays 1,15,22,29 (8th worked) + 2nd Sat 14
-    check("holidays list", d["holidays"] == [{"date": "2026-11-10", "name": "Festival", "pay_type": "PAID", "is_optional": False}])
+    check("holidays list", [{k: v for k, v in h.items() if k != "branch_ids"} for h in d["holidays"]]
+          == [{"date": "2026-11-10", "name": "Festival", "pay_type": "PAID", "is_optional": False}])
 
     # same answer as the calendar service for every employee-day
     mismatches = []
@@ -174,7 +175,8 @@ def run():
     emps = list(Employee.objects.filter(organization=org))
     with CaptureQueriesContext(connection) as ctx:
         build_attendance_register(org, emps, F, T)
-    check("fixed number of queries (no per-day queries)", len(ctx.captured_queries) <= 8, len(ctx.captured_queries))
+    # batch 29: +1 constant query (holiday branches)
+    check("fixed number of queries (no per-day queries)", len(ctx.captured_queries) <= 9, len(ctx.captured_queries))
 
     # ================= vendor details
     vendor = Vendor.objects.create(organization=org, vendor_name="Acme", bank_account_holder_name="Acme",

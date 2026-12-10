@@ -26,12 +26,19 @@ class ApprovalWorkflow(models.Model):
         ("WORKLOG", "Work diary"),
         ("PAYROLL_FINALIZE", "Payroll finalisation (maker-checker)"),
         ("PAYOUT", "Payouts (maker-checker)"),
+        # Batch 29
+        ("GATEPASS", "Gate passes"),
+        ("COMP_OFF", "Comp-off credit requests"),
+        ("OPTIONAL_HOLIDAY", "Optional holiday requests"),
     ]
 
     organization = models.ForeignKey("accounts.Organization", on_delete=models.CASCADE,
                                       related_name="approval_workflows")
     module = models.CharField(max_length=30, choices=MODULE_CHOICES)
-    levels = models.PositiveSmallIntegerField(default=1, validators=[MinValueValidator(1), MaxValueValidator(2)])
+    # 0 only for GATEPASS (approved on request); others 1 or 2.
+    levels = models.PositiveSmallIntegerField(default=1, validators=[MinValueValidator(0), MaxValueValidator(2)])
+    # Batch 29: may the organization owner act as both people (stage 1 + 2, maker + checker)?
+    owner_override = models.BooleanField(default=True)
     updated_by = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, blank=True,
                                    related_name="+")
     created_at = models.DateTimeField(auto_now_add=True)

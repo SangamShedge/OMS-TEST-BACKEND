@@ -1234,3 +1234,237 @@ class EmployeeCalendarAPIView(APIView):
                 "calendar": calendar_serializer.data,
             },
         }, status=status.HTTP_200_OK)
+
+
+# =========================================================
+# =========================================================
+# OPTIONAL HOLIDAYS (batch 29)
+#   #E optional-holidays/available/  request/  my/  cancel/
+#   #A optional-holidays/list/ (scope leave.view_*)  review/ (approval engine OPTIONAL_HOLIDAY)
+# A holiday with is_optional=true is a working day for an employee unless
+# their request for it is APPROVED. Quota: attendance settings
+# max_optional_holidays_per_year (pending + approved count).
+# =========================================================
+# =========================================================
+
+from common.permissions import OrgAPIView, resolve_scope, own_request_denied, out_of_scope_denied  # noqa: E402
+from .models import OptionalHolidaySelection  # noqa: E402
+
+
+def _opt_row(sel):
+    from app.approvals.engine import describe_for
+    h, e = sel.holiday, sel.employee
+    return {
+        "id": sel.id, "status": sel.status, "reason": sel.reason,
+        "holiday": {"id": h.id, "date": h.date, "name": h.name, "holiday_type": h.holiday_type},
+        "employee": {"id": e.id, "employee_code": e.employee_code,
+                     "name": f"{e.first_name} {e.last_name or ''}".strip()},
+        "reviewed_by_name": (sel.reviewed_by.get_full_name() or sel.reviewed_by.username) if sel.reviewed_by else None,
+        "reviewed_at": sel.reviewed_at, "review_note": sel.review_note,
+        "approval": describe_for(sel.organization, "OPTIONAL_HOLIDAY", sel.id, pending=sel.status == "PENDING"),
+        "created_at": sel.created_at,
+    }
+
+
+class OptionalHolidayBase(OrgAPIView):
+    def ctx(self, request, need_employee=True):
+        organization, err = get_user_organization(request)
+        if err:
+            return None, None, err
+        employee = get_employee_for_user(request.user, organization)
+        if need_employee and not employee:
+            return organization, None, self.fail("No active employee profile is linked to this user.",
+                                                 http_status=status.HTTP_404_NOT_FOUND)
+        return organization, employee, None
+
+    @staticmethod
+    def quota(organization, employee, year):
+        from app.attendance.services import get_attendance_settings
+        limit = get_attendance_settings(organization).max_optional_holidays_per_year
+        used = OptionalHolidaySelection.objects.filter(organization=organization, employee=employee,
+                                                       holiday__date__year=year,
+                                                       status__in=("PENDING", "APPROVED")).count()
+        return limit, used
+
+
+class OptionalHolidayAvailableAPIView(OptionalHolidayBase):
+    """#E Optional holidays of a year that apply to my branch, with my request status."""
+
+    def post(self, request):
+        organization, employee, err = self.ctx(request)
+        if err:
+            return err
+        try:
+            year = int(request.data.get("year") or date.today().year)
+        except (TypeError, ValueError):
+            return self.fail("year must be a number.")
+        mine = {s.holiday_id: s for s in OptionalHolidaySelection.objects.filter(
+            employee=employee, holiday__date__year=year).exclude(status="CANCELLED")}
+        rows = []
+        for h in CalendarHoliday.objects.filter(organization=organization, is_active=True, is_optional=True,
+                                                date__year=year).prefetch_related("branches").order_by("date"):
+            ids = [b.id for b in h.branches.all()]
+            if ids and employee.branch_id not in ids:
+                continue
+            sel = mine.get(h.id)
+            rows.append({"holiday_id": h.id, "date": h.date, "name": h.name, "holiday_type": h.holiday_type,
+                         "request_id": sel.id if sel else None, "request_status": sel.status if sel else None})
+        limit, used = self.quota(organization, employee, year)
+        body = self.ok("Optional holidays fetched successfully.", rows)
+        body.data["quota"] = {"year": year, "allowed": limit, "used": used, "left": max(limit - used, 0)}
+        return body
+
+
+class OptionalHolidayRequestAPIView(OptionalHolidayBase):
+    """#E Ask for an optional holiday."""
+
+    @transaction.atomic
+    def post(self, request):
+        organization, employee, err = self.ctx(request)
+        if err:
+            return err
+        h = CalendarHoliday.objects.filter(id=request.data.get("holiday_id") or 0, organization=organization,
+                                           is_active=True, is_optional=True).prefetch_related("branches").first()
+        if h is None:
+            return self.fail("Optional holiday not found.", http_status=status.HTTP_404_NOT_FOUND)
+        ids = [b.id for b in h.branches.all()]
+        if ids and employee.branch_id not in ids:
+            return self.fail("This holiday is not for your branch.")
+        if h.date < date.today():
+            return self.fail("This holiday is already over.")
+        if OptionalHolidaySelection.objects.filter(employee=employee, holiday=h,
+                                                   status__in=("PENDING", "APPROVED")).exists():
+            return self.fail("You already requested this holiday.")
+        from app.employees.models import Employee
+        Employee.objects.select_for_update().filter(pk=employee.pk).first()
+        limit, used = self.quota(organization, employee, h.date.year)
+        if used >= limit:
+            return self.fail(f"You can take {limit} optional holiday(s) in {h.date.year}; none left.")
+        sel = OptionalHolidaySelection.objects.create(organization=organization, employee=employee, holiday=h,
+                                                      reason=(request.data.get("reason") or "").strip())
+        from common.permissions import get_approver_users
+        from app.communications.notification_service import notify
+        users = get_approver_users(organization, employee, "leave.approve", team_code="leave.view_team",
+                                   all_code="leave.view_all")
+        if users:
+            transaction.on_commit(lambda: notify(
+                users=users, event_code="OPTIONAL_HOLIDAY_REQUESTED", title="Optional holiday request",
+                body=f"{employee.employee_code} asks for {h.name} ({h.date}).",
+                reference_type="optional_holiday", reference_id=sel.id))
+        return self.ok("Optional holiday requested.", _opt_row(sel), status.HTTP_201_CREATED)
+
+
+class MyOptionalHolidayListAPIView(OptionalHolidayBase):
+    """#E My optional holiday requests."""
+
+    def post(self, request):
+        organization, employee, err = self.ctx(request)
+        if err:
+            return err
+        qs = OptionalHolidaySelection.objects.filter(organization=organization, employee=employee) \
+            .select_related("holiday", "employee", "reviewed_by")
+        if request.data.get("year"):
+            qs = qs.filter(holiday__date__year=request.data.get("year"))
+        return self.ok("Your optional holiday requests fetched successfully.", [_opt_row(s) for s in qs[:200]])
+
+
+class OptionalHolidayCancelAPIView(OptionalHolidayBase):
+    """#E Cancel a PENDING request, or an APPROVED one before the day."""
+
+    @transaction.atomic
+    def post(self, request):
+        from app.approvals.engine import cancel_open
+        organization, employee, err = self.ctx(request)
+        if err:
+            return err
+        sel = OptionalHolidaySelection.objects.select_related("holiday", "employee").filter(
+            id=request.data.get("request_id") or 0, organization=organization, employee=employee).first()
+        if sel is None:
+            return self.fail("Request not found.", http_status=status.HTTP_404_NOT_FOUND)
+        if sel.status not in ("PENDING", "APPROVED") or sel.holiday.date <= date.today():
+            return self.fail("Only pending requests, or approved ones before the day, can be cancelled.")
+        sel.status = "CANCELLED"
+        sel.save(update_fields=["status", "updated_at"])
+        cancel_open(organization, "OPTIONAL_HOLIDAY", sel.id, request.user, "Cancelled by the employee.")
+        return self.ok("Optional holiday request cancelled.", _opt_row(sel))
+
+
+class OptionalHolidayListAPIView(OptionalHolidayBase):
+    """#A Requests in my leave scope."""
+
+    def post(self, request):
+        organization, _employee, err = self.ctx(request, need_employee=False)
+        if err:
+            return err
+        scope, err = resolve_scope(request, organization, request.data.get("scope"), self_code="leave.apply",
+                                   team_code="leave.view_team", all_code="leave.view_all")
+        if err:
+            return err
+        qs = scope.filter(OptionalHolidaySelection.objects.filter(organization=organization)
+                          .select_related("holiday", "employee", "reviewed_by"))
+        if request.data.get("status"):
+            qs = qs.filter(status=request.data.get("status"))
+        if request.data.get("year"):
+            qs = qs.filter(holiday__date__year=request.data.get("year"))
+        from common.pagination import PaginationError, paginate
+        try:
+            rows, pagination = paginate(request, qs)
+        except PaginationError as exc:
+            return self.fail(str(exc))
+        body = self.ok("Optional holiday requests fetched successfully.", [_opt_row(s) for s in rows])
+        body.data["scope_applied"] = scope.scope
+        if pagination:
+            body.data["pagination"] = pagination
+        return body
+
+
+class OptionalHolidayReviewAPIView(RequiredPermsMixin, OptionalHolidayBase):
+    """#A Approve / reject (approval engine OPTIONAL_HOLIDAY)."""
+    required_perms = ("leave.approve", "leave.approve_final")
+
+    @transaction.atomic
+    def post(self, request):
+        from app.approvals import engine as approvals
+        from django.utils import timezone
+        organization, _employee, err = self.ctx(request, need_employee=False)
+        if err:
+            return err
+        approve = request.data.get("approve")
+        if not isinstance(approve, bool):
+            return self.fail("approve must be true or false.")
+        sel = OptionalHolidaySelection.objects.select_related("holiday", "employee").filter(
+            id=request.data.get("request_id") or 0, organization=organization).first()
+        if sel is None:
+            return self.fail("Request not found.", http_status=status.HTTP_404_NOT_FOUND)
+        scope, err = resolve_scope(request, organization, None, self_code="leave.apply",
+                                   team_code="leave.view_team", all_code="leave.view_all")
+        if err:
+            return err
+        if scope.employee and scope.employee.id == sel.employee_id:
+            return own_request_denied()
+        if not scope.allows(sel.employee_id):
+            return out_of_scope_denied()
+        if sel.status != "PENDING":
+            return self.fail(f"This request is already {sel.status.lower()}.")
+        note = (request.data.get("review_note") or "").strip()
+        try:
+            gate = approvals.review_gate(request, organization, "OPTIONAL_HOLIDAY", sel.id, employee=sel.employee,
+                                         approve=approve, note=note,
+                                         summary=f"{sel.employee.employee_code}: {sel.holiday.name} {sel.holiday.date}")
+        except approvals.ApprovalError as exc:
+            return self.fail(str(exc), http_status=exc.http_status)
+        if not gate.final:
+            approvals.notify_final_approvers(organization, gate.request, sel.employee)
+            return self.ok(gate.message, _opt_row(sel))
+        sel.status = "APPROVED" if approve else "REJECTED"
+        sel.reviewed_by, sel.reviewed_at, sel.review_note = request.user, timezone.now(), note
+        sel.save()
+        gate.close()
+        if sel.employee.user_id:
+            from app.communications.notification_service import notify
+            transaction.on_commit(lambda: notify(
+                users=sel.employee.user, event_code=f"OPTIONAL_HOLIDAY_{sel.status}",
+                title=f"Optional holiday {sel.status.lower()}",
+                body=f"{sel.holiday.name} ({sel.holiday.date}) was {sel.status.lower()}. {note}".strip(),
+                reference_type="optional_holiday", reference_id=sel.id))
+        return self.ok(f"Optional holiday {sel.status.lower()}.", _opt_row(sel))

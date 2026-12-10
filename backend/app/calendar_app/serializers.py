@@ -143,10 +143,13 @@ class WeeklyOffRuleSerializer(serializers.ModelSerializer):
 # =========================================================
 
 class CalendarHolidaySerializer(serializers.ModelSerializer):
+    # Batch 29: branches the holiday covers ([] = every branch).
+    branches = serializers.SerializerMethodField()
 
     class Meta:
         model = CalendarHoliday
         fields = [
+            "branches",
             "id",
             "date",
             "name",
@@ -160,16 +163,22 @@ class CalendarHolidaySerializer(serializers.ModelSerializer):
         ]
         read_only_fields = fields
 
+    def get_branches(self, obj):
+        return [{"id": b.id, "name": b.name} for b in obj.branches.all()]
+
 
 # =========================================================
 # CALENDAR HOLIDAY CREATE / UPDATE SERIALIZER
 # =========================================================
 
 class CalendarHolidayWriteSerializer(serializers.ModelSerializer):
+    # Batch 29: optional list of branch ids; [] or omitted on create = every branch.
+    branch_ids = serializers.ListField(child=serializers.IntegerField(), required=False, write_only=True)
 
     class Meta:
         model = CalendarHoliday
         fields = [
+            "branch_ids",
             "date",
             "name",
             "holiday_type",
@@ -187,24 +196,53 @@ class CalendarHolidayWriteSerializer(serializers.ModelSerializer):
             instance.date if instance else None,
         )
 
+        branch_ids = attrs.get("branch_ids")
+        if branch_ids is not None and organization:
+            from app.accounts.models import Branch
+            branch_ids = sorted(set(branch_ids))
+            found = Branch.objects.filter(organization=organization, id__in=branch_ids).count()
+            if found != len(branch_ids):
+                raise serializers.ValidationError({"branch_ids": ["Unknown branch for this organization."]})
+            attrs["branch_ids"] = branch_ids
+        new_branches = set(branch_ids if branch_ids is not None else
+                           (instance.branches.values_list("id", flat=True) if instance else []))
+
         if organization and holiday_date:
             duplicate = CalendarHoliday.objects.filter(
                 organization=organization,
                 date=holiday_date,
-            )
+                is_active=True,
+            ).prefetch_related("branches")
 
             if instance:
                 duplicate = duplicate.exclude(pk=instance.pk)
 
-            if duplicate.exists():
-                raise serializers.ValidationError({
-                    "date": (
-                        "A holiday already exists for this date "
-                        "in this organization."
-                    )
-                })
+            # Batch 29: two holidays may share a date only for different branches.
+            for other in duplicate:
+                other_branches = {b.id for b in other.branches.all()}
+                if not new_branches or not other_branches or (new_branches & other_branches):
+                    raise serializers.ValidationError({
+                        "date": (
+                            "A holiday already exists for this date "
+                            "for the same branch(es) in this organization."
+                        )
+                    })
 
         return attrs
+
+    def create(self, validated_data):
+        branch_ids = validated_data.pop("branch_ids", None)
+        holiday = super().create(validated_data)
+        if branch_ids:
+            holiday.branches.set(branch_ids)
+        return holiday
+
+    def update(self, instance, validated_data):
+        branch_ids = validated_data.pop("branch_ids", None)
+        holiday = super().update(instance, validated_data)
+        if branch_ids is not None:
+            holiday.branches.set(branch_ids)
+        return holiday
 
 
 # =========================================================

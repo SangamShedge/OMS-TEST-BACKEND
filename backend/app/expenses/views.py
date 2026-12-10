@@ -231,20 +231,27 @@ class ExpenseListAPIView(RequiredPermsMixin, APIView):
             "-created_at",
         )
 
+        # Batch 29: optional pagination (only when "page" is sent).
+        from common.pagination import PaginationError, paginate
+        try:
+            expenses, pagination = paginate(request, expenses)
+        except PaginationError as exc:
+            return Response({"status": False, "message": str(exc)}, status=status.HTTP_400_BAD_REQUEST)
+
         serializer = ExpenseListSerializer(
             expenses,
             many=True,
             context={"request": request},
         )
 
-        return Response(
-            {
-                "status": True,
-                "message": "Expenses fetched successfully.",
-                "data": serializer.data,
-            },
-            status=status.HTTP_200_OK,
-        )
+        body = {
+            "status": True,
+            "message": "Expenses fetched successfully.",
+            "data": serializer.data,
+        }
+        if pagination:
+            body["pagination"] = pagination
+        return Response(body, status=status.HTTP_200_OK)
 
 
 # =========================================================
@@ -1589,21 +1596,28 @@ class EmployeeReimbursementListAPIView(APIView):
                 | Q(employee__last_name__icontains=search)
             )
 
+        # Batch 29: optional pagination (only when "page" is sent).
+        from common.pagination import PaginationError, paginate
+        try:
+            reimbursements, pagination = paginate(request, reimbursements)
+        except PaginationError as exc:
+            return Response({"status": False, "message": str(exc)}, status=status.HTTP_400_BAD_REQUEST)
+
         serializer = EmployeeReimbursementListSerializer(
             reimbursements,
             many=True,
             context={"request": request},
         )
 
-        return Response(
-            {
-                "status": True,
-                "message": "Reimbursements fetched successfully.",
-                "data": serializer.data,
-                "scope_applied": scope_applied,
-            },
-            status=status.HTTP_200_OK,
-        )
+        body = {
+            "status": True,
+            "message": "Reimbursements fetched successfully.",
+            "data": serializer.data,
+            "scope_applied": scope_applied,
+        }
+        if pagination:
+            body["pagination"] = pagination
+        return Response(body, status=status.HTTP_200_OK)
 
 
 # =========================================================

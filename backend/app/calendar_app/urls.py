@@ -1,6 +1,8 @@
 from django.urls import path
 
 from .views import (
+    OptionalHolidayAvailableAPIView, OptionalHolidayRequestAPIView, MyOptionalHolidayListAPIView,
+    OptionalHolidayCancelAPIView, OptionalHolidayListAPIView, OptionalHolidayReviewAPIView,
     WeeklyOffRuleListAPIView,
     WeeklyOffRuleCreateAPIView,
     WeeklyOffRuleUpdateAPIView,
@@ -40,4 +42,12 @@ urlpatterns = [
 
     # Employee Calendar
     path("employee/", EmployeeCalendarAPIView.as_view()),                          #E
+
+    # Optional holidays (batch 29)
+    path("optional-holidays/available/", OptionalHolidayAvailableAPIView.as_view()),  #E  + quota
+    path("optional-holidays/request/", OptionalHolidayRequestAPIView.as_view()),      #E
+    path("optional-holidays/my/", MyOptionalHolidayListAPIView.as_view()),            #E
+    path("optional-holidays/cancel/", OptionalHolidayCancelAPIView.as_view()),        #E  pending, or approved before the day
+    path("optional-holidays/list/", OptionalHolidayListAPIView.as_view()),            #A  scope: leave.view_team | leave.view_all
+    path("optional-holidays/review/", OptionalHolidayReviewAPIView.as_view()),        #A  perm: leave.approve | leave.approve_final (approval engine OPTIONAL_HOLIDAY) + scope, not own
 ]

@@ -137,7 +137,8 @@ def _day_snapshot(organization, employee, work_date):
     from app.leave.models import LeaveApplication
 
     shift = get_employee_shift(employee, organization, work_date)
-    day_type = get_calendar_day(organization=organization, target_date=work_date, shift=shift)["day_type"]
+    day_type = get_calendar_day(organization=organization, target_date=work_date, shift=shift,
+                                employee=employee)["day_type"]
     rec = AttendanceRecord.objects.filter(organization=organization, employee=employee,
                                           work_date=work_date).values_list("status", flat=True).first()
     on_leave = LeaveApplication.objects.filter(

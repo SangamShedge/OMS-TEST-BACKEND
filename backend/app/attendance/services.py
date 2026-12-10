@@ -371,6 +371,57 @@ def get_or_create_attendance(employee, organization, work_date):
 # =========================================================
 
 
+def _minute_of(t):
+    return t.hour * 60 + t.minute
+
+
+def break_offsets(shift_start, brk_start, brk_end):
+    """(minutes after shift start, duration) of a break; handles midnight."""
+    off = (_minute_of(brk_start) - _minute_of(shift_start)) % 1440
+    dur = (_minute_of(brk_end) - _minute_of(brk_start)) % 1440
+    return off, dur
+
+
+def validate_shift_breaks(shift_start, shift_end, breaks):
+    """Breaks inside the shift and not overlapping each other. Returns an error text or None."""
+    length = (_minute_of(shift_end) - _minute_of(shift_start)) % 1440 or 1440
+    spans = []
+    for b in breaks:
+        name = b.get("name") or "break"
+        if b["start_time"] == b["end_time"]:
+            return f"{name}: start and end cannot be the same."
+        off, dur = break_offsets(shift_start, b["start_time"], b["end_time"])
+        if off + dur > length:
+            return f"{name}: must be inside the shift ({shift_start:%H:%M}-{shift_end:%H:%M})."
+        spans.append((off, off + dur, name))
+    spans.sort()
+    for (s1, e1, n1), (s2, e2, n2) in zip(spans, spans[1:]):
+        if s2 < e1:
+            return f"{n1} and {n2} overlap."
+    return None
+
+
+def shift_break_windows(shift, scheduled_start):
+    """[(start_dt, end_dt, ShiftBreak)] for a shift whose start is scheduled_start."""
+    out = []
+    for b in shift.breaks.all():
+        off, dur = break_offsets(shift.start_time, b.start_time, b.end_time)
+        start = scheduled_start + timedelta(minutes=off)
+        out.append((start, start + timedelta(minutes=dur), b))
+    return out
+
+
+def unpaid_break_overlap_minutes(shift, scheduled_start, check_in, check_out):
+    total = 0
+    for start, end, b in shift_break_windows(shift, scheduled_start):
+        if b.is_paid:
+            continue
+        overlap = (min(end, check_out) - max(start, check_in)).total_seconds() // 60
+        if overlap > 0:
+            total += int(overlap)
+    return total
+
+
 def calculate_attendance(attendance):
     """Update simple attendance facts after a check-in/out or correction.
 
@@ -384,6 +435,7 @@ def calculate_attendance(attendance):
 
     if not attendance.check_in:
         attendance.net_work_minutes = 0
+        attendance.break_minutes_deducted = 0
         attendance.late_minutes = 0
         attendance.early_departure_minutes = 0
         attendance.overtime_minutes = 0
@@ -408,11 +460,19 @@ def calculate_attendance(attendance):
         attendance.save()
         return attendance
 
-    # Actual elapsed time, without break deductions. For incomplete records this
-    # value is temporary; overtime and final status wait for checkout.
+    # Actual elapsed time. For incomplete records this value is temporary;
+    # overtime and final status wait for checkout.
     attendance.net_work_minutes = int(
         (end_time - attendance.check_in).total_seconds() // 60
     )
+    # Batch 29: unpaid shift breaks the employee was present for (setting).
+    attendance.break_minutes_deducted = 0
+    if attendance_settings.deduct_unpaid_breaks and attendance.shift_id and attendance.scheduled_start:
+        taken = unpaid_break_overlap_minutes(attendance.shift, attendance.scheduled_start,
+                                             attendance.check_in, end_time)
+        taken = min(taken, attendance.net_work_minutes)
+        attendance.break_minutes_deducted = taken
+        attendance.net_work_minutes -= taken
 
     attendance.late_minutes = 0
     if attendance.scheduled_start:
@@ -1603,7 +1663,8 @@ def apply_auto_absent(organization, employee, work_date, attendance_settings, re
 
     joining = getattr(employee, "joining_date", None)
     shift = get_employee_shift(employee, organization, work_date)
-    calendar_day = get_calendar_day(organization=organization, target_date=work_date, shift=shift)
+    calendar_day = get_calendar_day(organization=organization, target_date=work_date, shift=shift,
+                                    employee=employee)
     working = (
         shift is not None
         and bool(calendar_day.get("is_working_day"))
@@ -1675,10 +1736,9 @@ def build_attendance_register(organization, employees, from_date, to_date):
         days.append(d)
         d += timedelta(days=1)
 
-    holidays = {
-        h.date: h for h in CalendarHoliday.objects.filter(
-            organization=organization, is_active=True, date__range=(from_date, to_date))
-    }
+    # Batch 29: holidays per employee (branch + approved optional holidays).
+    from app.calendar_app.services import holiday_lookup
+    holiday_for = holiday_lookup(organization, from_date, to_date, employees)
     records = {}
     for r in (
         AttendanceRecord.objects.filter(organization=organization, employee_id__in=employee_ids,
@@ -1744,7 +1804,8 @@ def build_attendance_register(organization, employees, from_date, to_date):
             key = str(day)
             shift = shift_on(employee.id, day)
             off = None
-            if day in holidays:
+            h = holiday_for(employee, day)
+            if h is not None:
                 off = "HOLIDAY"
             elif shift is not None and is_weekly_off(shift, day):
                 off = "WEEKLY_OFF"
@@ -1765,7 +1826,6 @@ def build_attendance_register(organization, employees, from_date, to_date):
             if employee.joining_date and day < employee.joining_date:
                 continue
             if off == "HOLIDAY":
-                h = holidays[day]
                 cells[key] = {"status": "HOLIDAY", "holiday_name": h.name, "pay_type": h.pay_type}
                 totals["HOLIDAY"] += 1
             elif off == "WEEKLY_OFF":
@@ -1786,8 +1846,9 @@ def build_attendance_register(organization, employees, from_date, to_date):
         "dates": [str(d) for d in days],
         "employees": rows,
         "holidays": [
-            {"date": str(h.date), "name": h.name, "pay_type": h.pay_type, "is_optional": h.is_optional}
-            for h in sorted(holidays.values(), key=lambda x: x.date)
+            {"date": str(h.date), "name": h.name, "pay_type": h.pay_type, "is_optional": h.is_optional,
+             "branch_ids": [b.id for b in h.branches.all()]}
+            for h in holiday_for.holidays
         ],
     }
 

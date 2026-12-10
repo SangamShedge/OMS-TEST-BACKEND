@@ -97,6 +97,17 @@ class Employee(models.Model):
     employment_status = models.CharField(max_length=20, choices=STATUS_CHOICES, default="ACTIVE", db_index=True)
     resignation_date = models.DateField(blank=True, null=True)
 
+    # ---- Probation (batch 29) ----
+    CONFIRMATION_CHOICES = [
+        ("NOT_APPLICABLE", "Not applicable"),
+        ("ON_PROBATION", "On probation"),
+        ("CONFIRMED", "Confirmed"),
+    ]
+    confirmation_status = models.CharField(max_length=20, choices=CONFIRMATION_CHOICES, default="NOT_APPLICABLE")
+    probation_end_date = models.DateField(blank=True, null=True)
+    confirmed_on = models.DateField(blank=True, null=True)
+    probation_reminder_sent_for = models.DateField(blank=True, null=True)
+
     # ---- Emergency Contact ----
     emergency_contact_name = models.CharField(max_length=150, blank=True, null=True)
     emergency_contact_number = models.CharField(max_length=20, blank=True, null=True)
@@ -184,3 +195,19 @@ class EmployeeDocument(models.Model):
 
     def __str__(self):
         return f"{self.employee.employee_code} - {self.title or 'Document'}"
+
+class ProbationEvent(models.Model):
+    """Batch 29: history of probation start / extension / confirmation."""
+    ACTION_CHOICES = [("STARTED", "Started"), ("EXTENDED", "Extended"), ("CONFIRMED", "Confirmed")]
+
+    employee = models.ForeignKey(Employee, on_delete=models.CASCADE, related_name="probation_events")
+    action = models.CharField(max_length=10, choices=ACTION_CHOICES)
+    old_end_date = models.DateField(null=True, blank=True)
+    new_end_date = models.DateField(null=True, blank=True)
+    note = models.TextField(blank=True)
+    by = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, blank=True, related_name="+")
+    at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        db_table = "employee_probation_events"
+        ordering = ["at", "id"]

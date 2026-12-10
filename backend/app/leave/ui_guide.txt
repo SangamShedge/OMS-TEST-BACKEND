@@ -47,3 +47,10 @@ BATCH 25
   - Leave type form: checkbox "Pro-rate for mid-year joiners" (prorate_for_joiners).
   - Employee profile / new joiner: "Initialize leave" button ->
     balances/initialize/ {"leave_year": <year>, "employee_ids": [<id>]}.
+
+BATCH 29
+  - Employee: "Comp-off" tab (only when summary.enabled): request form (date + reason),
+    list with status / expiry, banner for expiring_soon.
+  - Admin: Comp-off requests list (scope switch) with approve / reject; approval block as other
+    modules.
+  - Lists accept optional "page" / "page_size"; when sent, read "pagination".

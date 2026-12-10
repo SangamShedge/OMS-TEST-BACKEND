@@ -389,3 +389,12 @@ SECTION — CHANGES IN BATCH 2
 
 BATCH 28: when your organization uses two approval levels, a request stays pending
 after the first approval; "approval" in the response shows who approved and who is next.
+
+BATCH 29 — COMP-OFF
+  Worked on a weekly off or holiday? Ask for comp-off within the allowed days:
+  POST /leave/comp-off/request/ {"work_date": "2026-12-06", "reason": "Release"}
+  POST /leave/comp-off/my/      -> list + summary {"enabled", "leave_type_id", "available_days",
+                                   "expiring_soon": [{"request_id", "days", "expires_on"}]}
+  POST /leave/comp-off/cancel/  {"request_id": 5}   pending only
+  Approved days appear in your "Comp Off" leave balance; apply leave with that type.
+  Unused days expire on expires_on.

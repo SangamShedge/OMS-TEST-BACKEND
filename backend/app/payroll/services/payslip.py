@@ -175,6 +175,8 @@ def generate_payslip_pdf(payroll_record):
             "name": item.component_name,
             "code": item.component_code,
             "amount": format_amount(item.amount),
+            # Batch 29: one-line working for PF / ESI / PT / LWF (when saved).
+            "explanation": (item.calculation_details or {}).get("explanation"),
         }
 
         if item.component_type == "EARNING":

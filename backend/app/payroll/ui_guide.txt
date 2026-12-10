@@ -94,3 +94,9 @@ WEEKLY-OFF CREDIT + LATE / OT OFFSET (batch 24)
       "Absent adjusted: weekly_off_credit_days of absent_days_before_adjustment"
       "Late / OT adjusted: late_overtime_adjusted_minutes min"
     Nothing else changes; existing columns keep working.
+
+BATCH 29
+  - Payslip / record view: show calculation_details.explanation under PF / ESI / PT / LWF.
+  - Settings > Statutory: "Rates in effect" read-only card from statutory/effective (date picker).
+  - Employee salary page: "Calculate arrears" (from date) -> preview table -> Confirm.
+  - Arrears list with Cancel on PENDING rows.

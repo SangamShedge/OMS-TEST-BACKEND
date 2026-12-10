@@ -207,7 +207,16 @@ class VisitListAPIView(VisitorBaseAPIView):
 
         if str(data.get("format") or "").lower() == "xlsx":
             return visits_xlsx(qs, organization, data)
-        return self.ok("Visits fetched.", VisitSerializer(qs, many=True).data)
+        # Batch 29: optional pagination (only when "page" is sent).
+        from common.pagination import PaginationError, paginate
+        try:
+            qs, pagination = paginate(request, qs)
+        except PaginationError as exc:
+            return self.fail(str(exc))
+        body = self.ok("Visits fetched.", VisitSerializer(qs, many=True).data)
+        if pagination:
+            body.data["pagination"] = pagination
+        return body
 
 
 # =========================================================

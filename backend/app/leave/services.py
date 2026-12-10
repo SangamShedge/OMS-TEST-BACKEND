@@ -220,11 +220,8 @@ def calculate_leave_days(
         # No shift assigned: working day unless it is a holiday.
         if shift is None:
 
-            is_holiday = CalendarHoliday.objects.filter(
-                organization=organization,
-                date=current_date,
-                is_active=True,
-            ).exists()
+            from app.calendar_app.services import find_holiday
+            is_holiday = find_holiday(organization, current_date, employee) is not None
 
             if not is_holiday:
                 yearly_days[current_date.year] += ONE
@@ -236,6 +233,7 @@ def calculate_leave_days(
             organization=organization,
             target_date=current_date,
             shift=shift,
+            employee=employee,
         )
 
         if calendar_day.get("is_working_day"):
@@ -432,17 +430,15 @@ def apply_leave_to_attendance(application):
 
         # Match calculate_leave_days: no shift + not holiday = working day.
         if shift is None:
-            is_holiday = CalendarHoliday.objects.filter(
-                organization=application.organization,
-                date=current_date,
-                is_active=True,
-            ).exists()
+            from app.calendar_app.services import find_holiday
+            is_holiday = find_holiday(application.organization, current_date, application.employee) is not None
             is_working = not is_holiday
         else:
             calendar_day = get_calendar_day(
                 organization=application.organization,
                 target_date=current_date,
                 shift=shift,
+                employee=application.employee,
             )
             is_working = bool(calendar_day.get("is_working_day"))
 

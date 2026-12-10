@@ -103,3 +103,9 @@ SHIFT SWAP (batch 25)
       "Who can swap with whom" (4 options).
   Status chips: PENDING_PEER grey, PENDING_APPROVAL amber, APPROVED green,
   REJECTED red, CANCELLED / EXPIRED muted.
+
+BATCH 29
+  - Shift form: "Breaks" table (name, type, from, to, paid checkbox), add / remove rows.
+  - Settings: "Deduct unpaid breaks" toggle; Comp-off section (enable, expiry days, request
+    window days); "Optional holidays per year".
+  - Attendance record detail: show break_minutes_deducted when > 0 ("Break deducted 30 min").

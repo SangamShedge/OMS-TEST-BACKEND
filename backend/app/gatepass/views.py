@@ -156,7 +156,7 @@ class MyGatePassListAPIView(GatePassBaseAPIView):
         body = self.ok("Your gate passes fetched successfully.", rows)
         body.data["pagination"] = pagination
         body.data["rules"] = {
-            "approval_levels": st.approval_levels, "exit_tracking": st.exit_tracking,
+            "approval_levels": svc.approval_levels(organization, st), "exit_tracking": st.exit_tracking,
             "same_day_only": st.same_day_only, "max_minutes_per_pass": st.max_minutes_per_pass,
             "max_passes_per_month": st.max_passes_per_month, "personal_passes_this_month": used,
             "require_location_on_self_mark": st.require_location_on_self_mark,
@@ -402,11 +402,17 @@ class GatePassSettingsAPIView(GatePassBaseAPIView):
         st = svc.get_settings(organization)
         keys = set(GatePassSettingsSerializer.Meta.fields) - {"updated_at"}
         if not any(k in request.data for k in keys):
-            return self.ok("Gate pass settings fetched successfully.", GatePassSettingsSerializer(st).data)
+            data = GatePassSettingsSerializer(st).data
+            data["approval_levels"] = svc.approval_levels(organization, st)   # batch 29: from the approval engine
+            return self.ok("Gate pass settings fetched successfully.", data)
         s = GatePassSettingsSerializer(st, data=request.data, partial=True)
         if not s.is_valid():
             return self.fail("Validation failed.", s.errors)
         s.save(updated_by=request.user)
+        if "approval_levels" in request.data:
+            svc.set_approval_levels(organization, s.instance.approval_levels, request.user)
+        st.refresh_from_db()
+        s = GatePassSettingsSerializer(st)
         try:
             log_activity(request=request, action="UPDATE", module="GATEPASS", object_type="GatePassSettings",
                          object_id=st.id, description="Gate pass settings updated.", new_data=s.data)

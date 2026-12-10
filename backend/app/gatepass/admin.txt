@@ -97,3 +97,10 @@ type, reason, destination, planned out / back, actual out / in, minutes away, la
 approved by, issued by.
 Notifications: reference_type "gate_pass". Events GATEPASS_REQUESTED (approvers of the current
 stage), _APPROVED, _REJECTED, _ISSUED, _REVOKED, _CANCELLED (stage approvers), _OUT, _IN (desk marks).
+
+BATCH 29 — approval levels live in the approval engine
+  gatepass/settings approval_levels and approvals/workflows module GATEPASS are the same
+  setting; changing either changes both. Existing passes keep the levels they were made with.
+  2 levels: each decision is mirrored into an approval request (approvals/inbox, detail).
+  Owner override (approvals/workflows owner_override) decides whether the owner may approve
+  both stages. Cancel / expiry closes the open approval request.

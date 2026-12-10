@@ -567,3 +567,17 @@ employees/update/: a masked value sent back unchanged (edit form filled from a
   value is validated and saved as before.
 Vendors: vendors/detail/ already returns only payout_beneficiary
   (bank_account_last_four), never the full account; unchanged.
+
+BATCH 29 — PROBATION
+Employee fields: confirmation_status (NOT_APPLICABLE | ON_PROBATION | CONFIRMED),
+probation_end_date, confirmed_on. Create / update accept probation_end_date (sets ON_PROBATION).
+POST /employees/probation/list/    {"scope", "confirmation_status": "ON_PROBATION", "due_within_days": 15,
+                                    "page", "page_size"}
+  -> [{"employee_id", "employee_code", "name", "department", "reports_to_id", "joining_date",
+       "confirmation_status", "probation_end_date", "days_left", "overdue", ...}]
+POST /employees/probation/confirm/ {"employee_id": 7, "confirmed_on": "2026-12-10", "note": ""}
+POST /employees/probation/extend/  {"employee_id": 7, "new_end_date": "2027-03-31", "note": ""}
+  perm employee.update + scope; not own. Each action is kept as a ProbationEvent.
+Reminder: manager + HR are notified 7 days before the end date (daily task / manage.py
+probation_reminders), once per end date.
+employees/list accepts optional "page", "page_size".

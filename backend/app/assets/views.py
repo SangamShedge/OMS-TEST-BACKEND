@@ -300,15 +300,21 @@ class AssetListAPIView(AssetBaseAPIView):
         by_status = {code: 0 for code, _label in Asset.STATUS_CHOICES}
         for row in summary_qs.values("status").annotate(n=Count("id")):
             by_status[row["status"]] = row["n"]
-        return Response(
-            {
-                "status": True,
-                "message": "Assets fetched.",
-                "data": AssetListSerializer(qs.order_by("-created_at"), many=True).data,
-                "summary": {"total": sum(by_status.values()), "by_status": by_status},
-            },
-            status=status.HTTP_200_OK,
-        )
+        # Batch 29: optional pagination (only when "page" is sent).
+        from common.pagination import PaginationError, paginate
+        try:
+            qs, pagination = paginate(request, qs.order_by("-created_at"))
+        except PaginationError as exc:
+            return self.fail(str(exc))
+        body = {
+            "status": True,
+            "message": "Assets fetched.",
+            "data": AssetListSerializer(qs if pagination else qs.order_by("-created_at"), many=True).data,
+            "summary": {"total": sum(by_status.values()), "by_status": by_status},
+        }
+        if pagination:
+            body["pagination"] = pagination
+        return Response(body, status=status.HTTP_200_OK)
 
 
 # =========================================================

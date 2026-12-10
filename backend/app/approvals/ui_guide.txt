@@ -10,3 +10,9 @@ APPROVAL WORKFLOWS (batch 28)
   Payroll run page: status GENERATED + approval.current_stage 2 = "Waiting for
     checker"; maker sees Withdraw (approvals/cancel/).
   Payouts: AWAITING_APPROVAL chip (amber) and CANCELLED (grey).
+
+BATCH 29
+  - Workflows page: build the level choices from "allowed_levels" (Gate pass shows 0 = "No
+    approval"). Add a switch "Owner can approve every stage" -> owner_override.
+  - Inbox rows can now be GATEPASS / COMP_OFF / OPTIONAL_HOLIDAY; open the module
+    screen (gate pass review, leave/comp-off/review, calendar/optional-holidays/review).

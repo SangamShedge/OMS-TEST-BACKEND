@@ -1,3 +1,4 @@
+from datetime import date, timedelta
 from django.db import transaction
 from django.db.models import Count, Q
 from django.contrib.auth import get_user_model
@@ -518,6 +519,13 @@ class EmployeeListAPIView(APIView):
 
         employees = employees.order_by("-created_at")
 
+        # Batch 29: optional pagination (only when "page" is sent).
+        from common.pagination import PaginationError, paginate
+        try:
+            employees, pagination = paginate(request, employees)
+        except PaginationError as exc:
+            return Response({"status": False, "message": str(exc)}, status=status.HTTP_400_BAD_REQUEST)
+
         # -------------------------------------------------
         # SERIALIZE
         # -------------------------------------------------
@@ -532,15 +540,15 @@ class EmployeeListAPIView(APIView):
         # RESPONSE
         # -------------------------------------------------
 
-        return Response(
-            {
-                "status": True,
-                "message": "Employees fetched successfully.",
-                "data": serializer.data,
-                "scope_applied": scope.scope,
-            },
-            status=status.HTTP_200_OK,
-        )
+        body = {
+            "status": True,
+            "message": "Employees fetched successfully.",
+            "data": serializer.data,
+            "scope_applied": scope.scope,
+        }
+        if pagination:
+            body["pagination"] = pagination
+        return Response(body, status=status.HTTP_200_OK)
 
 
 # =========================================================
@@ -1773,3 +1781,162 @@ class EmployeeReactivateAPIView(APIView):
             },
             status=status.HTTP_200_OK,
         )
+
+
+
+# =========================================================
+# =========================================================
+# PROBATION (batch 29)
+#   #A probation/list/     scope employee.view_team | view_all
+#   #A probation/confirm/  perm employee.update (+ scope, not own)
+#   #A probation/extend/   perm employee.update (+ scope, not own)
+# =========================================================
+# =========================================================
+
+def _probation_row(e, today):
+    days_left = (e.probation_end_date - today).days if e.probation_end_date else None
+    return {
+        "employee_id": e.id, "employee_code": e.employee_code,
+        "name": f"{e.first_name} {e.last_name or ''}".strip(),
+        "department": e.department_ref.name if e.department_ref_id else e.department,
+        "reports_to_id": e.reports_to_id, "joining_date": e.joining_date,
+        "confirmation_status": e.confirmation_status, "probation_end_date": e.probation_end_date,
+        "days_left": days_left, "overdue": days_left is not None and days_left < 0,
+        "confirmed_on": e.confirmed_on,
+        "history": [{"action": ev.action, "old_end_date": ev.old_end_date, "new_end_date": ev.new_end_date,
+                     "note": ev.note, "by_name": (ev.by.get_full_name() or ev.by.username) if ev.by else None,
+                     "at": ev.at} for ev in e.probation_events.all()],
+    }
+
+
+class _ProbationBase(OrgAPIView):
+    def target(self, request, organization):
+        from django.utils import timezone as tz  # noqa: F401
+        employee = Employee.objects.filter(id=request.data.get("employee_id") or 0, organization=organization,
+                                           is_active=True).first()
+        if employee is None:
+            return None, self.fail("Employee not found.", http_status=status.HTTP_404_NOT_FOUND)
+        denied = require_perm(request, organization, "employee.update")
+        if denied:
+            return None, denied
+        scope, err = resolve_scope(request, organization, None, team_code="employee.view_team",
+                                   all_code="employee.view_all")
+        if err:
+            return None, err
+        if scope.employee and scope.employee.id == employee.id:
+            return None, self.fail("You cannot change your own probation.", http_status=status.HTTP_403_FORBIDDEN)
+        if not scope.allows(employee.id):
+            return None, self.fail("This employee is outside your scope.", http_status=status.HTTP_403_FORBIDDEN)
+        return employee, None
+
+
+class ProbationListAPIView(_ProbationBase):
+    """#A Employees on probation (soonest end first); due_within_days filter."""
+
+    def post(self, request):
+        from django.utils import timezone as tz
+        organization, err = get_user_organization(request)
+        if err:
+            return err
+        scope, err = resolve_scope(request, organization, request.data.get("scope"),
+                                   team_code="employee.view_team", all_code="employee.view_all")
+        if err:
+            return err
+        status_value = request.data.get("confirmation_status") or "ON_PROBATION"
+        qs = scope.filter(Employee.objects.filter(organization=organization, is_active=True,
+                                                  confirmation_status=status_value), "id") \
+            .select_related("department_ref").prefetch_related("probation_events__by")
+        today = tz.localdate()
+        if request.data.get("due_within_days") not in (None, ""):
+            try:
+                qs = qs.filter(probation_end_date__lte=today + timedelta(days=int(request.data["due_within_days"])))
+            except (TypeError, ValueError):
+                return self.fail("due_within_days must be a number.")
+        qs = qs.order_by("probation_end_date", "id")
+        from common.pagination import PaginationError, paginate
+        try:
+            rows, pagination = paginate(request, qs)
+        except PaginationError as exc:
+            return self.fail(str(exc))
+        body = self.ok("Probation list fetched successfully.", [_probation_row(e, today) for e in rows])
+        body.data["scope_applied"] = scope.scope
+        if pagination:
+            body.data["pagination"] = pagination
+        return body
+
+
+class ProbationConfirmAPIView(_ProbationBase):
+    """#A Confirm an employee on probation."""
+
+    @transaction.atomic
+    def post(self, request):
+        from django.utils import timezone as tz
+        from .models import ProbationEvent
+        organization, err = get_user_organization(request)
+        if err:
+            return err
+        employee, err = self.target(request, organization)
+        if err:
+            return err
+        if employee.confirmation_status != "ON_PROBATION":
+            return self.fail("This employee is not on probation.")
+        try:
+            confirmed_on = date.fromisoformat(str(request.data.get("confirmed_on"))) \
+                if request.data.get("confirmed_on") else tz.localdate()
+        except ValueError:
+            return self.fail("Validation failed.", {"confirmed_on": ["Use YYYY-MM-DD."]})
+        employee.confirmation_status, employee.confirmed_on = "CONFIRMED", confirmed_on
+        employee.save(update_fields=["confirmation_status", "confirmed_on"])
+        ProbationEvent.objects.create(employee=employee, action="CONFIRMED", old_end_date=employee.probation_end_date,
+                                      new_end_date=None, note=(request.data.get("note") or "").strip(),
+                                      by=request.user)
+        log_activity(request=request, action="UPDATE", module="EMPLOYEE", object_type="Employee",
+                     object_id=employee.id, description=f"{employee.employee_code} confirmed on {confirmed_on}.")
+        if employee.user_id:
+            from app.communications.notification_service import notify
+            transaction.on_commit(lambda: notify(users=employee.user, event_code="PROBATION_CONFIRMED",
+                                                 title="Confirmation", body=f"You are confirmed from {confirmed_on}.",
+                                                 reference_type="employee", reference_id=employee.id))
+        employee.refresh_from_db()
+        return self.ok("Employee confirmed.", _probation_row(employee, tz.localdate()))
+
+
+class ProbationExtendAPIView(_ProbationBase):
+    """#A Extend probation to a new end date."""
+
+    @transaction.atomic
+    def post(self, request):
+        from django.utils import timezone as tz
+        from .models import ProbationEvent
+        organization, err = get_user_organization(request)
+        if err:
+            return err
+        employee, err = self.target(request, organization)
+        if err:
+            return err
+        if employee.confirmation_status != "ON_PROBATION":
+            return self.fail("This employee is not on probation.")
+        try:
+            new_end = date.fromisoformat(str(request.data.get("new_end_date")))
+        except ValueError:
+            return self.fail("Validation failed.", {"new_end_date": ["Use YYYY-MM-DD."]})
+        if employee.probation_end_date and new_end <= employee.probation_end_date:
+            return self.fail("Validation failed.", {"new_end_date": ["Must be after the current end date."]})
+        note = (request.data.get("note") or "").strip()
+        if not note:
+            return self.fail("Validation failed.", {"note": ["Give the reason for the extension."]})
+        old = employee.probation_end_date
+        employee.probation_end_date, employee.probation_reminder_sent_for = new_end, None
+        employee.save(update_fields=["probation_end_date", "probation_reminder_sent_for"])
+        ProbationEvent.objects.create(employee=employee, action="EXTENDED", old_end_date=old, new_end_date=new_end,
+                                      note=note, by=request.user)
+        log_activity(request=request, action="UPDATE", module="EMPLOYEE", object_type="Employee",
+                     object_id=employee.id, description=f"{employee.employee_code} probation extended to {new_end}.")
+        if employee.user_id:
+            from app.communications.notification_service import notify
+            transaction.on_commit(lambda: notify(users=employee.user, event_code="PROBATION_EXTENDED",
+                                                 title="Probation extended",
+                                                 body=f"Your probation now ends on {new_end}.",
+                                                 reference_type="employee", reference_id=employee.id))
+        employee.refresh_from_db()
+        return self.ok("Probation extended.", _probation_row(employee, tz.localdate()))

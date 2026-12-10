@@ -63,3 +63,8 @@ EXIT (batch 4)
     Row action "Reactivate" -> dialog with optional new joining date ->
     employees/reactivate/. After success show next_steps (assign shift + salary).
     Show the returned counts ("1 shift and 1 salary assignment closed").
+
+BATCH 29
+  - Employee form: "Probation ends on" date. Profile badge: On probation / Confirmed.
+  - Probation page: due-soon filter, overdue highlight, Confirm and Extend buttons.
+  - Employee list: optional server paging ("page", "page_size" -> "pagination").

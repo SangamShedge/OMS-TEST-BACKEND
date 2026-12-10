@@ -15,6 +15,7 @@ from .models import (
     AttendanceCorrection,
     AttendanceDevice,
     ShiftSwapRequest,
+    ShiftBreak,
 )
 
 
@@ -61,6 +62,11 @@ class AttendanceSettingsSerializer(serializers.ModelSerializer):
             "shift_swap_enabled",
             "shift_swap_requires_approval",
             "shift_swap_peer_scope",
+            "deduct_unpaid_breaks",
+            "comp_off_enabled",
+            "comp_off_expiry_days",
+            "comp_off_request_window_days",
+            "max_optional_holidays_per_year",
             "created_by",
             "updated_by",
             "created_at",
@@ -75,16 +81,41 @@ class AttendanceSettingsSerializer(serializers.ModelSerializer):
             "updated_at",
         ]
 
+    def validate(self, attrs):
+        attrs = super().validate(attrs)
+        if attrs.get("comp_off_enabled"):
+            from app.payroll.models import PayrollSettings
+            org = getattr(self.instance, "organization", None)
+            if org and PayrollSettings.objects.filter(organization=org,
+                                                      weekly_off_work_adjustment_enabled=True).exists():
+                raise serializers.ValidationError({"comp_off_enabled": [
+                    "Payroll already credits weekly-off work against absences "
+                    "(weekly_off_work_adjustment_enabled). Turn that off first: one day is credited one way only."]})
+        for f in ("comp_off_expiry_days", "comp_off_request_window_days"):
+            if f in attrs and not (1 <= attrs[f] <= 365):
+                raise serializers.ValidationError({f: ["Between 1 and 365."]})
+        return attrs
+
 
 # =========================================================
 # SHIFT
 # =========================================================
 
+class ShiftBreakSerializer(serializers.ModelSerializer):
+    class Meta:
+        model = ShiftBreak
+        fields = ["id", "name", "break_type", "start_time", "end_time", "is_paid"]
+        read_only_fields = ["id"]
+
+
 class ShiftSerializer(serializers.ModelSerializer):
+    # Batch 29: optional list; sent = replaces the shift's breaks, [] removes all.
+    breaks = ShiftBreakSerializer(many=True, required=False)
 
     class Meta:
         model = Shift
         fields = [
+            "breaks",
             "id",
             "organization",
             "name",
@@ -140,12 +171,44 @@ class ShiftSerializer(serializers.ModelSerializer):
                     )
                 })
 
+        breaks = attrs.get("breaks")
+        if breaks is not None and start_time and end_time:
+            from .services import validate_shift_breaks
+            problem = validate_shift_breaks(start_time, end_time, breaks)
+            if problem:
+                raise serializers.ValidationError({"breaks": problem})
+        elif breaks is None and self.instance is not None and ("start_time" in attrs or "end_time" in attrs):
+            from .services import validate_shift_breaks
+            existing = [{"name": b.name, "start_time": b.start_time, "end_time": b.end_time}
+                        for b in self.instance.breaks.all()]
+            problem = validate_shift_breaks(start_time, end_time, existing)
+            if problem:
+                raise serializers.ValidationError({
+                    "breaks": "The new shift times leave a break outside the shift: " + problem
+                })
+
         return attrs
 
 
 # =========================================================
 # EMPLOYEE SHIFT ASSIGNMENT
 # =========================================================
+
+    def create(self, validated_data):
+        breaks = validated_data.pop("breaks", None)
+        shift = super().create(validated_data)
+        if breaks:
+            ShiftBreak.objects.bulk_create([ShiftBreak(shift=shift, **b) for b in breaks])
+        return shift
+
+    def update(self, instance, validated_data):
+        breaks = validated_data.pop("breaks", None)
+        shift = super().update(instance, validated_data)
+        if breaks is not None:
+            shift.breaks.all().delete()
+            ShiftBreak.objects.bulk_create([ShiftBreak(shift=shift, **b) for b in breaks])
+        return shift
+
 
 class EmployeeShiftAssignmentSerializer(serializers.ModelSerializer):
 
@@ -158,10 +221,13 @@ class EmployeeShiftAssignmentSerializer(serializers.ModelSerializer):
         source="shift.name",
         read_only=True,
     )
+    # Batch 29: the shift's breaks, read-only.
+    shift_breaks = serializers.SerializerMethodField()
 
     class Meta:
         model = EmployeeShiftAssignment
         fields = [
+            "shift_breaks",
             "id",
             "organization",
             "employee",
@@ -277,6 +343,10 @@ class EmployeeShiftAssignmentSerializer(serializers.ModelSerializer):
 # =========================================================
 # ATTENDANCE PUNCH
 # =========================================================
+
+    def get_shift_breaks(self, obj):
+        return ShiftBreakSerializer(obj.shift.breaks.all(), many=True).data if obj.shift_id else []
+
 
 class AttendancePunchSerializer(serializers.ModelSerializer):
 
@@ -417,6 +487,7 @@ class AttendanceRecordSerializer(serializers.ModelSerializer):
             "check_in",
             "check_out",
             "net_work_minutes",
+            "break_minutes_deducted",
             "overtime_minutes",
             "late_minutes",
             "early_departure_minutes",

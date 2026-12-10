@@ -661,3 +661,8 @@ my-shifts/ now also returns data.upcoming_swaps (approved swaps from today).
 
 BATCH 28: when your organization uses two approval levels, a request stays pending
 after the first approval; "approval" in the response shows who approved and who is next.
+
+BATCH 29
+  - Your shift can have breaks (lunch, tea). If your company deducts unpaid breaks, the
+    unpaid break time you were checked in for is not counted as work time.
+  - Calendar days show the breaks of your shift.

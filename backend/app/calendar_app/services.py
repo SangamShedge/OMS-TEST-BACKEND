@@ -10,7 +10,58 @@ from app.attendance.models import EmployeeShiftAssignment
 # GET CALENDAR DAY
 # =========================================================
 
-def get_calendar_day(organization, target_date, shift=None):
+def holiday_applies(holiday, employee, approved_optional=None):
+    """
+    Batch 29: a holiday applies to an employee when it covers their branch
+    (no branches = all) and, if optional, their request for it was approved.
+    Without an employee only holidays for every branch that are not optional apply.
+    """
+    branch_ids = [b.id for b in holiday.branches.all()]
+    if branch_ids and (employee is None or employee.branch_id not in branch_ids):
+        return False
+    if holiday.is_optional:
+        if employee is None:
+            return False
+        if approved_optional is None:
+            from .models import OptionalHolidaySelection
+            return OptionalHolidaySelection.objects.filter(employee=employee, holiday=holiday,
+                                                           status="APPROVED").exists()
+        return holiday.id in approved_optional
+    return True
+
+
+def find_holiday(organization, target_date, employee=None):
+    for h in CalendarHoliday.objects.filter(organization=organization, date=target_date,
+                                            is_active=True).prefetch_related("branches").order_by("id"):
+        if holiday_applies(h, employee):
+            return h
+    return None
+
+
+def holiday_lookup(organization, from_date, to_date, employees):
+    """Bulk version for loops: returns fn(employee, date) -> holiday or None."""
+    from .models import OptionalHolidaySelection
+    by_date = {}
+    for h in CalendarHoliday.objects.filter(organization=organization, is_active=True,
+                                            date__range=(from_date, to_date)).prefetch_related("branches"):
+        by_date.setdefault(h.date, []).append(h)
+    approved = {}
+    if any(h.is_optional for hs in by_date.values() for h in hs):
+        for emp_id, hid in OptionalHolidaySelection.objects.filter(
+                organization=organization, status="APPROVED", employee_id__in=[e.id for e in employees],
+                holiday__date__range=(from_date, to_date)).values_list("employee_id", "holiday_id"):
+            approved.setdefault(emp_id, set()).add(hid)
+
+    def lookup(employee, day):
+        for h in by_date.get(day, ()):
+            if holiday_applies(h, employee, approved.get(employee.id, set())):
+                return h
+        return None
+    lookup.holidays = sorted((h for hs in by_date.values() for h in hs), key=lambda h: (h.date, h.id))
+    return lookup
+
+
+def get_calendar_day(organization, target_date, shift=None, employee=None):
     """
     Resolve a date for an organization and optional shift.
 
@@ -21,11 +72,7 @@ def get_calendar_day(organization, target_date, shift=None):
     4. No shift assigned
     """
 
-    holiday = CalendarHoliday.objects.filter(
-        organization=organization,
-        date=target_date,
-        is_active=True,
-    ).first()
+    holiday = find_holiday(organization, target_date, employee)
 
     shift_data = {
         "shift_id": shift.id if shift else None,
@@ -137,6 +184,7 @@ def get_employee_calendar(organization, employee, date_from, date_to):
     # Batch 25: an approved shift swap replaces the shift for its date.
     from app.attendance.shift_swaps import swapped_shift_map
     swaps = swapped_shift_map(organization, [employee.id], date_from, date_to)
+    break_cache = {}
 
     current_date = date_from
 
@@ -165,11 +213,23 @@ def get_employee_calendar(organization, employee, date_from, date_to):
 
         day_data = get_calendar_day(
             organization=organization,
+            employee=employee,
             target_date=current_date,
             shift=shift,
         )
 
         day_data["shift_swapped"] = swapped is not None
+        # Batch 29: the day's shift breaks.
+        if shift is not None:
+            if shift.id not in break_cache:
+                break_cache[shift.id] = [
+                    {"name": b.name, "break_type": b.break_type, "start_time": b.start_time.strftime("%H:%M"),
+                     "end_time": b.end_time.strftime("%H:%M"), "is_paid": b.is_paid}
+                    for b in shift.breaks.all()
+                ]
+            day_data["breaks"] = break_cache[shift.id]
+        else:
+            day_data["breaks"] = []
         calendar.append(day_data)
         current_date += timedelta(days=1)
 

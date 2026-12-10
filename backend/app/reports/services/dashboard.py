@@ -113,7 +113,8 @@ def w_my_today(ctx):
     emp = ctx.employee
     shift = get_employee_shift(emp, ctx.org, ctx.today)
     try:
-        day_type = get_calendar_day(organization=ctx.org, target_date=ctx.today, shift=shift).get("day_type")
+        day_type = get_calendar_day(organization=ctx.org, target_date=ctx.today, shift=shift,
+                                    employee=emp).get("day_type")
     except Exception:
         day_type = None
     rec = AttendanceRecord.objects.filter(employee=emp, work_date=ctx.today).first()

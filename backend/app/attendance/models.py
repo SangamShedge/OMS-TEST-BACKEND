@@ -70,6 +70,20 @@ class AttendanceSettings(models.Model):
         max_length=20, choices=SHIFT_SWAP_SCOPE_CHOICES, default="BRANCH_DEPARTMENT",
     )
 
+    # Batch 29: take unpaid shift breaks off net_work_minutes (only the part
+    # of a break the employee was actually present for). Off = display only.
+    deduct_unpaid_breaks = models.BooleanField(default=False)
+
+    # Batch 29: work on a weekly off / holiday can earn comp-off leave (on
+    # request, approved through the approval engine). Never together with
+    # PayrollSettings.weekly_off_work_adjustment_enabled.
+    comp_off_enabled = models.BooleanField(default=False)
+    comp_off_expiry_days = models.PositiveSmallIntegerField(default=60)
+    comp_off_request_window_days = models.PositiveSmallIntegerField(default=30)
+
+    # Batch 29: optional holidays an employee may take per calendar year.
+    max_optional_holidays_per_year = models.PositiveSmallIntegerField(default=2)
+
     created_by = models.ForeignKey(
         settings.AUTH_USER_MODEL,
         on_delete=models.SET_NULL,
@@ -263,6 +277,10 @@ class AttendanceRecord(models.Model):
 
     # Actual overtime: minutes after the scheduled shift end
     overtime_minutes = models.PositiveIntegerField(default=0)
+
+    # Batch 29: unpaid break minutes taken off net_work_minutes (0 when the
+    # organization does not deduct breaks).
+    break_minutes_deducted = models.PositiveIntegerField(default=0)
 
     status = models.CharField(
         max_length=20,
@@ -614,3 +632,28 @@ class ShiftSwapRequest(models.Model):
 
     def __str__(self):
         return f"Swap {self.swap_date}: {self.requester_id} <-> {self.peer_id} ({self.status})"
+
+
+# =========================================================
+# SHIFT BREAKS (batch 29)
+# =========================================================
+
+class ShiftBreak(models.Model):
+    """A planned break inside a shift (lunch, tea ...). Times are clock times;
+    for a shift that crosses midnight a break after midnight is on the next day."""
+
+    TYPE_CHOICES = [("LUNCH", "Lunch"), ("TEA", "Tea"), ("OTHER", "Other")]
+
+    shift = models.ForeignKey(Shift, on_delete=models.CASCADE, related_name="breaks")
+    name = models.CharField(max_length=60)
+    break_type = models.CharField(max_length=10, choices=TYPE_CHOICES, default="OTHER")
+    start_time = models.TimeField()
+    end_time = models.TimeField()
+    is_paid = models.BooleanField(default=False)
+
+    class Meta:
+        db_table = "attendance_shift_breaks"
+        ordering = ["start_time", "id"]
+
+    def __str__(self):
+        return f"{self.shift_id} {self.name} {self.start_time}-{self.end_time}"

@@ -805,15 +805,25 @@ class OrganizationLeaveApplicationListAPIView(LeaveBaseAPIView):
         elif to_date:
             queryset = queryset.filter(start_date__lte=to_date)
 
+        # Batch 29: optional pagination (only when "page" is sent).
+        from common.pagination import PaginationError, paginate
+        try:
+            queryset, pagination = paginate(request, queryset)
+        except PaginationError as exc:
+            return self.failure(str(exc))
+
         serializer = LeaveApplicationSerializer(
             queryset,
             many=True,
         )
 
+        extra = {"scope_applied": scope.scope}
+        if pagination:
+            extra["pagination"] = pagination
         return self.success(
             "Leave applications fetched successfully.",
             serializer.data,
-            extra={"scope_applied": scope.scope},
+            extra=extra,
         )
 
 
@@ -1152,3 +1162,191 @@ class LeaveBalanceCarryForwardAPIView(LeaveBaseAPIView):
             result,
         )
 
+
+
+# =========================================================
+# =========================================================
+# COMP-OFF (batch 29)
+#   #E comp-off/request/  comp-off/my/  comp-off/cancel/
+#   #A comp-off/list/ (scope leave.view_*)  comp-off/review/ (approval engine COMP_OFF)
+# =========================================================
+# =========================================================
+
+def _comp_off_row(req, organization=None):
+    from app.approvals.engine import describe_for
+    e = req.employee
+    return {
+        "id": req.id, "work_date": req.work_date, "day_type": req.day_type, "days": str(req.days),
+        "reason": req.reason, "status": req.status,
+        "employee": {"id": e.id, "employee_code": e.employee_code,
+                     "name": f"{e.first_name} {e.last_name or ''}".strip()},
+        "reviewed_by_name": (req.reviewed_by.get_full_name() or req.reviewed_by.username) if req.reviewed_by else None,
+        "reviewed_at": req.reviewed_at, "review_note": req.review_note,
+        "credited_on": req.credited_on, "expires_on": req.expires_on, "expired_days": str(req.expired_days),
+        "approval": describe_for(req.organization, "COMP_OFF", req.id, pending=req.status == "PENDING"),
+        "created_at": req.created_at,
+    }
+
+
+class CompOffBaseAPIView(LeaveBaseAPIView):
+    def my_employee(self, request, organization):
+        from app.attendance.services import get_employee_for_user
+        employee = get_employee_for_user(request.user, organization)
+        if not employee:
+            return None, self.failure("No active employee profile is linked to this user.", status.HTTP_404_NOT_FOUND)
+        return employee, None
+
+
+class CompOffRequestAPIView(CompOffBaseAPIView):
+    """#E Ask for comp-off for work on a weekly off / holiday."""
+
+    def post(self, request):
+        from .comp_off import CompOffError, request_comp_off
+        organization, err = self.get_organization(request)
+        if err:
+            return err
+        employee, err = self.my_employee(request, organization)
+        if err:
+            return err
+        try:
+            work_date = date.fromisoformat(str(request.data.get("work_date")))
+        except ValueError:
+            return self.failure("Validation failed.", errors={"work_date": ["Use YYYY-MM-DD."]})
+        try:
+            req = request_comp_off(organization, employee, work_date, request.data.get("reason"))
+        except CompOffError as exc:
+            return self.failure(str(exc), exc.http_status, exc.errors)
+        from common.permissions import get_approver_users
+        users = get_approver_users(organization, employee, "leave.approve", team_code="leave.view_team",
+                                   all_code="leave.view_all")
+        if users:
+            transaction.on_commit(lambda: notify(
+                users=users, event_code="COMP_OFF_REQUESTED", title="Comp-off request",
+                body=f"{employee.employee_code} asks comp-off ({req.days} day) for {req.work_date}.",
+                reference_type="comp_off_request", reference_id=req.id, priority="NORMAL"))
+        return self.success("Comp-off requested.", _comp_off_row(req), status.HTTP_201_CREATED)
+
+
+class MyCompOffListAPIView(CompOffBaseAPIView):
+    """#E My comp-off requests + available / expiring balance."""
+
+    def post(self, request):
+        from .comp_off import expire_comp_offs, summary
+        from .models import CompOffRequest
+        organization, err = self.get_organization(request)
+        if err:
+            return err
+        employee, err = self.my_employee(request, organization)
+        if err:
+            return err
+        expire_comp_offs(organization)
+        rows = [_comp_off_row(r) for r in CompOffRequest.objects.filter(
+            organization=organization, employee=employee).select_related("employee", "reviewed_by")[:200]]
+        return self.success("Your comp-off requests fetched successfully.", rows,
+                            extra={"summary": summary(organization, employee)})
+
+
+class CompOffCancelAPIView(CompOffBaseAPIView):
+    """#E Cancel my PENDING request."""
+
+    def post(self, request):
+        from app.approvals.engine import cancel_open
+        from .models import CompOffRequest
+        organization, err = self.get_organization(request)
+        if err:
+            return err
+        employee, err = self.my_employee(request, organization)
+        if err:
+            return err
+        req = CompOffRequest.objects.filter(id=request.data.get("request_id") or 0, organization=organization,
+                                            employee=employee).first()
+        if req is None:
+            return self.failure("Comp-off request not found.", status.HTTP_404_NOT_FOUND)
+        if req.status != "PENDING":
+            return self.failure("Only pending requests can be cancelled.")
+        with transaction.atomic():
+            req.status = "CANCELLED"
+            req.save(update_fields=["status", "updated_at"])
+            cancel_open(organization, "COMP_OFF", req.id, request.user, "Cancelled by the employee.")
+        return self.success("Comp-off request cancelled.", _comp_off_row(req))
+
+
+class CompOffListAPIView(CompOffBaseAPIView):
+    """#A Requests in my leave scope."""
+
+    def post(self, request):
+        from .comp_off import expire_comp_offs
+        from .models import CompOffRequest
+        organization, err = self.get_organization(request)
+        if err:
+            return err
+        scope, err = self.leave_scope(request, organization, request.data.get("scope"))
+        if err:
+            return err
+        expire_comp_offs(organization)
+        qs = CompOffRequest.objects.filter(organization=organization).select_related("employee", "reviewed_by")
+        qs = scope.filter(qs, "employee_id")
+        if request.data.get("status"):
+            qs = qs.filter(status=request.data.get("status"))
+        if request.data.get("employee_id"):
+            qs = qs.filter(employee_id=request.data.get("employee_id"))
+        from common.pagination import PaginationError, paginate
+        try:
+            rows, pagination = paginate(request, qs)
+        except PaginationError as exc:
+            return self.failure(str(exc))
+        extra = {"scope_applied": scope.scope}
+        if pagination:
+            extra["pagination"] = pagination
+        return self.success("Comp-off requests fetched successfully.", [_comp_off_row(r) for r in rows], extra=extra)
+
+
+class CompOffReviewAPIView(CompOffBaseAPIView):
+    """#A Approve / reject (1 or 2 levels, approval engine COMP_OFF)."""
+    required_perms = ("leave.approve", "leave.approve_final")
+
+    @transaction.atomic
+    def post(self, request):
+        from app.approvals import engine as approvals
+        from .comp_off import CompOffError, finalize_review
+        from .models import CompOffRequest
+        organization, err = self.get_organization(request)
+        if err:
+            return err
+        approve = request.data.get("approve")
+        if not isinstance(approve, bool):
+            return self.failure("approve must be true or false.")
+        req = CompOffRequest.objects.filter(id=request.data.get("request_id") or 0,
+                                            organization=organization).select_related("employee").first()
+        if req is None:
+            return self.failure("Comp-off request not found.", status.HTTP_404_NOT_FOUND)
+        denied = self.check_review_target(request, organization, req.employee_id)
+        if denied:
+            return denied
+        if req.status != "PENDING":
+            return self.failure(f"This request is already {req.status.lower()}.")
+        note = (request.data.get("review_note") or "").strip()
+        try:
+            gate = approvals.review_gate(request, organization, "COMP_OFF", req.id, employee=req.employee,
+                                         approve=approve, note=note,
+                                         summary=f"{req.employee.employee_code}: comp-off {req.days} day for {req.work_date}")
+        except approvals.ApprovalError as exc:
+            return self.failure(str(exc), exc.http_status)
+        if not gate.final:
+            approvals.notify_final_approvers(organization, gate.request, req.employee)
+            return self.success(gate.message, _comp_off_row(req))
+        try:
+            req = finalize_review(organization, req, approve, note, request.user)
+        except CompOffError as exc:
+            transaction.set_rollback(True)
+            return self.failure(str(exc))
+        gate.close()
+        if req.employee.user_id:
+            transaction.on_commit(lambda: notify(
+                users=req.employee.user, event_code="COMP_OFF_APPROVED" if approve else "COMP_OFF_REJECTED",
+                title="Comp-off approved" if approve else "Comp-off rejected",
+                body=(f"{req.days} day comp-off credited for {req.work_date}; use it by {req.expires_on}."
+                      if approve else f"Comp-off for {req.work_date} was rejected. {note}"),
+                reference_type="comp_off_request", reference_id=req.id))
+        return self.success("Comp-off approved and credited." if approve else "Comp-off rejected.",
+                            _comp_off_row(req))

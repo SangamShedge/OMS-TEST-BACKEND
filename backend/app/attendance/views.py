@@ -1131,15 +1131,25 @@ class AttendanceListAPIView(AttendanceBaseAPIView):
                 "from_date cannot be later than to_date."
             )
 
+        # Batch 29: optional pagination (only when "page" is sent).
+        from common.pagination import PaginationError, paginate
+        try:
+            queryset, pagination = paginate(request, queryset)
+        except PaginationError as exc:
+            return self.failure(str(exc))
+
         serializer = AttendanceRecordSerializer(
             queryset,
             many=True,
         )
 
+        extra = {"scope_applied": scope.scope}
+        if pagination:
+            extra["pagination"] = pagination
         return self.success(
             "Attendance records fetched successfully.",
             serializer.data,
-            extra={"scope_applied": scope.scope},
+            extra=extra,
         )
 
 

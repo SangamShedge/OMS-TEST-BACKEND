@@ -1,6 +1,7 @@
 from django.urls import path
 
 from .views import (
+    ProbationListAPIView, ProbationConfirmAPIView, ProbationExtendAPIView,
     EmployeeCreateAPIView,
     EmployeeUserCreateAPIView,
     EmployeeListAPIView,
@@ -59,4 +60,9 @@ urlpatterns = [
     path("designation/create/", DesignationCreateAPIView.as_view(), name="designation-create"),                #A  perm: org.manage
     path("designation/update/", DesignationUpdateAPIView.as_view(), name="designation-update"),                #A  perm: org.manage
     path("designation/deactivate/", DesignationDeactivateAPIView.as_view(), name="designation-deactivate"),    #A  perm: org.manage
+
+    # Probation (batch 29)
+    path("probation/list/", ProbationListAPIView.as_view(), name="probation-list"),                            #A  scope: employee.view_team | view_all; due_within_days
+    path("probation/confirm/", ProbationConfirmAPIView.as_view(), name="probation-confirm"),                   #A  perm: employee.update (+ scope, not own)
+    path("probation/extend/", ProbationExtendAPIView.as_view(), name="probation-extend"),                      #A  perm: employee.update (+ scope, not own)
 ]

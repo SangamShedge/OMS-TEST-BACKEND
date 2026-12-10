@@ -888,3 +888,16 @@ APPROVAL WORKFLOWS (batch 28)
   (a different person). Request bodies are unchanged; responses gain an
   "approval" block and the first approve keeps the record pending. Full
   details: app/approvals/admin.txt.
+
+BATCH 29 — COMP-OFF (attendance settings comp_off_enabled)
+Employee worked on a weekly off or holiday (PRESENT = 1 day, HALF_DAY = 0.5) -> requests comp-off
+-> approval (engine COMP_OFF, 1 or 2 levels) -> days added to the "Comp Off" leave type
+(code COMP_OFF, created automatically) -> used like any leave. Unused days expire after
+comp_off_expiry_days (oldest first; daily task / python manage.py expire_comp_offs).
+POST /leave/comp-off/list/    {"scope", "status", "employee_id", "page", "page_size"}
+POST /leave/comp-off/review/  {"request_id": 5, "approve": true, "review_note": ""}
+  perm leave.approve (stage 1) / leave.approve_final (stage 2); scope; not own.
+Rows: {"id", "work_date", "day_type", "days", "reason", "status", "credited_on", "expires_on",
+       "expired_days", "employee", "reviewed_by_name", "reviewed_at", "review_note", "approval"}
+Balance history: COMP_OFF_CREDIT / COMP_OFF_EXPIRY transactions.
+leave/applications/list now accepts "page", "page_size" (optional).

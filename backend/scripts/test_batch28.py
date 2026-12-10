@@ -105,7 +105,7 @@ def run():
         # ================= workflows
         s, body = post(CO, "approvals/workflows/")
         lv = {r["module"]: r["levels"] for r in body.get("data", [])}
-        check("all 7 modules default to 1 level", s == 200 and len(lv) == 7 and set(lv.values()) == {1}, body)
+        check("all modules default to 1 level", s == 200 and len(lv) >= 7 and set(lv.values()) == {1}, body)
         s, body = post(CA, "approvals/workflows/", {"module": "LEAVE", "levels": 2})
         check("employee cannot change workflows", s == 403, s)
         s, body = post(CO, "approvals/workflows/", {"module": "LEAVE", "levels": 3})

@@ -25,3 +25,9 @@ PROCESS
 ACCESS (batch 4)
   - Holiday / weekly-off setup: calendar.manage. Everyone keeps reading
     holidays and their own calendar.
+
+BATCH 29
+  - Holiday form: "Branches" multi-select (empty = all branches); show branch chips in the list.
+  - Employee: "Optional holidays" page: available list with quota, Request button, my requests.
+  - Admin: optional-holiday requests list with approve / reject.
+  - Calendar day rows now include "breaks" of the employee's shift.

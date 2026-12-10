@@ -4,6 +4,7 @@
 from django.urls import path
 
 from .views import (
+    CompOffRequestAPIView, MyCompOffListAPIView, CompOffCancelAPIView, CompOffListAPIView, CompOffReviewAPIView,
     LeaveTypeListAPIView,
     LeaveTypeCreateAPIView,
     LeaveTypeUpdateAPIView,
@@ -58,4 +59,11 @@ urlpatterns = [
 
     # Leave Transactions
     path("transactions/list/", OrganizationLeaveTransactionListAPIView.as_view()),                     #A  perm: leave.view_all, settings.manage (any)
+
+    # Comp-off (batch 29)
+    path("comp-off/request/", CompOffRequestAPIView.as_view()),                                         #E  work on weekly off / holiday
+    path("comp-off/my/", MyCompOffListAPIView.as_view()),                                               #E  + summary (available, expiring soon)
+    path("comp-off/cancel/", CompOffCancelAPIView.as_view()),                                           #E  PENDING only
+    path("comp-off/list/", CompOffListAPIView.as_view()),                                               #A  scope: leave.view_team | leave.view_all
+    path("comp-off/review/", CompOffReviewAPIView.as_view()),                                           #A  perm: leave.approve | leave.approve_final (approval engine COMP_OFF) + scope, not own
 ]

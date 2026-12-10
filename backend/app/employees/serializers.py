@@ -145,6 +145,7 @@ class EmployeeCreateSerializer(serializers.ModelSerializer):
             "department",
             "joining_date",
             "employment_status",
+            "probation_end_date",
             "resignation_date",
             "emergency_contact_name",
             "emergency_contact_number",
@@ -166,7 +167,19 @@ class EmployeeCreateSerializer(serializers.ModelSerializer):
 
     def create(self, validated_data):
         validated_data.pop("create_user", False)
-        return super().create(validated_data)
+        employee = super().create(validated_data)
+        _start_probation_if_set(employee, None)
+        return employee
+
+
+def _start_probation_if_set(employee, old_end, user=None):
+    """Batch 29: a probation end date puts a not-yet-confirmed employee on probation."""
+    from .models import ProbationEvent
+    if employee.probation_end_date and employee.confirmation_status == "NOT_APPLICABLE":
+        employee.confirmation_status = "ON_PROBATION"
+        employee.save(update_fields=["confirmation_status"])
+        ProbationEvent.objects.create(employee=employee, action="STARTED", old_end_date=old_end,
+                                      new_end_date=employee.probation_end_date, by=user)
 
 
 # =========================================================
@@ -190,6 +203,9 @@ class EmployeeListSerializer(_EmployeeMaskMixin, EmployeeOrgLinksMixin, serializ
     class Meta:
         model = Employee
         fields = [
+            'confirmation_status',
+            'probation_end_date',
+            'confirmed_on',
             'id',
             'employee_code',
             'full_name',
@@ -255,6 +271,9 @@ class EmployeeDetailSerializer(_EmployeeMaskMixin, EmployeeOrgLinksMixin, serial
     class Meta:
         model = Employee
         fields = [
+            'confirmation_status',
+            'probation_end_date',
+            'confirmed_on',
             'id',
             'employee_code',
             'full_name',
@@ -370,6 +389,13 @@ class EmployeeUpdateSerializer(IgnoreMaskedInputMixin, serializers.ModelSerializ
             raise serializers.ValidationError("VPF must be between 0 and 88 percent.")
         return value
 
+    def update(self, instance, validated_data):
+        old_end = instance.probation_end_date
+        employee = super().update(instance, validated_data)
+        if "probation_end_date" in validated_data and employee.probation_end_date != old_end:
+            _start_probation_if_set(employee, old_end)
+        return employee
+
 
 class MyEmployeeProfileSerializer(EmployeeOrgLinksMixin, serializers.ModelSerializer):
     full_name = serializers.SerializerMethodField()
@@ -409,6 +435,7 @@ class MyEmployeeProfileSerializer(EmployeeOrgLinksMixin, serializers.ModelSerial
             "department",
             "joining_date",
             "employment_status",
+            "probation_end_date",
             "resignation_date",
             "emergency_contact_name",
             "emergency_contact_number",

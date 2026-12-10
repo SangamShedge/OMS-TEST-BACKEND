@@ -628,3 +628,38 @@ class PayrollPayment(models.Model):
 
     def __str__(self):
         return f"{self.payroll_record_id} - ₹{self.amount} on {self.payment_date}"
+
+
+# =========================================================
+# ARREARS (batch 29)
+# =========================================================
+
+class ArrearEntry(models.Model):
+    """
+    Difference between what was paid in a finalised run and what the employee
+    should have got there after a backdated salary change. Added to the next
+    payroll run as an "Arrears" earning; PAID when that run is finalised.
+    """
+    STATUS_CHOICES = [("PENDING", "Pending"), ("PAID", "Paid"), ("CANCELLED", "Cancelled")]
+
+    organization = models.ForeignKey("accounts.Organization", on_delete=models.CASCADE, related_name="arrear_entries")
+    employee = models.ForeignKey("employees.Employee", on_delete=models.PROTECT, related_name="arrear_entries")
+    source_run = models.ForeignKey(PayrollRun, on_delete=models.PROTECT, related_name="arrear_entries")
+    period_start = models.DateField()
+    period_end = models.DateField()
+    paid_gross = models.DecimalField(max_digits=12, decimal_places=2)
+    revised_gross = models.DecimalField(max_digits=12, decimal_places=2)
+    amount = models.DecimalField(max_digits=12, decimal_places=2)
+    reason = models.TextField(blank=True)
+    status = models.CharField(max_length=10, choices=STATUS_CHOICES, default="PENDING", db_index=True)
+    paid_in_record = models.ForeignKey(PayrollRecord, on_delete=models.SET_NULL, null=True, blank=True,
+                                       related_name="arrears_paid")
+    created_by = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, blank=True,
+                                   related_name="+")
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        db_table = "payroll_arrear_entries"
+        ordering = ["employee_id", "period_start"]
+        indexes = [models.Index(fields=["organization", "employee", "status"], name="arrear_org_emp_status_idx")]

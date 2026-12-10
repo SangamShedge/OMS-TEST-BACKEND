@@ -37,7 +37,8 @@ def _request_row(req, can_act=None):
 def _module_endpoint(module):
     return {"LEAVE": "leave/applications/review/", "REIMBURSEMENT": "expenses/reimbursements/review/",
             "ATTENDANCE_REQUEST": "attendance/corrections/review/", "SHIFT_SWAP": "attendance/shift-swaps/review/",
-            "WORKLOG": "worklog/review/"}.get(module)
+            "WORKLOG": "worklog/review/", "GATEPASS": "gatepass/review/",
+            "COMP_OFF": "leave/comp-off/review/", "OPTIONAL_HOLIDAY": "calendar/optional-holidays/review/"}.get(module)
 
 
 def _still_pending(req):
@@ -67,6 +68,15 @@ def _still_pending(req):
         if req.module == "PAYOUT":
             from app.disbursements.models import DisbursementAttempt
             return DisbursementAttempt.objects.filter(pk=key, status="AWAITING_APPROVAL").exists()
+        if req.module == "GATEPASS":
+            from app.gatepass.models import GatePass
+            return GatePass.objects.filter(id=int(key), status="PENDING").exists()
+        if req.module == "COMP_OFF":
+            from app.leave.models import CompOffRequest
+            return CompOffRequest.objects.filter(id=int(key), status="PENDING").exists()
+        if req.module == "OPTIONAL_HOLIDAY":
+            from app.calendar_app.models import OptionalHolidaySelection
+            return OptionalHolidaySelection.objects.filter(id=int(key), status="PENDING").exists()
     except (TypeError, ValueError):
         return False
     return True
@@ -89,16 +99,32 @@ class WorkflowAPIView(ApprovalBaseAPIView):
         if module is not None:
             if module not in engine.MODULES:
                 return self.fail("Validation failed.", {"module": [f"Use one of {', '.join(engine.MODULES)}."]})
-            try:
-                levels = int(request.data.get("levels"))
-            except (TypeError, ValueError):
-                levels = None
-            if levels not in (1, 2):
-                return self.fail("Validation failed.", {"levels": ["Use 1 or 2."]})
+            cfg = engine.MODULES[module]
             wf, _ = ApprovalWorkflow.objects.get_or_create(organization=organization, module=module)
+            if module == "GATEPASS" and wf.pk and "levels" not in request.data:
+                from app.gatepass.services import approval_levels
+                wf.levels = approval_levels(organization)
             old = wf.levels
-            wf.levels, wf.updated_by = levels, request.user
+            if "levels" in request.data:
+                try:
+                    levels = int(request.data.get("levels"))
+                except (TypeError, ValueError):
+                    levels = None
+                allowed = (0, 1, 2) if cfg.get("allow_zero") else (1, 2)
+                if levels not in allowed:
+                    return self.fail("Validation failed.", {"levels": [f"Use {' or '.join(map(str, allowed))}."]})
+                wf.levels = levels
+            if "owner_override" in request.data:
+                val = request.data.get("owner_override")
+                if not isinstance(val, bool):
+                    return self.fail("Validation failed.", {"owner_override": ["Send true or false."]})
+                wf.owner_override = val
+            wf.updated_by = request.user
             wf.save()
+            if module == "GATEPASS":
+                from app.gatepass.models import GatePassSettings
+                GatePassSettings.objects.filter(organization=organization).update(approval_levels=wf.levels)
+            levels = wf.levels
             try:
                 log_activity(request=request, action="UPDATE", module="APPROVALS", object_type="ApprovalWorkflow",
                              object_id=wf.id, description=f"{module} approval levels {old} -> {levels}.",
@@ -109,9 +135,16 @@ class WorkflowAPIView(ApprovalBaseAPIView):
         rows = []
         for key, cfg in engine.MODULES.items():
             w = current.get(key)
+            if key == "GATEPASS":
+                from app.gatepass.services import approval_levels
+                lv = approval_levels(organization)
+            else:
+                lv = w.levels if w else 1
             rows.append({
                 "module": key, "label": dict(ApprovalWorkflow.MODULE_CHOICES)[key],
-                "levels": w.levels if w else 1, "maker_checker": bool(cfg.get("maker_checker")),
+                "levels": lv, "allowed_levels": [0, 1, 2] if cfg.get("allow_zero") else [1, 2],
+                "owner_override": w.owner_override if w else True,
+                "maker_checker": bool(cfg.get("maker_checker")),
                 "stage1_permission": list(cfg["stage1"]), "final_permission": cfg["final"],
                 "final_approver": cfg["final_label"],
                 "updated_at": w.updated_at if w else None,
@@ -143,7 +176,8 @@ class InboxAPIView(ApprovalBaseAPIView):
             cfg = engine.MODULES[req.module]
             if not (owner or has_perm(request, organization, cfg["final"])):
                 continue
-            if not owner and (req.requested_by_id == request.user.id or engine._stage1_by(req) == request.user.id):
+            if (req.requested_by_id == request.user.id or engine._stage1_by(req) == request.user.id) and \
+                    not (owner and engine.owner_override(organization, req.module)):
                 continue
             if me is not None and req.employee_id == me.id:
                 continue

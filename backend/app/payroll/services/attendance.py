@@ -420,6 +420,7 @@ def compute_attendance_counts(
             organization=organization,
             target_date=day,
             shift=shift,
+            employee=employee,
         )
 
     fallback_day_info = None
@@ -437,6 +438,7 @@ def compute_attendance_counts(
                     organization=organization,
                     target_date=day,
                     shift=fallback_shift,
+                    employee=employee,
                 )
 
     return classify_period(

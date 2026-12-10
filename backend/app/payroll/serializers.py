@@ -93,6 +93,17 @@ class PayrollSettingsSerializer(serializers.ModelSerializer):
             "updated_at",
         ]
 
+    def validate_weekly_off_work_adjustment_enabled(self, value):
+        # Batch 29: one day is credited one way only (comp-off OR payroll credit).
+        if value and self.instance is not None:
+            from app.attendance.models import AttendanceSettings
+            if AttendanceSettings.objects.filter(organization=self.instance.organization,
+                                                 comp_off_enabled=True).exists():
+                raise serializers.ValidationError(
+                    "Comp-off is turned on in attendance settings. Turn it off first: "
+                    "one day is credited one way only.")
+        return value
+
     def validate_cycle_start_day(self, value):
         if not (1 <= value <= 28):
             raise serializers.ValidationError(

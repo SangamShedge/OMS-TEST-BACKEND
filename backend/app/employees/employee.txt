@@ -269,3 +269,6 @@ Lists for dropdowns / display (any member):
   POST /employees/department/list/
   POST /employees/designation/list/
   POST /accounts/branch/list/
+
+BATCH 29
+  - Your profile shows confirmation_status and probation_end_date.

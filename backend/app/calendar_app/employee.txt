@@ -257,3 +257,10 @@ KEY NOTES FOR FRONTEND — EMPLOYEE SIDE
    The employee calendar is READ-ONLY. All changes to weekly-offs,
    holidays, and shift assignments are admin-side. Employees cannot
    create or modify anything through the Calendar app.
+BATCH 29 — OPTIONAL HOLIDAYS
+POST /calendar/optional-holidays/available/ {"year": 2026}
+  -> optional holidays for your branch + "quota": {"year", "allowed", "used", "left"}
+POST /calendar/optional-holidays/request/   {"holiday_id": 14, "reason": ""}
+POST /calendar/optional-holidays/my/        {"year": 2026}
+POST /calendar/optional-holidays/cancel/    {"request_id": 9}  pending, or approved before the day
+Holidays for other branches are not shown to you and do not apply.

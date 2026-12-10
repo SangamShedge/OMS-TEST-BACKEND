@@ -1,6 +1,8 @@
 from django.urls import path
 
 from .views import (
+    ArrearCalculateAPIView, ArrearListAPIView, ArrearCancelAPIView,
+    StatutoryEffectiveAPIView,
     # Super Admin — Statutory Rate Configs
     StatutoryRateConfigListAPIView,
     StatutoryRateConfigCreateAPIView,
@@ -94,6 +96,7 @@ urlpatterns = [
     # ORG ADMIN — SETTINGS
     # =========================================================
     path("settings/", PayrollSettingsAPIView.as_view()),                                   #A  perm: settings.manage, payroll.generate (any)
+    path("statutory/effective/", StatutoryEffectiveAPIView.as_view()),                    #A  perm: payroll.view_all, payroll.generate, payroll.finalize, settings.manage (any)  read-only rates in effect
     path("statutory-settings/", CompanyStatutorySettingsAPIView.as_view()),                #A  perm: settings.manage, payroll.generate (any)
 
     # =========================================================
@@ -165,4 +168,9 @@ urlpatterns = [
     path("my/payslips/detail/", MyPayslipDetailAPIView.as_view()),                         #E
     path("my/salary/", MySalaryAssignmentAPIView.as_view()),                               #E
     path("my/payslips/download/", MyPayslipDownloadAPIView.as_view()),                     #E
+
+    # Arrears (batch 29)
+    path("arrears/calculate/", ArrearCalculateAPIView.as_view()),                          #A  perm: payroll.generate  {employee_id, from_date, dry_run}
+    path("arrears/list/", ArrearListAPIView.as_view()),                                    #A  perm: payroll.view_all, payroll.generate, payroll.finalize (any)
+    path("arrears/cancel/", ArrearCancelAPIView.as_view()),                                #A  perm: payroll.generate  PENDING only
 ]

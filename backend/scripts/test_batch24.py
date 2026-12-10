@@ -233,7 +233,7 @@ def run():
     # ---- weekly-off credit through the real DB path (generate_payroll)
     from app.payroll.services import attendance as att
 
-    def day_info_db(*, organization, target_date, shift):
+    def day_info_db(*, organization, target_date, shift, **_kw):
         if target_date.weekday() == 6:  # Sundays
             return {"day_type": "WEEKLY_OFF", "pay_type": "PAID"}
         return {"day_type": "WORKING_DAY", "pay_type": "PAID"}

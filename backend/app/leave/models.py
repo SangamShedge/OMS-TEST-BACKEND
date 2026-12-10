@@ -151,6 +151,8 @@ class LeaveBalanceTransaction(models.Model):
         ("CANCELLATION", "Cancellation"),
         ("ADJUSTMENT", "Adjustment"),
         ("CARRY_FORWARD", "Carry Forward"),
+        ("COMP_OFF_CREDIT", "Comp-off credit"),      # batch 29
+        ("COMP_OFF_EXPIRY", "Comp-off expiry"),      # batch 29
     ]
 
     organization = models.ForeignKey("accounts.Organization", on_delete=models.CASCADE, related_name="leave_transactions")
@@ -179,3 +181,50 @@ class LeaveBalanceTransaction(models.Model):
 
     def __str__(self):
         return f"{self.employee.employee_code} - {self.transaction_type} - {self.days} days"
+
+
+# =========================================================
+# COMP-OFF (batch 29)
+# =========================================================
+
+class CompOffRequest(models.Model):
+    """
+    Work on a weekly off / holiday -> request -> approved (approval engine,
+    module COMP_OFF) -> days credited to the employee's "Comp Off" leave
+    balance (leave type code COMP_OFF) -> used like any leave until expires_on;
+    unused days expire (oldest credit first).
+    """
+    STATUS_CHOICES = [("PENDING", "Pending"), ("APPROVED", "Approved"), ("REJECTED", "Rejected"),
+                      ("CANCELLED", "Cancelled")]
+
+    organization = models.ForeignKey("accounts.Organization", on_delete=models.CASCADE,
+                                     related_name="comp_off_requests")
+    employee = models.ForeignKey("employees.Employee", on_delete=models.CASCADE, related_name="comp_off_requests")
+    work_date = models.DateField()
+    day_type = models.CharField(max_length=20)                 # WEEKLY_OFF / HOLIDAY
+    days = models.DecimalField(max_digits=3, decimal_places=1)  # 1 or 0.5
+    reason = models.TextField(blank=True)
+    status = models.CharField(max_length=10, choices=STATUS_CHOICES, default="PENDING", db_index=True)
+
+    reviewed_by = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, blank=True,
+                                    related_name="+")
+    reviewed_at = models.DateTimeField(null=True, blank=True)
+    review_note = models.TextField(blank=True)
+
+    leave_balance = models.ForeignKey(EmployeeLeaveBalance, on_delete=models.SET_NULL, null=True, blank=True,
+                                      related_name="+")
+    credited_on = models.DateField(null=True, blank=True)
+    expires_on = models.DateField(null=True, blank=True)
+    expired_days = models.DecimalField(max_digits=3, decimal_places=1, default=0)
+    expiry_processed = models.BooleanField(default=False)
+
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        db_table = "leave_comp_off_requests"
+        ordering = ["-work_date", "-id"]
+        indexes = [models.Index(fields=["organization", "employee", "status"], name="compoff_emp_status_idx")]
+
+    def __str__(self):
+        return f"Comp-off {self.employee_id} {self.work_date} ({self.status})"

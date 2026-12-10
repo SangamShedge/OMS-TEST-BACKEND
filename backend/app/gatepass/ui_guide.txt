@@ -18,3 +18,7 @@ GATE PASS (batch 27)
     Mark out / Mark in buttons. Auto-refresh every 30-60 s.
   Status chips: PENDING amber, APPROVED blue, OUT purple (red when overdue),
   CLOSED green, REJECTED red, CANCELLED / EXPIRED grey.
+
+BATCH 29
+  - Approval levels can also be changed from the Approvals > Workflows page; both pages show
+    the same value. No request / response changes.

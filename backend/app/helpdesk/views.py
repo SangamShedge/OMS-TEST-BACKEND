@@ -396,12 +396,20 @@ class TicketListAPIView(HelpdeskBaseAPIView):
             "unassigned_open": summary_qs.filter(assigned_to__isnull=True).exclude(
                 status__in=("RESOLVED", "CLOSED")).count(),
         }
+        # Batch 29: optional pagination (only when "page" is sent).
+        from common.pagination import PaginationError, paginate
+        try:
+            qs, pagination = paginate(request, qs.order_by("-created_at"))
+        except PaginationError as exc:
+            return self.fail(str(exc))
         body = {
             "status": True,
             "message": "Tickets fetched.",
-            "data": TicketListSerializer(qs.order_by("-created_at"), many=True).data,
+            "data": TicketListSerializer(qs if pagination else qs.order_by("-created_at"), many=True).data,
             "summary": summary,
         }
+        if pagination:
+            body["pagination"] = pagination
         return Response(body, status=status.HTTP_200_OK)
 
 

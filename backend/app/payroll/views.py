@@ -2712,6 +2712,9 @@ class PayrollRunReopenAPIView(PayrollBaseAPIView):
         old = {"status": run.status, "finalized_by": run.finalized_by_id,
                "finalized_at": run.finalized_at.isoformat() if run.finalized_at else None}
         run.status = "GENERATED"
+        # Batch 29: put back arrears this run had paid.
+        from .services.arrears import on_run_reopened as _arrears_reopened
+        _arrears_reopened(run)
         run.finalized_by = None
         run.finalized_at = None
         run.save(update_fields=["status", "finalized_by", "finalized_at", "updated_at"])
@@ -2788,3 +2791,111 @@ class PayrollPaymentVoidAPIView(PayrollBaseAPIView):
             "paid_amount": str(record.paid_amount),
             "payment_status": record.payment_status,
         })
+
+
+# =========================================================
+# STATUTORY RATES IN EFFECT (batch 29) — read-only
+# =========================================================
+
+class StatutoryEffectiveAPIView(PayrollBaseAPIView):
+    """#A PF / ESI / LWF rates and PT slabs that apply to this organization on a date."""
+    required_perms = ("payroll.view_all", "payroll.generate", "payroll.finalize", "settings.manage")
+
+    def post(self, request):
+        from datetime import date as _date
+        from .services.explain import effective_rates
+        organization, err = self.get_organization(request)
+        if err:
+            return err
+        raw = request.data.get("as_of_date")
+        try:
+            as_of = _date.fromisoformat(str(raw)) if raw else timezone.localdate()
+        except ValueError:
+            return self.failure("as_of_date must use YYYY-MM-DD.")
+        return self.success("Statutory rates in effect fetched successfully.", effective_rates(organization, as_of))
+
+
+# =========================================================
+# ARREARS (batch 29)
+#   #A arrears/calculate/  perm payroll.generate  (dry_run to preview)
+#   #A arrears/list/       perm payroll.view_all | payroll.generate | payroll.finalize
+#   #A arrears/cancel/     perm payroll.generate  (PENDING only)
+# =========================================================
+
+def _arrear_row(e):
+    return {"id": e.id, "employee": {"id": e.employee_id, "employee_code": e.employee.employee_code,
+                                     "name": f"{e.employee.first_name} {e.employee.last_name or ''}".strip()},
+            "source_run_id": e.source_run_id, "period_start": e.period_start, "period_end": e.period_end,
+            "paid_gross": str(e.paid_gross), "revised_gross": str(e.revised_gross), "amount": str(e.amount),
+            "reason": e.reason, "status": e.status,
+            "paid_in_record_id": e.paid_in_record_id,
+            "paid_in_run_id": e.paid_in_record.payroll_run_id if e.paid_in_record_id else None,
+            "created_at": e.created_at}
+
+
+class ArrearCalculateAPIView(PayrollBaseAPIView):
+    """#A Compare finalised runs since from_date with what they would pay now."""
+    required_perms = ("payroll.generate",)
+
+    @transaction.atomic
+    def post(self, request):
+        from datetime import date as _date
+        from app.employees.models import Employee
+        from .services.arrears import calculate
+        organization, err = self.get_organization(request)
+        if err:
+            return err
+        employee = Employee.objects.filter(id=request.data.get("employee_id") or 0, organization=organization).first()
+        if employee is None:
+            return self.failure("Employee not found.", status.HTTP_404_NOT_FOUND)
+        try:
+            from_date = _date.fromisoformat(str(request.data.get("from_date")))
+        except ValueError:
+            return self.failure("from_date (YYYY-MM-DD) is required: the date the salary change applies from.")
+        dry_run = bool(request.data.get("dry_run"))
+        result = calculate(organization, employee, from_date, request.user, dry_run=dry_run,
+                           reason=str(request.data.get("reason") or ""))
+        if not dry_run and result["created"]:
+            log_activity(request=request, action="CREATE", module="PAYROLL", object_type="ArrearEntry",
+                         object_id=employee.id,
+                         description=f"Arrears for {employee.employee_code} from {from_date}: INR {result['total']}.")
+        msg = "Arrears preview." if dry_run else (
+            f"{result['created']} arrear entr{'y' if result['created'] == 1 else 'ies'} created; "
+            f"they are paid in the next payroll run." if result["created"] else "No arrears to add.")
+        return self.success(msg, result)
+
+
+class ArrearListAPIView(PayrollBaseAPIView):
+    required_perms = ("payroll.view_all", "payroll.generate", "payroll.finalize")
+
+    def post(self, request):
+        from .models import ArrearEntry
+        organization, err = self.get_organization(request)
+        if err:
+            return err
+        qs = ArrearEntry.objects.filter(organization=organization).select_related("employee", "paid_in_record")
+        if request.data.get("status"):
+            qs = qs.filter(status=request.data.get("status"))
+        if request.data.get("employee_id"):
+            qs = qs.filter(employee_id=request.data.get("employee_id"))
+        return self.success("Arrears fetched successfully.", [_arrear_row(e) for e in qs[:1000]])
+
+
+class ArrearCancelAPIView(PayrollBaseAPIView):
+    required_perms = ("payroll.generate",)
+
+    def post(self, request):
+        from .models import ArrearEntry
+        from .services.arrears import ArrearError, cancel
+        organization, err = self.get_organization(request)
+        if err:
+            return err
+        e = ArrearEntry.objects.filter(id=request.data.get("arrear_id") or 0, organization=organization) \
+            .select_related("employee").first()
+        if e is None:
+            return self.failure("Arrear entry not found.", status.HTTP_404_NOT_FOUND)
+        try:
+            cancel(e, request.user)
+        except ArrearError as exc:
+            return self.failure(str(exc))
+        return self.success("Arrear entry cancelled.", _arrear_row(e))

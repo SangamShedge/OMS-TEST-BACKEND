@@ -112,9 +112,10 @@ def _shift_start(shift, swap_date, attendance_settings):
     return get_shift_datetimes(shift, swap_date, attendance_settings)[0]
 
 
-def _working_day(organization, swap_date, shift):
+def _working_day(organization, swap_date, shift, employee=None):
     from app.calendar_app.services import get_calendar_day
-    return get_calendar_day(organization=organization, target_date=swap_date, shift=shift)["day_type"] == "WORKING_DAY"
+    return get_calendar_day(organization=organization, target_date=swap_date, shift=shift,
+                            employee=employee)["day_type"] == "WORKING_DAY"
 
 
 def _leave_employee_ids(organization, employee_ids, swap_date):
@@ -193,7 +194,8 @@ def evaluate_pair(organization, requester, peer, swap_date, *, exclude_swap_id=N
     if _same_timing(r_shift, p_shift):
         raise SwapError("Both employees have the same shift timing on this date; nothing to swap.")
 
-    if not (_working_day(organization, swap_date, r_shift) and _working_day(organization, swap_date, p_shift)):
+    if not (_working_day(organization, swap_date, r_shift, requester) and _working_day(organization, swap_date, p_shift, peer)
+            and _working_day(organization, swap_date, p_shift, requester) and _working_day(organization, swap_date, r_shift, peer)):
         raise SwapError(f"{swap_date} is a holiday or weekly off for one of the shifts. "
                         "Only working days can be swapped.")
 
@@ -368,7 +370,7 @@ def eligible_peers(organization, requester, swap_date, search=None, now=None):
     my_shift = get_assigned_shift(requester, organization, swap_date)
     if my_shift is None:
         raise SwapError(f"You have no shift assigned on {swap_date}.")
-    if not _working_day(organization, swap_date, my_shift):
+    if not _working_day(organization, swap_date, my_shift, requester):
         raise SwapError(f"{swap_date} is a holiday or weekly off for you.")
     me = [requester.id]
     if _leave_employee_ids(organization, me, swap_date):
@@ -416,16 +418,18 @@ def eligible_peers(organization, requester, swap_date, search=None, now=None):
 
     shift_ok = {}
 
-    def usable(shift):
-        if shift.id not in shift_ok:
-            day = get_calendar_day(organization=organization, target_date=swap_date, shift=shift)
-            shift_ok[shift.id] = day["day_type"] == "WORKING_DAY" and now < _shift_start(shift, swap_date, st)
-        return shift_ok[shift.id]
+    def usable(shift, colleague):
+        key = (shift.id, colleague.branch_id)
+        if key not in shift_ok:
+            day = get_calendar_day(organization=organization, target_date=swap_date, shift=shift, employee=colleague)
+            shift_ok[key] = day["day_type"] == "WORKING_DAY" and now < _shift_start(shift, swap_date, st)
+        return shift_ok[key]
 
     out = []
     for c in candidates:
         s = shift_of.get(c.id)
-        if s is None or c.id in excluded or _same_timing(s, my_shift) or not usable(s):
+        if s is None or c.id in excluded or _same_timing(s, my_shift) or not usable(s, c) \
+                or not _working_day(organization, swap_date, my_shift, c):
             continue
         out.append({
             "id": c.id,

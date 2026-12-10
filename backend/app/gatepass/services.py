@@ -28,6 +28,27 @@ def get_settings(organization):
     return obj
 
 
+def approval_levels(organization, st=None):
+    """
+    Batch 29: gate pass levels live in the approval engine (module GATEPASS,
+    0 / 1 / 2) like every other module. Organizations that never saved it there
+    keep the value from gate pass settings.
+    """
+    from app.approvals.models import ApprovalWorkflow
+    wf = ApprovalWorkflow.objects.filter(organization=organization, module="GATEPASS").only("levels").first()
+    if wf is not None:
+        return wf.levels
+    return (st or get_settings(organization)).approval_levels
+
+
+def set_approval_levels(organization, levels, user=None):
+    from app.approvals.models import ApprovalWorkflow
+    wf, _ = ApprovalWorkflow.objects.get_or_create(organization=organization, module="GATEPASS")
+    wf.levels, wf.updated_by = levels, user
+    wf.save()
+    GatePassSettings.objects.filter(organization=organization).update(approval_levels=levels)
+
+
 # =========================================================
 # PARSING / TIME
 # =========================================================
@@ -218,7 +239,7 @@ def request_pass(organization, employee, data, user):
     values = parse_request(data)
     employee = _lock_employee(employee)
     _validate(organization, st, employee, values)
-    levels = st.approval_levels
+    levels = approval_levels(organization, st)
     gp = _create(organization, employee, values, user,
                  status="APPROVED" if levels == 0 else "PENDING", levels=levels, stage=None if levels == 0 else 1)
     _history(gp, "REQUESTED", "", user)
@@ -262,8 +283,10 @@ def stage_role(request, organization, gp, scope=None):
     code = "gatepass.approve" if gp.current_stage == 1 else "gatepass.approve_final"
     if not has_perm(request, organization, code):
         return None
-    if gp.current_stage == 2 and gp.stage1_by_id == request.user.id and not is_owner:
-        return None                       # a second person must approve
+    if gp.current_stage == 2 and gp.stage1_by_id == request.user.id:
+        from app.approvals.engine import owner_override
+        if not (is_owner and owner_override(organization, "GATEPASS")):
+            return None                   # a second person must approve
     if scope is None:
         scope, _err = resolve_scope(request, organization, None, self_code=None,
                                     team_code="gatepass.view_team", all_code="gatepass.view_all")
@@ -289,6 +312,10 @@ def review_pass(request, organization, pass_id, approve, note, user):
     setattr(gp, f"stage{stage}_at", now)
     setattr(gp, f"stage{stage}_note", (note or "").strip())
     before = gp.status
+    from app.approvals.engine import mirror_stage
+    mirror_stage(organization, "GATEPASS", gp.id, employee=gp.employee, levels=gp.approval_levels, stage=stage,
+                 user=user, approve=approve, note=note,
+                 summary=f"{gp.employee.employee_code}: gate pass {gp.pass_number} {gp.pass_date} {gp.out_time:%H:%M}")
     if not approve:
         gp.status, gp.rejected_stage, gp.current_stage = "REJECTED", stage, None
         gp.save()
@@ -314,6 +341,8 @@ def cancel_pass(organization, employee, pass_id, reason, user):
     before = gp.status
     gp.status, gp.current_stage = "CANCELLED", None
     gp.cancelled_by, gp.cancelled_at, gp.cancel_reason = user, timezone.now(), (reason or "").strip()
+    from app.approvals.engine import cancel_open
+    cancel_open(organization, "GATEPASS", gp.id, user, "Cancelled by the employee.")
     gp.save()
     _history(gp, "CANCELLED", before, user, reason)
     return gp
@@ -401,6 +430,8 @@ def expire_stale(organization):
         before = gp.status
         if before == "PENDING":
             gp.status, gp.current_stage = "EXPIRED", None
+            from app.approvals.engine import cancel_open
+            cancel_open(organization, "GATEPASS", gp.id, None, "Gate pass expired.")
         elif before == "APPROVED":
             gp.status = "CLOSED" if st.exit_tracking == "NONE" else "EXPIRED"
         else:

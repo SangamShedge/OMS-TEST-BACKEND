@@ -79,3 +79,24 @@ POST /approvals/cancel/             {"request_id": 14, "note": ""}  the maker (o
 Notifications: APPROVAL_FINAL_PENDING (final approvers / checkers), APPROVAL_DECIDED (maker),
 reference_type "approval_request".
 Gate pass keeps its own 1 / 2 level setting (batch 27).
+
+BATCH 29
+New modules: GATEPASS, COMP_OFF, OPTIONAL_HOLIDAY.
+  module            stage 1 (usual approver)                final (stage 2)
+  GATEPASS          gatepass.approve                        gatepass.approve_final   (0 levels allowed)
+  COMP_OFF          leave.approve                           leave.approve_final
+  OPTIONAL_HOLIDAY  leave.approve                           leave.approve_final
+
+POST /approvals/workflows/
+  {} -> rows + "allowed_levels" ([0,1,2] for GATEPASS, else [1,2]) and "owner_override"
+  {"module": "GATEPASS", "levels": 0}                 0 only where allowed_levels has 0
+  {"module": "COMP_OFF", "owner_override": false}        partial update; levels kept
+  GATEPASS levels are the same value as gatepass/settings approval_levels (either API updates both).
+
+owner_override (default true): the organization owner may act at any stage, including both
+stages of the same request and confirming his own maker-checker request. Off = the owner
+follows the same rules as everyone (stage-1 approver cannot do stage 2; maker cannot check).
+
+Gate pass decisions are now recorded as approval requests too (2 levels): they show in
+approvals/inbox for final approvers and in approvals/detail history. Gate pass review still
+goes through POST /gatepass/review/.

@@ -2534,3 +2534,25 @@ MAKER-CHECKER (batch 28)
   "Finalisation requested..."); another person with payroll.finalize calls
   runs/finalize/ again or approvals/review/ to finalise. PayrollRun responses gain
   "approval". Details: app/approvals/admin.txt.
+
+BATCH 29
+STATUTORY EXPLANATION
+  PF / ESI / PT / LWF line items now carry calculation_details: {"wage_base", "ceiling", "rate",
+  "slab", "effective_from", "source", "explanation"} (e.g. "12% of ₹15,000.00 (PF wage ceiling) =
+  ₹1,800.00"). Saved with the payslip; the PDF prints it under each deduction.
+POST /payroll/statutory/effective/ {"as_of_date": "2026-12-10"}
+  perm payroll.view_all | generate | finalize | settings.manage
+  -> {"as_of_date", "applies": {"pf","esi","pt","lwf","tds"}, "rates": [{"component_code", "rate",
+      "wage_ceiling", "calculation_base", "effective_from", "effective_to", "set_by",
+      "notification_reference"}], "pt_slabs": [...], "pt_default_state"}
+
+ARREARS (after a backdated salary change)
+POST /payroll/arrears/calculate/ {"employee_id": 5, "from_date": "2026-11-01", "dry_run": true, "reason": ""}
+  perm payroll.generate. Each finalised run since from_date is recomputed; increases become
+  arrear entries, paid as an "Arrears" earning in the next generated run (marked PAID on
+  finalise, back to PENDING on reopen). Decreases are not recovered automatically.
+  -> {"rows": [{"run_id", "period", "paid_gross", "revised_gross", "difference", "arrear_id" | "skipped"}],
+      "total", "created", "dry_run"}
+POST /payroll/arrears/list/   {"employee_id", "status"}
+POST /payroll/arrears/cancel/ {"arrear_id": 3}   PENDING only
+Arrears are not counted as PF / ESI wages.

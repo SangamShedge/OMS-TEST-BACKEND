@@ -70,6 +70,23 @@ def _pf_rate(component_code, as_of_date, statutory_settings, scheme_label):
     return cfg
 
 
+def _explain(name, *args):
+    """Batch 29: statutory explanation keys; never breaks payroll."""
+    try:
+        from . import explain
+        return getattr(explain, name)(*args)
+    except Exception:
+        return {}
+
+
+def _explain_pt(state, gross, amount, as_of_date):
+    try:
+        from .explain import pt_details
+        return pt_details(state, gross, amount, as_of_date, as_of_date.month == 2)
+    except Exception:
+        return {}
+
+
 def _compute_pf(statutory_settings, pf_eligible_earned, as_of_date):
     """
     PF / EPS / EDLI computed on the earned PF-eligible wage.
@@ -447,7 +464,7 @@ def apply_late_deduction(line_items, settings, per_day_rate, late_minutes, extra
     return amount
 
 
-def compute_payslip_data(employee, organization, period_start, period_end):
+def compute_payslip_data(employee, organization, period_start, period_end, include_adjustments=True):
     """
     Compute one employee's payslip. Returns a dict ready for persistence.
 
@@ -769,6 +786,8 @@ def compute_payslip_data(employee, organization, period_start, period_end):
                 "amount": pf_result["pf_employee"],
                 "calculation_details": {
                     "pf_eligible_earned": str(pf_eligible_earned),
+                    **_explain("pf_details", statutory_settings, pf_eligible_earned,
+                               pf_result["pf_employee"], period_end),
                 },
             })
 
@@ -783,6 +802,8 @@ def compute_payslip_data(employee, organization, period_start, period_end):
                 "amount": esi_result["esi_employee"],
                 "calculation_details": {
                     "esi_eligible_earned": str(esi_eligible_earned),
+                    **_explain("esi_details", statutory_settings, esi_eligible_earned,
+                               esi_result["esi_employee"], period_end),
                 },
             })
 
@@ -799,6 +820,7 @@ def compute_payslip_data(employee, organization, period_start, period_end):
                         if state_used else None
                     ),
                     "is_february": period_end.month == 2,
+                    **_explain_pt(state_used, q2(full_gross - lop_amount), pt_amount, period_end),
                 },
             })
 
@@ -808,7 +830,8 @@ def compute_payslip_data(employee, organization, period_start, period_end):
                 "component_name": "Labour Welfare Fund (Employee)",
                 "component_type": "DEDUCTION",
                 "amount": lwf_result["lwf_employee"],
-                "calculation_details": {},
+                "calculation_details": _explain("lwf_details", statutory_settings, pf_eligible_earned,
+                                                lwf_result["lwf_employee"], period_end),
             })
     else:
         # SIMPLE mode: single gross earning + LOP only
@@ -854,6 +877,11 @@ def compute_payslip_data(employee, organization, period_start, period_end):
         late_ot["late_minutes_after_adjustment"],
         extra_details=late_ot_details,
     )
+
+    # ---- Batch 29: pending arrears (earning) ----
+    if include_adjustments:
+        from .arrears import payroll_arrear_lines
+        line_items.extend(payroll_arrear_lines(employee))
 
     gross_total = q2(sum(
         li["amount"] for li in line_items

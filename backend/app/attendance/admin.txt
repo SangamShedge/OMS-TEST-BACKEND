@@ -933,3 +933,19 @@ APPROVAL WORKFLOWS (batch 28)
   (a different person). Request bodies are unchanged; responses gain an
   "approval" block and the first approve keeps the record pending. Full
   details: app/approvals/admin.txt.
+
+BATCH 29
+SHIFT BREAKS
+POST /attendance/shifts/create/ | update/   add "breaks" (update: sent list replaces all; omit = keep)
+  "breaks": [{"name": "Lunch", "break_type": "LUNCH", "start_time": "13:00", "end_time": "13:30",
+              "is_paid": false}]          break_type LUNCH | TEA | OTHER
+  Rules: inside the shift (night shifts too), not overlapping, start != end.
+  Shift rows return "breaks" [{"id", "name", "break_type", "start_time", "end_time", "is_paid"}]; my-shifts / assignments return "shift_breaks".
+Settings deduct_unpaid_breaks (default false): unpaid break minutes the employee was checked in
+for are taken off net_work_minutes. Records show break_minutes_deducted. Paid breaks never deducted.
+
+COMP-OFF / OPTIONAL HOLIDAY SETTINGS (POST /attendance/settings/)
+  comp_off_enabled (false), comp_off_expiry_days (60), comp_off_request_window_days (30),
+  max_optional_holidays_per_year (2).
+  comp_off_enabled cannot be on together with payroll weekly_off_work_adjustment_enabled
+  (both pay for the same day); turn one off first (400 otherwise).

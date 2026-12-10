@@ -354,6 +354,10 @@ def finalize_payroll(payroll_run, finalized_by=None):
         ]
     )
 
+    # Batch 29: arrears paid by this run.
+    from .arrears import on_run_finalized as _arrears_finalized
+    _arrears_finalized(payroll_run)
+
     audit_log(
         user=finalized_by,
         action="FINALIZE",

@@ -390,3 +390,17 @@ The organization owner has every code. Codes come from the caller's access role.
   weekly-offs/list/     calendar.manage | settings.manage | attendance.view_all | attendance.view_team
   holidays/list/, employee/   unchanged (any member)
 Default roles: HR Manager has calendar.manage.
+
+BATCH 29
+BRANCH HOLIDAYS
+POST /calendar/holidays/create/ | update/   add "branch_ids": [3, 4]   (empty / omitted = all branches)
+  Rows return "branches": [{"id", "name"}]. Two holidays may share a date when their branches
+  do not overlap (400 otherwise). The old "one holiday per date" DB rule is removed.
+
+OPTIONAL HOLIDAYS (is_optional = true)
+  An optional holiday is a working day for everyone until an employee's request for it is
+  approved; then it is a holiday for that employee only (attendance, payroll, leave, calendar).
+  Limit per year: attendance settings max_optional_holidays_per_year.
+POST /calendar/optional-holidays/list/   {"scope", "status", "year", "page", "page_size"}
+POST /calendar/optional-holidays/review/ {"request_id": 9, "approve": true, "review_note": ""}
+  perm leave.approve / leave.approve_final (engine OPTIONAL_HOLIDAY); scope; not own.

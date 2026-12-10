@@ -37,8 +37,16 @@ MODULES = {
                          "final_label": "Checker"},
     "PAYOUT": {"label": "Payout", "stage1": ("disbursement.initiate",), "final": "disbursement.approve",
                "scope": None, "maker_checker": True, "final_label": "Checker"},
+    # Batch 29
+    "GATEPASS": {"label": "Gate pass", "stage1": ("gatepass.approve",), "final": "gatepass.approve_final",
+                 "scope": ("gatepass.view_team", "gatepass.view_all"), "final_label": "HR", "allow_zero": True},
+    "COMP_OFF": {"label": "Comp-off credit", "stage1": ("leave.approve",), "final": "leave.approve_final",
+                 "scope": ("leave.view_team", "leave.view_all"), "final_label": "HR"},
+    "OPTIONAL_HOLIDAY": {"label": "Optional holiday", "stage1": ("leave.approve",), "final": "leave.approve_final",
+                         "scope": ("leave.view_team", "leave.view_all"), "final_label": "HR"},
 }
-REVIEW_MODULES = ("LEAVE", "REIMBURSEMENT", "ATTENDANCE_REQUEST", "SHIFT_SWAP", "WORKLOG")
+REVIEW_MODULES = ("LEAVE", "REIMBURSEMENT", "ATTENDANCE_REQUEST", "SHIFT_SWAP", "WORKLOG", "COMP_OFF",
+                  "OPTIONAL_HOLIDAY")
 MAKER_CHECKER_MODULES = ("PAYROLL_FINALIZE", "PAYOUT")
 
 
@@ -51,6 +59,11 @@ class ApprovalError(Exception):
 def levels_for(organization, module):
     wf = ApprovalWorkflow.objects.filter(organization=organization, module=module).only("levels").first()
     return wf.levels if wf else 1
+
+
+def owner_override(organization, module):
+    wf = ApprovalWorkflow.objects.filter(organization=organization, module=module).only("owner_override").first()
+    return wf.owner_override if wf else True
 
 
 def open_request(organization, module, key, lock=False):
@@ -78,6 +91,30 @@ def _in_final_scope(request, organization, module, employee):
     team, all_code = cfg["scope"]
     scope, err = resolve_scope(request, organization, None, self_code=None, team_code=team, all_code=all_code)
     return err is None and scope.scope != "self" and scope.allows(employee.id)
+
+
+def mirror_stage(organization, module, key, *, employee, levels, stage, user, approve, note="", summary=""):
+    """
+    For modules that keep their own stage fields (GATEPASS): record the
+    decision in an ApprovalRequest so the inbox and history are the same as
+    everywhere else. Returns the request (or None for 0 / 1 level passes).
+    """
+    if levels < 2:
+        return None
+    req = open_request(organization, module, key, lock=True)
+    if req is None:
+        req = ApprovalRequest.objects.create(organization=organization, module=module, object_key=str(key),
+                                             employee=employee, summary=(summary or "")[:255], levels=levels,
+                                             current_stage=stage)
+    ApprovalAction.objects.create(request=req, stage=stage, action="APPROVED" if approve else "REJECTED",
+                                  note=(note or "").strip(), by=user)
+    if approve and stage < levels:
+        req.current_stage = stage + 1
+        req.save(update_fields=["current_stage", "updated_at"])
+    else:
+        req.status, req.closed_at = ("APPROVED" if approve else "REJECTED"), timezone.now()
+        req.save(update_fields=["status", "closed_at", "updated_at"])
+    return req
 
 
 def _stage1_by(req):
@@ -141,7 +178,7 @@ def review_gate(request, organization, module, key, *, employee=None, approve=Tr
     # stage 2
     if not (owner or _has_any(request, organization, (cfg["final"],))):
         raise ApprovalError(f"This request is waiting for the final approver ({cfg['final_label']}).")
-    if not owner and _stage1_by(req) == request.user.id:
+    if _stage1_by(req) == request.user.id and not (owner and owner_override(organization, module)):
         raise ApprovalError("You approved stage 1; the final approval must be done by someone else.")
     if not _in_final_scope(request, organization, module, employee):
         raise ApprovalError("This employee is outside your scope.")
@@ -182,7 +219,7 @@ def checker_allowed(request, organization, req):
     owner = _is_owner(request, organization)
     if not (owner or _has_any(request, organization, (cfg["final"],))):
         raise ApprovalError(f"You need the {cfg['final']} permission to confirm this.")
-    if req.requested_by_id == request.user.id and not owner:
+    if req.requested_by_id == request.user.id and not (owner and owner_override(organization, req.module)):
         raise ApprovalError("You asked for this; another person must confirm it.")
 
 
