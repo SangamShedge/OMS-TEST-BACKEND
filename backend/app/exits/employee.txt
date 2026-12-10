@@ -1,0 +1,9 @@
+EXIT (batch 31) — EMPLOYEE
+POST /exits/my/status/   -> "data": latest exit (with checklist and settlement summary) or null,
+                            "rules": {"allow_resignation", "notice_days", "reasons": [{"code", "label"}]}
+POST /exits/my/resign/   {"reason_category": "BETTER_OPPORTUNITY", "reason": "New role",
+                          "requested_last_day": "2026-12-31"}
+  Default last day = today + notice days. If you leave before the notice ends, the days not served may be
+  recovered from your settlement.
+POST /exits/my/withdraw/ {"exit_id": 4}   while pending
+POST /exits/my/settlement/  -> PDF of your full & final settlement once approved

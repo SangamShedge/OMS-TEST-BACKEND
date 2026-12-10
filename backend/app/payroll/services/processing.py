@@ -230,7 +230,14 @@ def generate_payroll(payroll_run, generated_by=None):
     generated_count = 0
     skipped_count = 0
 
+    from app.exits.fnf import covers_period as _fnf_covers
     for employee in employees.iterator():
+        # Batch 31: salary already paid in a full & final settlement.
+        fnf_reason = _fnf_covers(employee, period_start, period_end)
+        if fnf_reason:
+            _persist_skipped_record(payroll_run, employee, fnf_reason)
+            skipped_count += 1
+            continue
         try:
             data = compute_payslip_data(
                 employee=employee,

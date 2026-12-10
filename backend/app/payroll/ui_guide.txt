@@ -104,3 +104,7 @@ BATCH 29
 BATCH 30
   - Payroll settings: "TDS mode" Manual / Automatic (tds_mode).
   - Payslip / record view: show the TDS line explanation (calculation_details.explanation).
+
+BATCH 31
+  - Payroll run page: "Statutory returns" menu: PF ECR (Download .txt for EPFO, Excel), ESI (Excel),
+    PT, LWF; show warnings.

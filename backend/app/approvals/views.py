@@ -38,7 +38,8 @@ def _module_endpoint(module):
     return {"LEAVE": "leave/applications/review/", "REIMBURSEMENT": "expenses/reimbursements/review/",
             "ATTENDANCE_REQUEST": "attendance/corrections/review/", "SHIFT_SWAP": "attendance/shift-swaps/review/",
             "WORKLOG": "worklog/review/", "GATEPASS": "gatepass/review/",
-            "COMP_OFF": "leave/comp-off/review/", "OPTIONAL_HOLIDAY": "calendar/optional-holidays/review/"}.get(module)
+            "COMP_OFF": "leave/comp-off/review/", "OPTIONAL_HOLIDAY": "calendar/optional-holidays/review/",
+            "EXIT": "exits/review/"}.get(module)
 
 
 def _still_pending(req):
@@ -74,6 +75,9 @@ def _still_pending(req):
         if req.module == "COMP_OFF":
             from app.leave.models import CompOffRequest
             return CompOffRequest.objects.filter(id=int(key), status="PENDING").exists()
+        if req.module == "EXIT":
+            from app.exits.models import ExitRequest
+            return ExitRequest.objects.filter(id=int(key), status="PENDING").exists()
         if req.module == "OPTIONAL_HOLIDAY":
             from app.calendar_app.models import OptionalHolidaySelection
             return OptionalHolidaySelection.objects.filter(id=int(key), status="PENDING").exists()

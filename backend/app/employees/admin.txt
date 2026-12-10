@@ -581,3 +581,6 @@ POST /employees/probation/extend/  {"employee_id": 7, "new_end_date": "2027-03-3
 Reminder: manager + HR are notified 7 days before the end date (daily task / manage.py
 probation_reminders), once per end date.
 employees/list accepts optional "page", "page_size".
+
+BATCH 31: employees/detail gains "exit": {"id", "exit_type", "status", "submitted_on", "last_working_day",
+"settlement_status"} or null (latest exit that was not rejected / withdrawn). Exits: see app/exits/admin.txt.

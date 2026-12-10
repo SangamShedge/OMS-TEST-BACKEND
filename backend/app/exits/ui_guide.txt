@@ -1,0 +1,18 @@
+EXITS (batch 31)
+Employee app — "Resignation" (Profile > Exit)
+  - No exit: Resign form (reason dropdown from rules.reasons, text, preferred last day; show
+    "notice period N days" and the shortfall warning when the date is earlier).
+  - Exit card: status chip, last working day, approval stepper, checklist progress (read-only),
+    Withdraw while pending, Download settlement when settlement_status APPROVED / PAID.
+Admin website — Employees > Exits
+  - List with tabs Pending / Serving notice / Completed / All, filters, "Last day this month".
+  - Exit page: details (edit last day, notice, waiver, fixed-term, rehire, exit interview notes),
+    Approve / Reject with last day, Withdraw, checklist with Done / N/A per row (asset rows return the
+    asset), Add item, Complete (show errors.blocking list).
+  - Settlement tab: Calculate, lines grouped Earnings / Deductions with explanations, Add line
+    (manual), Remove, Approve, Reopen, Mark paid (date, mode, reference), PDF. Show due_date, red when
+    overdue; show warnings.
+  - "Start exit" button on the employee profile (initiate; "approve now" checkbox).
+  - Settings page (exit.manage).
+Status chips: PENDING amber, APPROVED blue ("Serving notice"), COMPLETED green, REJECTED red,
+WITHDRAWN grey. Settlement: DRAFT grey, APPROVED blue, PAID green.

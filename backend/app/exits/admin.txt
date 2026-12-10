@@ -1,0 +1,76 @@
+EXITS AND FULL & FINAL SETTLEMENT (exits app, batch 31) — ADMIN
+================================================================================
+Permissions (seed_org_access --update-defaults):
+  exit.approve        stage 1 / usual approver (Department Manager, HR Manager), with employee.view_team | view_all
+  exit.approve_final  final approver when EXIT has 2 levels (HR Manager)
+  exit.manage         start exits, change last day, checklist, complete, settings (HR Manager)
+  fnf.manage          calculate settlements, add / remove lines (HR Manager, Payroll Manager)
+  fnf.approve         approve, reopen, mark paid (Payroll Manager)
+Approval levels: approvals/workflows module EXIT (1 by default; 2 = manager then HR).
+
+FLOW
+  resignation (employee) or initiate (HR) -> PENDING -> review -> APPROVED: last working day fixed,
+  employee.resignation_date = last day (payroll stops paying after it), checklist made (settings template
+  + one item per asset still with the employee) -> settlement calculated, approved, paid ->
+  complete (last day passed, checklist done, settlement PAID) -> COMPLETED, employee RESIGNED (TERMINATED
+  for termination / absconding). Login is not switched off automatically.
+  Withdraw: PENDING (employee or HR), or APPROVED before the last day (HR); resignation_date is restored
+  and a draft settlement removed.
+Settlement due date: last working day + fnf_due_working_days (default 2, Code on Wages) by the
+organization calendar.
+
+POST /exits/settings/  {} = get
+  {"allow_employee_resignation": true, "default_notice_days": 30, "probation_notice_days": 15,
+   "recover_notice_shortfall": true, "pay_notice_in_lieu": true, "gratuity_enabled": true,
+   "gratuity_min_years": 5, "gratuity_min_years_fixed_term": 1, "gratuity_cap": "2000000",
+   "leave_encashment_enabled": true, "encashable_leave_type_ids": [3], "encashment_basis": "BASIC" | "GROSS",
+   "encashment_divisor": 30, "fnf_due_working_days": 2,
+   "checklist_template": [{"title": "Return laptop", "owner": "IT"}, ...]}
+  encashable_leave_type_ids empty = no leave encashment.
+
+POST /exits/list/      {"scope", "status", "exit_type", "employee_id", "from_date", "to_date", "page", "page_size"}
+POST /exits/detail/    {"exit_id": 4}
+  <exit> = {"id", "employee": {"id", "employee_code", "name", "joining_date"}, "exit_type", "initiated_by",
+    "reason_category", "reason", "submitted_on", "notice_days", "requested_last_day", "last_working_day",
+    "notice_shortfall_days", "notice_recovery_waived", "is_fixed_term", "status", "reviewed_by_name",
+    "reviewed_at", "review_note", "completed_on", "approval", "settlement_status", "created_at"}
+  detail adds "is_rehire_eligible", "exit_interview_notes", "checklist": [{"id", "title", "owner", "status",
+    "note", "asset_assignment_id", "done_by_name", "done_at"}], "checklist_pending", "settlement"
+POST /exits/initiate/  {"employee_id": 7, "exit_type": "TERMINATION", "reason_category": "PERFORMANCE",
+  "reason": "", "submitted_on": "2026-12-10", "notice_days": 30, "last_working_day": "2026-12-31",
+  "is_fixed_term": false, "approve_now": true}
+  exit_type RESIGNATION | TERMINATION | RETIREMENT | END_OF_CONTRACT | ABSCONDING | DEATH
+POST /exits/review/    {"exit_id": 4, "approve": true, "last_working_day": "2026-12-31", "review_note": ""}
+POST /exits/update/    {"exit_id": 4, "last_working_day", "notice_days", "notice_recovery_waived", "is_fixed_term",
+  "is_rehire_eligible", "exit_interview_notes"}   (settlement must be DRAFT)
+POST /exits/withdraw/  {"exit_id": 4, "note": ""}
+POST /exits/complete/  {"exit_id": 4}  -> 400 with errors.blocking [...] when not ready
+POST /exits/checklist/update/ {"item_id": 9, "status": "DONE" | "NOT_APPLICABLE" | "PENDING", "note": "",
+  "condition": "GOOD"}   asset items marked DONE also return the asset (assignment returned_on).
+POST /exits/checklist/add/    {"exit_id": 4, "title": "Return locker key", "owner": "Admin"}
+
+SETTLEMENT (exit APPROVED)
+POST /exits/fnf/calculate/   {"exit_id": 4}  draft only; calculated lines rebuilt, manual lines kept
+  Lines (code): SALARY (unpaid payroll period(s) up to the last day, days after it unpaid) + PF / VPF / ESI /
+  PT / LWF on it; LEAVE_ENC (encashable balance x basic+DA or gross / divisor); GRATUITY (15/26 x monthly
+  basic+DA x years, 6+ months = a year; 5 years, 1 for fixed-term, none needed on death; capped);
+  NOTICE_RECOVERY (employee left before notice ended, unless waived) or NOTICE_PAY (organization
+  terminated early); REIMB (approved unpaid reimbursements); ARREARS (pending); TDS (payroll tds_mode AUTO:
+  rest of the year's tax, gratuity and encashment treated as exempt).
+  -> {"id", "exit_id", "status", "total_earnings", "total_deductions", "net_payable" (< 0 = to recover),
+      "due_date", "overdue", "warnings", "calculated_at", "calculated_by_name", "approved_at",
+      "approved_by_name", "paid_on", "payment_mode", "payment_reference", "notes",
+      "lines": [{"id", "code", "name", "line_type", "amount", "is_manual", "details": {"explanation", ...}}]}
+POST /exits/fnf/line/add/    {"exit_id": 4, "line_type": "DEDUCTION", "name": "Asset recovery", "amount": "2000",
+  "code": "MANUAL", "note": ""}
+POST /exits/fnf/line/remove/ {"exit_id": 4, "line_id": 31}
+POST /exits/fnf/approve/     {"exit_id": 4}   not by the person who last calculated (owner may)
+POST /exits/fnf/reopen/      {"exit_id": 4}   APPROVED -> DRAFT
+POST /exits/fnf/mark-paid/   {"exit_id": 4, "paid_on": "2027-01-02", "payment_mode": "BANK", "payment_reference": "UTR"}
+  marks the reimbursements PAID, arrears PAID, and takes the encashed days off the leave balance.
+POST /exits/fnf/detail/      {"exit_id": 4}
+POST /exits/fnf/statement/   {"exit_id": 4} -> PDF
+Payroll: once a settlement is APPROVED / PAID, generating payroll for a period it paid skips the employee
+("Salary for this period was paid in the full & final settlement").
+Notifications (reference_type "exit"): EXIT_SUBMITTED, EXIT_APPROVED, EXIT_REJECTED, EXIT_WITHDRAWN,
+FNF_APPROVED, FNF_PAID.

@@ -100,3 +100,6 @@ follows the same rules as everyone (stage-1 approver cannot do stage 2; maker ca
 Gate pass decisions are now recorded as approval requests too (2 levels): they show in
 approvals/inbox for final approvers and in approvals/detail history. Gate pass review still
 goes through POST /gatepass/review/.
+
+BATCH 31: module EXIT (resignations / exits): stage 1 exit.approve (scope employee.view_team | view_all),
+final exit.approve_final (HR). Review endpoint exits/review/.

@@ -2899,3 +2899,57 @@ class ArrearCancelAPIView(PayrollBaseAPIView):
         except ArrearError as exc:
             return self.failure(str(exc))
         return self.success("Arrear entry cancelled.", _arrear_row(e))
+
+
+# =========================================================
+# STATUTORY RETURNS (batch 31)
+#   #A statutory/reports/pf-ecr|esi|pt|lwf/  {run_id, format: json | xlsx | txt (pf-ecr)}
+# =========================================================
+
+class StatutoryReportAPIView(PayrollBaseAPIView):
+    """#A Monthly PF ECR, ESI, PT or LWF data from one generated / finalised payroll run."""
+    required_perms = ("payroll.view_all", "payroll.finalize")
+    report_key = None
+
+    def post(self, request):
+        from django.http import HttpResponse
+        from .services.statutory_reports import REPORTS
+        organization, err = self.get_organization(request)
+        if err:
+            return err
+        run = PayrollRun.objects.filter(id=request.data.get("run_id") or 0, organization=organization).first()
+        if run is None:
+            return self.failure("Payroll run not found.", status.HTTP_404_NOT_FOUND)
+        if run.status not in ("GENERATED", "FINALIZED"):
+            return self.failure("Generate the payroll run first.")
+        report = REPORTS[self.report_key](run)
+        fmt = str(request.data.get("format") or "json").lower()
+        if fmt == "txt" and self.report_key == "pf-ecr":
+            body = report["text"].encode("utf-8")
+            resp = HttpResponse(body, content_type="text/plain; charset=utf-8")
+            resp["Content-Disposition"] = f'attachment; filename="ECR_{run.period_start:%Y_%m}.txt"'
+            return resp
+        if fmt == "xlsx":
+            from common.exports import xlsx_response
+            return xlsx_response(report, organization)
+        if fmt != "json":
+            return self.failure("format must be json or xlsx" + (" or txt." if self.report_key == "pf-ecr" else "."))
+        data = {k: v for k, v in report.items() if k not in ("columns",)}
+        data["columns"] = report["columns"]
+        return self.success(f"{report['title']} fetched successfully.", data)
+
+
+class PfEcrReportAPIView(StatutoryReportAPIView):
+    report_key = "pf-ecr"
+
+
+class EsiReportAPIView(StatutoryReportAPIView):
+    report_key = "esi"
+
+
+class PtReportAPIView(StatutoryReportAPIView):
+    report_key = "pt"
+
+
+class LwfReportAPIView(StatutoryReportAPIView):
+    report_key = "lwf"

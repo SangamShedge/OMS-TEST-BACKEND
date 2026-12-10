@@ -44,9 +44,12 @@ MODULES = {
                  "scope": ("leave.view_team", "leave.view_all"), "final_label": "HR"},
     "OPTIONAL_HOLIDAY": {"label": "Optional holiday", "stage1": ("leave.approve",), "final": "leave.approve_final",
                          "scope": ("leave.view_team", "leave.view_all"), "final_label": "HR"},
+    # Batch 31
+    "EXIT": {"label": "Resignation / exit", "stage1": ("exit.approve",), "final": "exit.approve_final",
+             "scope": ("employee.view_team", "employee.view_all"), "final_label": "HR"},
 }
 REVIEW_MODULES = ("LEAVE", "REIMBURSEMENT", "ATTENDANCE_REQUEST", "SHIFT_SWAP", "WORKLOG", "COMP_OFF",
-                  "OPTIONAL_HOLIDAY")
+                  "OPTIONAL_HOLIDAY", "EXIT")
 MAKER_CHECKER_MODULES = ("PAYROLL_FINALIZE", "PAYOUT")
 
 

@@ -2562,3 +2562,16 @@ payroll/settings gains "tds_mode": MANUAL (default, as before) | AUTO (the tax a
 month; see app/tax/admin.txt). A TDS amount typed with records/update-deductions always wins and is kept
 on regenerate / recompute (line calculation_details.source "manual"; automatic lines have "auto" plus
 regime, taxable_income, annual_tax, deducted_so_far, remaining, months_left, explanation).
+
+BATCH 31 — MONTHLY STATUTORY RETURNS (from a GENERATED / FINALIZED run)
+perm: payroll.view_all | payroll.finalize
+POST /payroll/statutory/reports/pf-ecr/ {"run_id": 12, "format": "json" | "xlsx" | "txt"}
+  EPFO ECR, UAN based: UAN #~# member name #~# gross wages #~# EPF wages #~# EPS wages #~# EDLI wages #~#
+  EE share #~# EPS contribution #~# ER share (EPF - EPS) #~# NCP days #~# refunds, whole rupees, one line
+  per member, no header ("txt" downloads the file to upload). EPS wages 0 for members 58+.
+  NCP days = absent + unpaid leave + days not employed. json rows add employee_code; "warnings" list.
+POST /payroll/statutory/reports/esi/ {"run_id": 12, "format": "json" | "xlsx"}
+  IP number, IP name, days paid, total wages (ESI wages), reason code (1 no wages, 2 left service,
+  4 out of coverage), last working day, + contributions. Excel columns follow the ESIC upload sheet.
+POST /payroll/statutory/reports/pt/  {"run_id": 12, "format"}  per employee by state + "by_state" totals
+POST /payroll/statutory/reports/lwf/ {"run_id": 12, "format"}  employee / employer contributions

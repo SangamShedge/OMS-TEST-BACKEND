@@ -267,10 +267,12 @@ class EmployeeDetailSerializer(_EmployeeMaskMixin, EmployeeOrgLinksMixin, serial
     work_state_name = serializers.CharField(source="work_state.state_name", read_only=True, allow_null=True)
     documents = EmployeeDocumentSerializer(many=True, read_only=True)
     has_user_account = serializers.SerializerMethodField()
+    exit = serializers.SerializerMethodField()      # batch 31
 
     class Meta:
         model = Employee
         fields = [
+            'exit',
             'confirmation_status',
             'probation_end_date',
             'confirmed_on',
@@ -326,6 +328,17 @@ class EmployeeDetailSerializer(_EmployeeMaskMixin, EmployeeOrgLinksMixin, serial
 
     def get_has_user_account(self, obj):
         return obj.user_id is not None
+
+    def get_exit(self, obj):
+        """Batch 31: the latest exit (open or completed), or null."""
+        from app.exits.models import ExitRequest
+        ex = (ExitRequest.objects.filter(employee=obj).exclude(status__in=("REJECTED", "WITHDRAWN"))
+              .select_related("settlement").first())
+        if ex is None:
+            return None
+        s = getattr(ex, "settlement", None)
+        return {"id": ex.id, "exit_type": ex.exit_type, "status": ex.status, "submitted_on": ex.submitted_on,
+                "last_working_day": ex.last_working_day, "settlement_status": s.status if s else None}
 
 
 # =========================================================

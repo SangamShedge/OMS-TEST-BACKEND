@@ -2,7 +2,7 @@ from django.urls import path
 
 from .views import (
     ArrearCalculateAPIView, ArrearListAPIView, ArrearCancelAPIView,
-    StatutoryEffectiveAPIView,
+    StatutoryEffectiveAPIView, PfEcrReportAPIView, EsiReportAPIView, PtReportAPIView, LwfReportAPIView,
     # Super Admin — Statutory Rate Configs
     StatutoryRateConfigListAPIView,
     StatutoryRateConfigCreateAPIView,
@@ -97,6 +97,10 @@ urlpatterns = [
     # =========================================================
     path("settings/", PayrollSettingsAPIView.as_view()),                                   #A  perm: settings.manage, payroll.generate (any)
     path("statutory/effective/", StatutoryEffectiveAPIView.as_view()),                    #A  perm: payroll.view_all, payroll.generate, payroll.finalize, settings.manage (any)  read-only rates in effect
+    path("statutory/reports/pf-ecr/", PfEcrReportAPIView.as_view()),                      #A  perm: payroll.view_all, payroll.finalize (any)  {run_id, format json|xlsx|txt}
+    path("statutory/reports/esi/", EsiReportAPIView.as_view()),                            #A  perm: payroll.view_all, payroll.finalize (any)  {run_id, format json|xlsx}
+    path("statutory/reports/pt/", PtReportAPIView.as_view()),                              #A  perm: payroll.view_all, payroll.finalize (any)  {run_id, format json|xlsx}
+    path("statutory/reports/lwf/", LwfReportAPIView.as_view()),                            #A  perm: payroll.view_all, payroll.finalize (any)  {run_id, format json|xlsx}
     path("statutory-settings/", CompanyStatutorySettingsAPIView.as_view()),                #A  perm: settings.manage, payroll.generate (any)
 
     # =========================================================

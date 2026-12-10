@@ -30,6 +30,8 @@ class ApprovalWorkflow(models.Model):
         ("GATEPASS", "Gate passes"),
         ("COMP_OFF", "Comp-off credit requests"),
         ("OPTIONAL_HOLIDAY", "Optional holiday requests"),
+        # Batch 31
+        ("EXIT", "Resignations / exits"),
     ]
 
     organization = models.ForeignKey("accounts.Organization", on_delete=models.CASCADE,

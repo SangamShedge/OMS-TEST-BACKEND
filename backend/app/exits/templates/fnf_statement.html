@@ -1,0 +1,59 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8">
+<style>
+  @page { size: A4; margin: 1.6cm; }
+  body { font-family: Helvetica, Arial, sans-serif; font-size: 10pt; color: #222; }
+  h1 { font-size: 15pt; margin: 0 0 4px 0; }
+  h2 { font-size: 11pt; margin: 14px 0 4px 0; border-bottom: 1px solid #999; padding-bottom: 2px; }
+  .muted { color: #666; font-size: 8.5pt; }
+  table { width: 100%; }
+  td, th { padding: 3px 4px; vertical-align: top; }
+  th { text-align: left; background: #eef1f5; }
+  .num { text-align: right; }
+  .total td { font-weight: bold; border-top: 1px solid #999; }
+  .net { font-size: 12pt; font-weight: bold; }
+</style>
+</head>
+<body>
+  <h1>Full and final settlement</h1>
+  <div class="muted">{{ employer }} &middot; Amounts in Rs. &middot; Status: {{ s.get_status_display }}</div>
+
+  <h2>Employee</h2>
+  <table>
+    <tr><td width="25%">Name</td><td>{{ e.first_name }} {{ e.last_name|default:"" }} ({{ e.employee_code }})</td>
+        <td width="18%">PAN</td><td width="20%">{{ e.pan_number|default:"-" }}</td></tr>
+    <tr><td>Date of joining</td><td>{{ e.joining_date|date:"d M Y"|default:"-" }}</td>
+        <td>Exit type</td><td>{{ ex.get_exit_type_display }}</td></tr>
+    <tr><td>Resignation / notice given</td><td>{{ ex.submitted_on|date:"d M Y" }}</td>
+        <td>Last working day</td><td>{{ ex.last_working_day|date:"d M Y" }}</td></tr>
+    <tr><td>Notice period</td><td>{{ ex.notice_days }} days{% if shortfall %} ({{ shortfall }} not served{% if ex.notice_recovery_waived %}, recovery waived{% endif %}){% endif %}</td>
+        <td>Due by</td><td>{{ s.due_date|date:"d M Y"|default:"-" }}</td></tr>
+  </table>
+
+  <h2>Earnings</h2>
+  <table>
+    {% for l in earnings %}
+    <tr><td>{{ l.name }}{% if l.details.explanation %}<br><span class="muted">{{ l.details.explanation }}</span>{% endif %}</td><td class="num" width="22%">{{ l.amount }}</td></tr>
+    {% empty %}<tr><td class="muted">None</td><td></td></tr>{% endfor %}
+    <tr class="total"><td>Total earnings</td><td class="num">{{ s.total_earnings }}</td></tr>
+  </table>
+
+  <h2>Deductions</h2>
+  <table>
+    {% for l in deductions %}
+    <tr><td>{{ l.name }}{% if l.details.explanation %}<br><span class="muted">{{ l.details.explanation }}</span>{% endif %}</td><td class="num" width="22%">{{ l.amount }}</td></tr>
+    {% empty %}<tr><td class="muted">None</td><td></td></tr>{% endfor %}
+    <tr class="total"><td>Total deductions</td><td class="num">{{ s.total_deductions }}</td></tr>
+  </table>
+
+  <table style="margin-top: 10px;">
+    <tr class="total"><td class="net">{% if s.net_payable >= 0 %}Net payable to the employee{% else %}Net recoverable from the employee{% endif %}</td>
+      <td class="num net" width="22%">{{ s.net_payable }}</td></tr>
+  </table>
+  {% if s.paid_on %}<p>Paid on {{ s.paid_on|date:"d M Y" }}{% if s.payment_mode %} by {{ s.payment_mode }}{% endif %}{% if s.payment_reference %}, reference {{ s.payment_reference }}{% endif %}.</p>{% endif %}
+
+  <p class="muted" style="margin-top: 24px;">Generated {{ generated|date:"d M Y H:i" }}. Employee signature: ______________________ &nbsp; Authorised signatory: ______________________</p>
+</body>
+</html>

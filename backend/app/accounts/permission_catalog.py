@@ -71,6 +71,12 @@ PERMISSIONS = [
     ("gatepass.desk", "Gate pass", "Gate desk: mark exit / return"),
     ("gatepass.manage", "Gate pass", "Manage gate pass settings"),
 
+    ("exit.approve", "Exits", "Approve resignations / exits (stage 1, team)"),
+    ("exit.approve_final", "Exits", "Final approval of resignations / exits (2-level workflow)"),
+    ("exit.manage", "Exits", "Start exits, last working day, checklist, complete exits, exit settings"),
+    ("fnf.manage", "Exits", "Calculate full & final settlements and add lines"),
+    ("fnf.approve", "Exits", "Approve full & final settlements and mark them paid"),
+
     ("tax.manage", "Income tax", "Tax settings, regimes, worksheets, annual statements and Form 138 export"),
     ("tax.review_proofs", "Income tax", "Review investment declarations and proofs"),
 
@@ -115,6 +121,7 @@ DEFAULT_ACCESS_ROLES = {
             "gatepass.view_all", "gatepass.approve_final", "gatepass.issue", "gatepass.desk",
             "gatepass.manage",
             "leave.approve_final", "attendance.approve_final", "worklog.approve_final", "tax.review_proofs",
+            "exit.approve", "exit.approve_final", "exit.manage", "fnf.manage",
         ],
     },
     "HR Executive": {
@@ -135,6 +142,7 @@ DEFAULT_ACCESS_ROLES = {
             "leave.view_team", "leave.approve", "payroll.view_self",
             "worklog.view_team", "worklog.approve",
             "gatepass.view_team", "gatepass.approve", "gatepass.issue",
+            "exit.approve",
         ],
     },
     "Payroll Manager": {
@@ -146,7 +154,7 @@ DEFAULT_ACCESS_ROLES = {
             "expense.manage", "vendor.manage",
             "ticket.handle", "asset.view",
             "reimbursement.approve_final",
-            "tax.manage", "tax.review_proofs",
+            "tax.manage", "tax.review_proofs", "fnf.manage", "fnf.approve",
         ],
     },
 }
