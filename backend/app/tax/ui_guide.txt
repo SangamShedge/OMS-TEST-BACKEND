@@ -1,0 +1,21 @@
+INCOME TAX (batch 30)
+Employee app — "Tax" module
+  - Overview: tax year picker, regime card (Old / New, locked badge, window dates), declaration status.
+  - Regime: two buttons; show worksheet comparison ("New saves Rs. X") from my/worksheet before choosing.
+  - Declarations: list grouped by section (labels from "sections"), add / edit / delete rows, rent block
+    (yearly rent, metro city, landlord name / PAN), previous employer block; Save / Submit.
+    Disable editing when windows.declaration.state != OPEN.
+  - Proofs: per item Upload (PDF / image), status chip (grey not submitted, amber pending, green
+    approved with amount, red rejected with note). Only while windows.proof.state = OPEN.
+  - Worksheet: income, exemptions, deductions, taxable income, slab table, tax, TDS so far / left /
+    monthly; tabs Old | New, highlight recommended_regime.
+  - Download statement (PDF).
+Admin website — Payroll > Income tax
+  - Settings: TDS mode (Manual / Automatic) + the three windows.
+  - Declarations list (filters: status, regime, pending proofs, search) -> detail with proofs:
+    Approve (editable amount) / Reject (note required), open proof_url.
+  - Employee tax page: worksheet (old vs new), Change regime / Lock, Download statement.
+  - Form 138 export: tax year + quarter, table + Excel download; Q4 shows annual details.
+Super admin — Tax rules per year and regime (form of the rule fields); slab bands stay on the
+  statutory slabs page (TDS_NEW_REGIME / TDS_OLD_REGIME).
+Payroll screens: TDS line on payslips now has calculation_details.explanation in AUTO mode.

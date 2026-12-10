@@ -883,6 +883,30 @@ def compute_payslip_data(employee, organization, period_start, period_end, inclu
         from .arrears import payroll_arrear_lines
         line_items.extend(payroll_arrear_lines(employee))
 
+    # ---- Batch 30: automatic TDS (PayrollSettings.tds_mode AUTO), never below 0 net ----
+    tds_amount = ZERO
+    if include_adjustments:
+        from app.tax.engine import payroll_tds_line
+        tds_line, tds_note = payroll_tds_line(
+            employee, organization, settings, period_start, period_end, line_items,
+            component_amounts, entries, earned_ratio,
+            pf_result["pf_employee"] + vpf_amount, pt_amount,
+        )
+        if tds_note:
+            warnings.append(tds_note)
+        if tds_line:
+            room = q2(
+                sum(li["amount"] for li in line_items if li["component_type"] == "EARNING")
+                - sum(li["amount"] for li in line_items if li["component_type"] in {"DEDUCTION", "LOP"})
+            )
+            if tds_line["amount"] > room:
+                tds_line["calculation_details"]["capped_from"] = str(tds_line["amount"])
+                notes = list(notes) + [f"TDS ₹{tds_line['amount']} capped at net pay ₹{max(room, ZERO)}."]
+                tds_line["amount"] = max(room, ZERO)
+            if tds_line["amount"] > ZERO:
+                line_items.append(tds_line)
+                tds_amount = tds_line["amount"]
+
     gross_total = q2(sum(
         li["amount"] for li in line_items
         if li["component_type"] == "EARNING"
@@ -957,7 +981,7 @@ def compute_payslip_data(employee, organization, period_start, period_end, inclu
         "esi_employee": esi_result["esi_employee"],
         "esi_employer": esi_result["esi_employer"],
         "pt": pt_amount,
-        "tds": ZERO,
+        "tds": tds_amount,
         "lwf_employee": lwf_result["lwf_employee"],
         "lwf_employer": lwf_result["lwf_employer"],
         "other_deductions": ZERO,

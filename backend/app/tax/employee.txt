@@ -1,0 +1,33 @@
+INCOME TAX (batch 30) — EMPLOYEE
+tax_year = starting year (2026 = 2026-27), optional, default the current one.
+
+POST /tax/my/overview/   {"tax_year": 2026}
+  -> {"tax_year": "2026-27", "tax_year_start": 2026, "employee", "windows", "regime_locked",
+      "id", "regime": "NEW", "regime_chosen_at", "status": "DRAFT"|"SUBMITTED", "submitted_at",
+      "metro_city", "landlord_name", "landlord_pan", "prev_employer_name", "prev_taxable_salary",
+      "prev_tds", "prev_professional_tax", "prev_pf",
+      "items": [{"id", "section", "section_label", "description", "declared_amount", "is_senior_citizen",
+                 "proof_status": NOT_SUBMITTED|PENDING|APPROVED|REJECTED, "proof_amount", "proof_url",
+                 "proof_submitted_at", "approved_amount", "reviewed_by_name", "reviewed_at", "review_note"}],
+      "proof_counts", "tds_mode", "sections": [{"code", "label"}]}
+POST /tax/my/regime/     {"regime": "OLD"}   while the regime window is open
+POST /tax/my/declaration/save/  (while the declaration window is open)
+  {"items": [{"id": 31, "section": "SEC_123", "declared_amount": "150000", "description": "PPF",
+              "is_senior_citizen": false}, {"section": "RENT", "declared_amount": "240000"}],
+   "delete_item_ids": [33], "metro_city": true, "landlord_name": "R Rao", "landlord_pan": "AAAAA9999A",
+   "prev_employer_name": "", "prev_taxable_salary": "0", "prev_tds": "0", "prev_professional_tax": "0",
+   "prev_pf": "0", "submit": true}
+  Sections: SEC_123 (old 80C), SEC_124 (old 80CCD(1B) NPS), SEC_126_SELF / SEC_126_PARENTS (old 80D),
+  HOME_LOAN_INTEREST, RENT (yearly rent, for HRA), OTHER. Only the old regime uses them.
+  Items with a proof under review or approved cannot be changed or removed.
+POST /tax/my/proof/upload/  multipart: item_id, file (PDF / image, 5 MB), proof_amount (optional)
+POST /tax/my/worksheet/  -> {"tax_year", "selected_regime", "recommended_regime", "saving_with_recommended",
+  "old": <worksheet>, "new": <worksheet>, "errors"}
+  <worksheet> = {"regime", "basis", "employee", "income": {"paid_months", "salary_paid", "projected_months",
+    "projected_monthly", "projected", "previous_employer", "gross_salary"}, "exemptions": {"hra",
+    "hra_working"}, "deductions": {"standard_deduction", "professional_tax", "chapter": [{"section", "label",
+    "declared", "considered", "limit", "allowed", "note"}], "chapter_total", "home_loan_interest"},
+    "taxable_income", "tax": {"slab_tax", "slabs": [{"from", "to", "rate", "taxable", "tax"}], "rebate",
+    "surcharge_rate", "surcharge", "cess_rate", "cess", "total_tax"}, "tds": {"deducted_so_far",
+    "previous_employer_tds", "remaining", "excess_deducted", "months_left", "monthly_estimate"}}
+POST /tax/my/statement/  -> PDF salary tax computation statement (Form 130 itself comes from TRACES via HR).

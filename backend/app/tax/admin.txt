@@ -1,0 +1,70 @@
+INCOME TAX ON SALARY (tax app, batch 30) — ADMIN
+================================================================================
+Tax year = starting year: 2026 means 1 Apr 2026 - 31 Mar 2027 ("2026-27"), Income-tax Act, 2025.
+Every API takes "tax_year" (optional, default the current one).
+
+Permissions: tax.manage (Payroll Manager) — settings, regimes, worksheets, statements, Form 138.
+             tax.review_proofs (Payroll Manager, HR Manager) — declarations and proofs.
+
+SET UP (once per year)
+  1. python manage.py seed_tax_rules --year 2026   (platform rules + slab bands if missing)
+  2. Payroll > Statutory settings: is_tds_applicable true, TAN, deductor name / address.
+  3. POST /tax/settings/ {"tds_mode": "AUTO"}  (same field as payroll/settings tds_mode)
+
+POST /tax/settings/   {} = get
+  {"tds_mode": "AUTO", "regime_window_start": "2026-04-01", "regime_window_end": "2026-04-30",
+   "declaration_window_start": null, "declaration_window_end": "2026-12-31",
+   "proof_window_start": "2027-01-01", "proof_window_end": "2027-02-15"}
+  -> the fields + "windows": {"regime"|"declaration"|"proof": {"start", "end", "state": OPEN | NOT_OPEN | CLOSED}}
+  Empty date = always open. After proof_window_end only APPROVED proof amounts count for TDS.
+
+HOW TDS IS WORKED OUT (tds_mode AUTO, each payroll month)
+  yearly taxable salary = salary already paid this tax year (payroll records)
+                        + this month + full monthly package x months left (until March or the exit date)
+                        + previous employer / earlier salary (declaration prev_* fields)
+  - exemptions / deductions (old regime: HRA, standard deduction 50,000, professional tax, sections
+    123 / 124 / 126, home loan interest; new regime: standard deduction 75,000 only)
+  = taxable income (rounded to Rs. 10) -> slab tax -> rebate (section 156) -> surcharge (with
+    marginal relief) -> 4% cess = yearly tax
+  this month's TDS = (yearly tax - TDS deducted so far - previous employer TDS) / months left incl. this one
+  Employee PF from payroll counts under section 123 automatically.
+  A TDS amount typed on a record (payroll records/update-deductions) always wins and is kept on
+  regenerate / recompute. MANUAL mode = exactly as before.
+  Salary paid this year before you used this system: enter it in the employee's declaration
+  prev_taxable_salary / prev_tds (same as a previous employer), or TDS will be too low.
+
+POST /tax/declarations/list/   {"tax_year", "status": DRAFT|SUBMITTED, "regime", "proof_status": PENDING,
+                                "employee_id", "search", "page", "page_size"}
+  -> [{"id", "employee", "tax_year", "regime", "status", "submitted_at", "items", "pending_proofs", "updated_at"}]
+POST /tax/declarations/detail/ {"employee_id": 7, "tax_year": 2026} -> same shape as employee my/overview
+POST /tax/proofs/review/       {"item_id": 31, "approve": true, "approved_amount": "100000", "review_note": ""}
+  approved_amount <= proof amount (default = proof amount). Reject needs review_note. Not own.
+POST /tax/regime/set/          {"employee_id": 7, "tax_year": 2026, "regime": "OLD", "locked": false}
+  locked true / false / null (= follow the regime window). Any time.
+POST /tax/worksheet/           {"employee_id": 7, "tax_year": 2026} -> same as employee my/worksheet
+POST /tax/statement/           {"employee_id": 7, "tax_year": 2026} -> PDF
+POST /tax/form138/             {"tax_year": 2026, "quarter": 1, "format": "json" | "xlsx"}
+  Quarterly salary TDS data (Form 138, earlier 24Q) from FINALIZED payroll: one row per employee per
+  month (PAN, regime, amount paid, TDS). Q4 adds "annual_salary_details" per employee (gross,
+  exemptions, deductions, taxable income, tax, TDS, shortfall / excess).
+  Use it to prepare the return in the government utility; challan details are not tracked here.
+
+FORM 130 (earlier Form 16): from tax year 2026-27 the certificate must be downloaded from TRACES after the
+Form 138 statements are filed. The PDF here is a "salary tax computation statement" with the same
+figures, clearly marked as not Form 130.
+
+SUPER ADMIN
+POST /tax/rules/list/  {"tax_year": 2026}
+POST /tax/rules/save/  {"tax_year": 2026, "regime": "NEW", "standard_deduction": "75000",
+  "rebate_income_limit": "1200000", "rebate_max": "60000", "rebate_marginal_relief": true,
+  "cess_percentage": "4", "surcharge_slabs": [{"above": 5000000, "rate": 10}, ...],
+  "senior_exemption_limit": null, "super_senior_exemption_limit": null,
+  "deduction_limits": {"SEC_123": 150000, ...}, "allow_chapter_deductions": false,
+  "allow_hra_exemption": false, "allow_home_loan_interest": false, "allow_professional_tax": false, "notes": ""}
+Slab bands: payroll/statutory-slabs (slab_type TDS_NEW_REGIME / TDS_OLD_REGIME, no state).
+2026-27 values (Budget 2026 kept 2025-26 rates):
+  New: 0-4L nil, 4-8L 5%, 8-12L 10%, 12-16L 15%, 16-20L 20%, 20-24L 25%, above 24L 30%; standard deduction
+       75,000; rebate up to 60,000 for taxable income up to 12L with marginal relief; surcharge 10/15/25%.
+  Old: 0-2.5L nil, 2.5-5L 5%, 5-10L 20%, above 10L 30% (nil band 3L at 60+, 5L at 80+); standard deduction
+       50,000; rebate up to 12,500 up to 5L; surcharge 10/15/25/37%.
+Notifications: TAX_PROOF_SUBMITTED (reviewers), TAX_PROOF_APPROVED / _REJECTED (employee), reference_type "tax_proof".

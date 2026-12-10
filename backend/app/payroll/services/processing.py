@@ -33,6 +33,16 @@ from .common import (
 from .computation import compute_payslip_data
 
 
+def _tds_is_manual(record):
+    """Batch 30: TDS typed by a person (source manual, or older records without a source)."""
+    if not record.tds or record.tds <= ZERO:
+        return False
+    for li in record.line_items.all():
+        if li.component_code == "TDS":
+            return (li.calculation_details or {}).get("source") != "auto"
+    return True
+
+
 # =========================================================
 # PERSISTENCE HELPERS
 # =========================================================
@@ -198,9 +208,10 @@ def generate_payroll(payroll_run, generated_by=None):
         )
 
     # ---- Remember hand-entered deductions, then clear old records ----
+    # Batch 30: TDS worked out automatically is not "hand-entered"; it is recalculated.
     manual = {
-        r.employee_id: (r.tds, r.other_deductions)
-        for r in payroll_run.records.filter(generation_status="GENERATED")
+        r.employee_id: (r.tds if _tds_is_manual(r) else ZERO, r.other_deductions)
+        for r in payroll_run.records.filter(generation_status="GENERATED").prefetch_related("line_items")
     }
     payroll_run.records.all().delete()   # line items cascade
 
@@ -432,8 +443,8 @@ def recompute_payroll_record(record, recomputed_by=None):
             "Cannot recompute a record after a payment has been recorded."
         )
 
-    # Capture manual fields before the re-run.
-    preserved_tds = record.tds
+    # Capture manual fields before the re-run (batch 30: automatic TDS is recalculated).
+    preserved_tds = record.tds if _tds_is_manual(record) else ZERO
     preserved_other = record.other_deductions
     preserved_review_notes = record.review_notes
 
@@ -474,7 +485,8 @@ def recompute_payroll_record(record, recomputed_by=None):
     record.breakdown = data["breakdown"]
 
     # Restore manual deductions and review note from before.
-    record.tds = preserved_tds
+    manual_tds = bool(preserved_tds and preserved_tds > ZERO)
+    record.tds = preserved_tds if manual_tds else data.get("tds", ZERO)
     record.other_deductions = preserved_other
     record.review_notes = preserved_review_notes
 
@@ -486,6 +498,8 @@ def recompute_payroll_record(record, recomputed_by=None):
     record.line_items.all().delete()
 
     for item in line_items_data:
+        if manual_tds and item["component_code"] == "TDS":
+            continue   # the typed amount wins over the automatic one
         PayrollLineItem.objects.create(
             payroll_record=record,
             component_code=item["component_code"],
@@ -495,7 +509,7 @@ def recompute_payroll_record(record, recomputed_by=None):
             calculation_details=item.get("calculation_details", {}),
         )
 
-    if preserved_tds and preserved_tds > ZERO:
+    if manual_tds:
         PayrollLineItem.objects.create(
             payroll_record=record,
             component_code="TDS",

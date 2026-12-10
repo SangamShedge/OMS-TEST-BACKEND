@@ -62,6 +62,10 @@ class PayrollSettings(models.Model):
     # Work on a weekly off (PRESENT = 1, HALF_DAY = 0.5) offsets ABSENT days
     # of the same period. Attendance records are never changed.
     weekly_off_work_adjustment_enabled = models.BooleanField(default=False)
+    # Batch 30: AUTO = TDS worked out by the tax engine each month; MANUAL = typed on the record (as before).
+    # A TDS amount typed on a record always wins.
+    tds_mode = models.CharField(max_length=10, choices=[("MANUAL", "Manual"), ("AUTO", "Automatic")],
+                                default="MANUAL")
 
     standard_work_hours_per_day = models.DecimalField(max_digits=4, decimal_places=2, default=Decimal("8.00"))
 

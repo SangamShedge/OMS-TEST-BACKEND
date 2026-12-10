@@ -451,3 +451,6 @@ WEEKLY-OFF CREDIT + LATE / OT OFFSET (batch 24)
 BATCH 29
   - Payslip deductions (PF, ESI, PT, LWF) show how they were worked out.
   - Arrears from a backdated raise appear as "Arrears".
+
+BATCH 30
+  - With automatic TDS, the TDS line on your payslip explains how it was worked out; see the Tax module.

@@ -2556,3 +2556,9 @@ POST /payroll/arrears/calculate/ {"employee_id": 5, "from_date": "2026-11-01", "
 POST /payroll/arrears/list/   {"employee_id", "status"}
 POST /payroll/arrears/cancel/ {"arrear_id": 3}   PENDING only
 Arrears are not counted as PF / ESI wages.
+
+BATCH 30 — TDS MODE
+payroll/settings gains "tds_mode": MANUAL (default, as before) | AUTO (the tax app works out TDS every
+month; see app/tax/admin.txt). A TDS amount typed with records/update-deductions always wins and is kept
+on regenerate / recompute (line calculation_details.source "manual"; automatic lines have "auto" plus
+regime, taxable_income, annual_tax, deducted_so_far, remaining, months_left, explanation).

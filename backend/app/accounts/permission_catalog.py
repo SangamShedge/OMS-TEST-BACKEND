@@ -71,6 +71,9 @@ PERMISSIONS = [
     ("gatepass.desk", "Gate pass", "Gate desk: mark exit / return"),
     ("gatepass.manage", "Gate pass", "Manage gate pass settings"),
 
+    ("tax.manage", "Income tax", "Tax settings, regimes, worksheets, annual statements and Form 138 export"),
+    ("tax.review_proofs", "Income tax", "Review investment declarations and proofs"),
+
     ("leave.approve_final", "Approvals", "Final approval of leave (2-level workflow)"),
     ("attendance.approve_final", "Approvals", "Final approval of attendance requests and shift swaps (2-level workflow)"),
     ("reimbursement.approve_final", "Approvals", "Final approval of reimbursements (2-level workflow)"),
@@ -111,7 +114,7 @@ DEFAULT_ACCESS_ROLES = {
             "worklog.view_all", "worklog.approve", "worklog.manage",
             "gatepass.view_all", "gatepass.approve_final", "gatepass.issue", "gatepass.desk",
             "gatepass.manage",
-            "leave.approve_final", "attendance.approve_final", "worklog.approve_final",
+            "leave.approve_final", "attendance.approve_final", "worklog.approve_final", "tax.review_proofs",
         ],
     },
     "HR Executive": {
@@ -143,6 +146,7 @@ DEFAULT_ACCESS_ROLES = {
             "expense.manage", "vendor.manage",
             "ticket.handle", "asset.view",
             "reimbursement.approve_final",
+            "tax.manage", "tax.review_proofs",
         ],
     },
 }

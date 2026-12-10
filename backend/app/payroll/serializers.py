@@ -74,6 +74,7 @@ class PayrollSettingsSerializer(serializers.ModelSerializer):
             "late_deduction_multiplier",
             "adjust_late_with_overtime",
             "weekly_off_work_adjustment_enabled",
+            "tds_mode",
             "standard_work_hours_per_day",
             "missing_attendance_action",
             "payslip_mode",
