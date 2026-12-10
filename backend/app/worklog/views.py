@@ -446,6 +446,9 @@ class EntryListAPIView(_AdminListMixin, WorkLogBaseAPIView):
             qs, scope = self.scoped(request, organization)
             from_date, to_date = svc.period(request.data)
             qs = svc.apply_filters(qs.filter(work_date__range=(from_date, to_date)), request.data)
+            if fmt == "xlsx" and getattr(request, "_scope_via_rm", False):
+                return self.fail("Excel export needs an access role; reporting managers can view the list only.",
+                                 http_status=403)
             if fmt == "xlsx":
                 return self.export(request, organization, qs, from_date, to_date, "entries")
             me = get_user_employee(request.user, organization)
@@ -557,3 +560,13 @@ class EntryReviewAPIView(WorkLogBaseAPIView):
             "stage1_approved": [e.id for e in advanced],
             "entries": [self.entry_data(e) for e in done + advanced],
         })
+
+
+# =========================================================
+# Batch 32: reporting-manager rights (#RM). A reporting manager without a role
+# has these codes on these endpoints only, for their own team (common.permissions).
+# =========================================================
+EntryListAPIView.rm_codes = ('worklog.view_team',)
+EntryDetailAPIView.rm_codes = ('worklog.view_team',)
+EntryReviewAPIView.rm_codes = ('worklog.view_team', 'worklog.approve')
+EntrySummaryAPIView.rm_codes = ()     # summary / export stays with roles

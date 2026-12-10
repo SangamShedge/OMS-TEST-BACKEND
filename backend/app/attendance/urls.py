@@ -58,8 +58,8 @@ urlpatterns = [
 
     # Corrections
     path("corrections/create/", AttendanceCorrectionCreateAPIView.as_view()),                           #E  own record (attendance.correct for others)
-    path("corrections/list/", AttendanceCorrectionListAPIView.as_view()),                               #E #A  scope: self|team|all (attendance.view_*)
-    path("corrections/review/", AttendanceCorrectionReviewAPIView.as_view()),                           #A  perm: attendance.approve_correction  + record in caller's scope, not own
+    path("corrections/list/", AttendanceCorrectionListAPIView.as_view()),                               #E #A #RM  scope: self|team|all (attendance.view_*)  | reporting manager: own team (batch 32)
+    path("corrections/review/", AttendanceCorrectionReviewAPIView.as_view()),                           #A #RM  perm: attendance.approve_correction  + record in caller's scope, not own  | reporting manager: own team (batch 32)
     path("corrections/missed-day/", AttendanceMissedDayRequestAPIView.as_view()),                      #E  own day with no punches (employee_id: attendance.correct)
     path("corrections/cancel/", AttendanceCorrectionCancelAPIView.as_view()),                           #E  requester withdraws own PENDING request
     path("my-attendance/correct/", MyAttendanceCorrectionAPIView.as_view()),                            #E
@@ -85,7 +85,7 @@ urlpatterns = [
     path("shift-swaps/my/", MyShiftSwapListAPIView.as_view()),                                          #E  sent + received
     path("shift-swaps/respond/", ShiftSwapRespondAPIView.as_view()),                                    #E  colleague accepts / rejects
     path("shift-swaps/cancel/my/", MyShiftSwapCancelAPIView.as_view()),                                 #E  pending only
-    path("shift-swaps/list/", ShiftSwapListAPIView.as_view()),                                          #A  scope: self|team|all (attendance.view_*)
-    path("shift-swaps/review/", ShiftSwapReviewAPIView.as_view()),                                      #A  perm: attendance.approve_correction  + both in scope, not own
+    path("shift-swaps/list/", ShiftSwapListAPIView.as_view()),                                          #A #RM  scope: self|team|all (attendance.view_*)  | reporting manager: own team (batch 32)
+    path("shift-swaps/review/", ShiftSwapReviewAPIView.as_view()),                                      #A #RM  perm: attendance.approve_correction  + both in scope, not own  | reporting manager: own team (batch 32)
     path("shift-swaps/cancel/organization/", ShiftSwapRevokeAPIView.as_view()),                         #A  perm: attendance.approve_correction  + both in scope, not own
 ]

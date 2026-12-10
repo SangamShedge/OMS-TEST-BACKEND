@@ -17,11 +17,11 @@ urlpatterns = [
     path("cancel/", GatePassCancelAPIView.as_view()),                          #E  PENDING / APPROVED (not used)
     path("my/mark-out/", MyMarkOutAPIView.as_view()),                          #E  exit_tracking SELF
     path("my/mark-in/", MyMarkInAPIView.as_view()),                            #E  exit_tracking SELF
-    path("detail/", GatePassDetailAPIView.as_view()),                          #E #A  own | scope | gatepass.desk
+    path("detail/", GatePassDetailAPIView.as_view()),                          #E #A #RM  own | scope | gatepass.desk  | reporting manager: own team (batch 32)
 
     # Admin
-    path("list/", GatePassListAPIView.as_view()),                              #A  scope; awaiting_me; format json | xlsx
-    path("review/", GatePassReviewAPIView.as_view()),                          #A  stage 1 perm: gatepass.approve | stage 2 perm: gatepass.approve_final (+ scope, not own)
+    path("list/", GatePassListAPIView.as_view()),                              #A #RM  scope; awaiting_me; format json | xlsx  | reporting manager: own team (batch 32)
+    path("review/", GatePassReviewAPIView.as_view()),                          #A #RM  stage 1 perm: gatepass.approve | stage 2 perm: gatepass.approve_final (+ scope, not own)  | reporting manager: own team (batch 32)
     path("issue/", GatePassIssueAPIView.as_view()),                            #A  perm: gatepass.issue (+ scope, not own)
     path("revoke/", GatePassRevokeAPIView.as_view()),                          #A  perm: gatepass.issue | gatepass.approve | gatepass.approve_final (+ scope, not own)
     path("settings/", GatePassSettingsAPIView.as_view()),                      #A  perm: gatepass.manage

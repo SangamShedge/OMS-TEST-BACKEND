@@ -272,3 +272,9 @@ Lists for dropdowns / display (any member):
 
 BATCH 29
   - Your profile shows confirmation_status and probation_end_date.
+
+BATCH 32 — MY TEAM (reporting managers)
+POST /employees/my-team/   #E #RM
+  -> "data": [{"id", "employee_code", "name", "designation", "department", "profile_photo", "is_direct",
+               "today": {"attendance_status", "on_leave"}}], "count", "enabled", "reach"
+  Empty list when you manage nobody or the organization switched reporting-manager approvals off.

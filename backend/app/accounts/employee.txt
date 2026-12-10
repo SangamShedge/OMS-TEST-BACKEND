@@ -659,3 +659,8 @@ data = existing user fields (id, username, email, mobile, role, role_details, ..
 B. POST /accounts/branch/list/   (any member, for dropdowns)
 --------------------------------------------------------------------------------
   Same response as the admin document (branch objects).
+
+BATCH 32: accounts/my-profile gains "reporting_manager": {"enabled", "reach", "is_reporting_manager",
+"direct_reports", "team_size", "pending_approvals", "rm_permissions"}. is_reporting_manager true = you have
+people reporting to you and may approve their first-step requests (Team approvals). "permissions" is
+unchanged (role codes only).

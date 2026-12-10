@@ -56,8 +56,7 @@ def get_permission_codes(user, organization):
     return sorted(codes)
 
 
-def has_perm(request, organization, code):
-    """True if the caller has `code`. Cached per request."""
+def _role_codes(request, organization):
     cache = getattr(request, "_perm_cache", None)
     if cache is None:
         cache = {}
@@ -68,7 +67,118 @@ def has_perm(request, organization, code):
     key = organization.id if organization else None
     if key not in cache:
         cache[key] = set(get_permission_codes(request.user, organization))
-    return code in cache[key]
+    return cache[key]
+
+
+def has_role_perm(request, organization, code):
+    """True if the caller has `code` from their access role / ownership / self-service (no manager rights)."""
+    return code in _role_codes(request, organization)
+
+
+def has_perm(request, organization, code):
+    """
+    True if the caller has `code`. Cached per request.
+    Batch 32: on endpoints marked #RM (view attribute rm_codes), a reporting manager
+    also has the codes listed there for their own team (see reporting_manager()).
+    """
+    if code in _role_codes(request, organization):
+        return True
+    if (code in view_rm_codes(request) and not role_covers_flow(_role_codes(request, organization), code)
+            and reporting_manager(request, organization)["active"]):
+        try:
+            request._rm_used = True
+        except AttributeError:
+            pass
+        return True
+    return False
+
+
+# =========================================================
+# REPORTING MANAGER RIGHTS (batch 32)
+#
+# An employee with people reporting to them gets, without any access role,
+# the codes below — but only on endpoints that list them in `rm_codes`
+# (tagged #RM in urls.py) and only for their team (direct reports, or
+# everyone below them when ReportingManagerSettings.reach = ALL_LEVELS).
+# Never second-step approvals, reports, exports, settings or money.
+# =========================================================
+RM_ELIGIBLE_CODES = frozenset({
+    "leave.view_team", "leave.approve",
+    "attendance.view_team", "attendance.approve_correction",
+    "gatepass.view_team", "gatepass.approve",
+    "worklog.view_team", "worklog.approve",
+    "employee.view_team", "exit.approve",
+})
+
+
+def _flow_scope_codes(code):
+    prefix = code.split(".", 1)[0]
+    if prefix == "exit":
+        prefix = "employee"
+    return f"{prefix}.view_team", f"{prefix}.view_all"
+
+
+def role_covers_flow(role_codes, code):
+    """
+    True when the access role already sets the caller's reach for this flow (it has the
+    flow's view_team / view_all). Manager rights are then not added: the role decides,
+    so a role that sees everyone never gets team-only approval rights for everyone.
+    """
+    return any(c in role_codes for c in _flow_scope_codes(code))
+
+
+def view_rm_codes(request):
+    ctx = getattr(request, "parser_context", None) or {}
+    view = ctx.get("view")
+    return RM_ELIGIBLE_CODES.intersection(getattr(view, "rm_codes", ()) or ())
+
+
+def reporting_manager_settings(organization):
+    from app.approvals.models import ReportingManagerSettings
+    obj, _ = ReportingManagerSettings.objects.get_or_create(organization=organization)
+    return obj
+
+
+def rm_team_ids(employee, reach="DIRECT", include_self=True):
+    """The manager's team for manager rights: direct reports, or everyone below (reach ALL_LEVELS)."""
+    if employee is None:
+        return []
+    if reach == "ALL_LEVELS":
+        from common.services import get_team_employee_ids
+        ids = list(get_team_employee_ids(employee, include_self=include_self))
+    else:
+        from app.employees.models import Employee
+        ids = list(Employee.objects.filter(organization_id=employee.organization_id, reports_to=employee,
+                                           is_active=True).exclude(pk=employee.pk).values_list("id", flat=True))
+        if include_self:
+            ids.append(employee.id)
+    return ids
+
+
+def reporting_manager(request, organization):
+    """{"active", "enabled", "reach", "employee", "team_ids" (incl. self)} — cached per request."""
+    cache = getattr(request, "_rm_cache", None)
+    key = organization.id if organization else None
+    if cache is not None and key in cache:
+        return cache[key]
+    info = {"active": False, "enabled": False, "reach": "DIRECT", "employee": None, "team_ids": []}
+    if organization is not None and getattr(request, "user", None) is not None and request.user.is_authenticated:
+        st = reporting_manager_settings(organization)
+        info["enabled"], info["reach"] = st.enabled, st.reach
+        me = get_user_employee(request.user, organization)
+        info["employee"] = me
+        if me is not None:
+            ids = rm_team_ids(me, st.reach)
+            info["team_ids"] = ids
+            info["active"] = st.enabled and len(ids) > 1
+    try:
+        if cache is None:
+            cache = {}
+            request._rm_cache = cache
+        cache[key] = info
+    except AttributeError:
+        pass
+    return info
 
 
 def has_any_perm(request, organization, codes):
@@ -156,6 +266,22 @@ class RequiredPermsMixin:
             return exc.response
         return super().handle_exception(exc)
 
+    def finalize_response(self, request, response, *args, **kwargs):
+        """Batch 32: record approvals made with reporting-manager rights (not from a role)."""
+        response = super().finalize_response(request, response, *args, **kwargs)
+        try:
+            codes = getattr(self, "rm_codes", ()) or ()
+            if (getattr(request, "_rm_used", False) and 200 <= response.status_code < 300
+                    and any(c in ("leave.approve", "attendance.approve_correction", "gatepass.approve",
+                                  "worklog.approve", "exit.approve") for c in codes)):
+                from app.audit.services import log_activity
+                log_activity(request=request, action="UPDATE", module="APPROVALS",
+                             object_type=type(self).__name__, object_id=None,
+                             description=f"Reviewed as reporting manager (no access role): {request.path}")
+        except Exception:
+            pass
+        return response
+
 
 # =========================================================
 # SCOPE: self | team | all  (batch 2)
@@ -204,9 +330,11 @@ def resolve_scope(request, organization, requested=None, self_code=None, team_co
         )
 
     employee = get_user_employee(request.user, organization)
+    role_team = bool(team_code) and employee is not None and has_role_perm(request, organization, team_code)
+    rm_team = bool(team_code) and employee is not None and not role_team and has_perm(request, organization, team_code)
     allowed = {
-        "all": bool(all_code) and has_perm(request, organization, all_code),
-        "team": bool(team_code) and employee is not None and has_perm(request, organization, team_code),
+        "all": bool(all_code) and has_role_perm(request, organization, all_code),
+        "team": role_team or rm_team,
         "self": employee is not None and (self_code is None or has_perm(request, organization, self_code)),
     }
 
@@ -217,7 +345,14 @@ def resolve_scope(request, organization, requested=None, self_code=None, team_co
         if scope == "all":
             return ScopeResult("all", None, employee), None
         if scope == "team":
-            return ScopeResult("team", get_team_employee_ids(employee), employee), None
+            if role_team:
+                return ScopeResult("team", get_team_employee_ids(employee), employee), None
+            # Batch 32: reporting manager rights (endpoint marked #RM), team by the setting's reach.
+            try:
+                request._scope_via_rm = True
+            except AttributeError:
+                pass
+            return ScopeResult("team", reporting_manager(request, organization)["team_ids"], employee), None
         return ScopeResult("self", [employee.id], employee), None
 
     return None, permission_denied()
@@ -302,6 +437,24 @@ def get_approver_users(organization, employee, approve_code, team_code=None, all
             or (team_code and team_code in codes and candidate.id in managers)
         ):
             users.append(candidate.user)
+
+    # Batch 32: the reporting manager(s) for first-step codes (no role needed).
+    if approve_code in RM_ELIGIBLE_CODES:
+        st = reporting_manager_settings(organization)
+        if st.enabled:
+            have = {u.id for u in users}
+            chain = list(managers) if st.reach == "ALL_LEVELS" else ([employee.reports_to_id] if employee.reports_to_id else [])
+            for m in Employee.objects.filter(id__in=chain, organization=organization, is_active=True,
+                                             user__isnull=False, user__is_active=True).select_related(
+                    "user", "access_role").prefetch_related("access_role__permissions"):
+                role = set()
+                if m.access_role_id and m.access_role.is_active and m.access_role.organization_id == organization.id:
+                    role = {p.code for p in m.access_role.permissions.all()}
+                if role_covers_flow(role, approve_code):
+                    continue          # their role decides (already handled above)
+                if m.user_id not in have and m.user_id != employee.user_id:
+                    users.append(m.user)
+                    have.add(m.user_id)
 
     if not users and organization.owner_id and organization.owner_id != employee.user_id:
         users.append(organization.owner)

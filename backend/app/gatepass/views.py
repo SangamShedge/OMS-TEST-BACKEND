@@ -285,6 +285,9 @@ class GatePassListAPIView(GatePassBaseAPIView):
             st = svc.get_settings(organization)
             if self.parse_bool(request.data.get("overdue_only")):
                 qs = qs.filter(svc.overdue_q(st))
+            if fmt == "xlsx" and getattr(request, "_scope_via_rm", False):
+                return self.fail("Excel export needs an access role; reporting managers can view the list only.",
+                                 http_status=403)
             if fmt == "xlsx":
                 from app.reports.services.common import org_features
                 from common.exports import xlsx_response
@@ -473,3 +476,12 @@ class DeskMarkOutAPIView(_MarkBase):
 class DeskMarkInAPIView(DeskMarkOutAPIView):
     """#A exit_tracking DESK: security records the return."""
     direction, method = "in", "DESK"
+
+
+# =========================================================
+# Batch 32: reporting-manager rights (#RM). A reporting manager without a role
+# has these codes on these endpoints only, for their own team (common.permissions).
+# =========================================================
+GatePassListAPIView.rm_codes = ('gatepass.view_team',)
+GatePassDetailAPIView.rm_codes = ('gatepass.view_team',)
+GatePassReviewAPIView.rm_codes = ('gatepass.view_team', 'gatepass.approve')

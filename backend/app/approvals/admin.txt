@@ -103,3 +103,44 @@ goes through POST /gatepass/review/.
 
 BATCH 31: module EXIT (resignations / exits): stage 1 exit.approve (scope employee.view_team | view_all),
 final exit.approve_final (HR). Review endpoint exits/review/.
+
+================================================================================
+BATCH 32 — REPORTING MANAGERS APPROVE THEIR TEAM WITHOUT A ROLE
+================================================================================
+Tag #RM in urls.py = a reporting manager (someone with people reporting to them) may call it for their
+own team even with no access role. Nowhere else: reports, exports, settings, money, second steps stay
+with roles.
+
+What a reporting manager gets, without a role, on #RM endpoints only:
+  view + FIRST-step approve / reject of their team's: leave, comp-off, optional holidays, attendance
+  corrections and missed days, shift swaps (both people in the team), gate passes, work diary,
+  resignations (+ exit list / detail).
+  codes: leave.view_team, leave.approve, attendance.view_team, attendance.approve_correction,
+  gatepass.view_team, gatepass.approve, worklog.view_team, worklog.approve, employee.view_team, exit.approve
+Never: *.approve_final (second step), reimbursements, payroll, tax, settlement, reports, Excel exports,
+settings, issuing / revoking gate passes, starting exits, employee details (bank / PAN / documents).
+Rules:
+  - team = direct reports (reach DIRECT, default) or everyone below them (ALL_LEVELS); checked live from
+    "reports to" on every call; own requests never.
+  - a role that already sets the reach of a flow (has <flow>.view_team or <flow>.view_all) decides that
+    flow: manager rights are not added for it (e.g. HR with gatepass.view_all but no gatepass.approve
+    does not get stage-1 gate pass approval for anyone).
+  - with 2 levels: manager does stage 1, HR (*.approve_final) stage 2.
+  - notifications of a new request also go to the reporting manager (direct, or the chain for ALL_LEVELS).
+    Employees with no manager: unchanged (role holders, else the owner).
+  - approvals made with manager rights are written to the activity log ("Reviewed as reporting manager").
+
+POST /approvals/manager-settings/   perm settings.manage   {} = get
+  {"enabled": true, "reach": "DIRECT" | "ALL_LEVELS"} -> {"enabled", "reach", "updated_at", "codes"}
+POST /approvals/team/pending/  #RM #A   {"modules": ["LEAVE", ...]} optional
+  first-step items waiting for me (managers and role holders); second-step items stay in approvals/inbox/.
+  -> "data": [{"module", "label", "id", "employee": {"id", "employee_code", "name"}, "summary",
+               "submitted_at", "details", "review_endpoint", "approve_request", "reject_request"}],
+     "total", "counts": {"LEAVE": 2, ...}
+  approve_request / reject_request are the bodies to POST to review_endpoint, e.g.
+  {"application_id": 5, "decision": "APPROVED"}, {"gate_pass_id": 7, "approve": false, "note": ""},
+  {"entry_id": 9, "action": "RETURN", "comment": ""}  (fill in the note / remarks).
+POST /approvals/team/summary/  #RM #A  -> {"total", "counts": [{"module", "label", "pending"}]}
+
+Also fixed: approving leave for an employee with no shift could fail (500) right after the organization's
+attendance settings were first created.

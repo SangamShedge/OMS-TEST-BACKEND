@@ -52,8 +52,8 @@ urlpatterns = [
     # Leave Applications
     path("applications/create/", LeaveApplicationCreateAPIView.as_view()),                             #E
     path("applications/my/", MyLeaveApplicationListAPIView.as_view()),                                 #E
-    path("applications/list/", OrganizationLeaveApplicationListAPIView.as_view()),                     #A  scope: self|team|all (leave.view_*)
-    path("applications/review/", LeaveApplicationReviewAPIView.as_view()),                             #A  perm: leave.approve  + in caller's scope, not own
+    path("applications/list/", OrganizationLeaveApplicationListAPIView.as_view()),                     #A #RM  scope: self|team|all (leave.view_*)  | reporting manager: own team (batch 32)
+    path("applications/review/", LeaveApplicationReviewAPIView.as_view()),                             #A #RM  perm: leave.approve  + in caller's scope, not own  | reporting manager: own team (batch 32)
     path("applications/cancel/my/", MyLeaveApplicationCancelAPIView.as_view()),                        #E
     path("applications/cancel/organization/", OrganizationLeaveApplicationCancelAPIView.as_view()),    #A  perm: leave.approve  + in caller's scope, not own
 
@@ -64,6 +64,6 @@ urlpatterns = [
     path("comp-off/request/", CompOffRequestAPIView.as_view()),                                         #E  work on weekly off / holiday
     path("comp-off/my/", MyCompOffListAPIView.as_view()),                                               #E  + summary (available, expiring soon)
     path("comp-off/cancel/", CompOffCancelAPIView.as_view()),                                           #E  PENDING only
-    path("comp-off/list/", CompOffListAPIView.as_view()),                                               #A  scope: leave.view_team | leave.view_all
-    path("comp-off/review/", CompOffReviewAPIView.as_view()),                                           #A  perm: leave.approve | leave.approve_final (approval engine COMP_OFF) + scope, not own
+    path("comp-off/list/", CompOffListAPIView.as_view()),                                               #A #RM  scope: leave.view_team | leave.view_all  | reporting manager: own team (batch 32)
+    path("comp-off/review/", CompOffReviewAPIView.as_view()),                                           #A #RM  perm: leave.approve | leave.approve_final (approval engine COMP_OFF) + scope, not own  | reporting manager: own team (batch 32)
 ]

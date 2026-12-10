@@ -318,3 +318,85 @@ class CancelAPIView(ApprovalBaseAPIView):
                            (request.data.get("note") or "").strip() or "Withdrawn by the requester.")
         req.refresh_from_db()
         return self.ok("Request withdrawn.", _request_row(req))
+
+
+# =========================================================
+# TEAM APPROVALS AND REPORTING-MANAGER SETTINGS (batch 32)
+#   #RM #A team/pending/   first-step items waiting for me across the 8 team flows
+#   #RM #A team/summary/   counts only (home badge)
+#   #A     manager-settings/  perm settings.manage
+# =========================================================
+from common.permissions import RM_ELIGIBLE_CODES  # noqa: E402
+
+
+class TeamPendingAPIView(OrgAPIView):
+    """#RM #A First-step approvals waiting for me (reporting manager or role). Optional "modules": [...]."""
+    rm_codes = tuple(sorted(RM_ELIGIBLE_CODES))
+
+    def post(self, request):
+        from .team import FLOWS, team_pending
+        organization, err = get_user_organization(request)
+        if err:
+            return err
+        modules = request.data.get("modules") or None
+        if modules is not None:
+            valid = {f[0] for f in FLOWS}
+            if not isinstance(modules, list) or not set(modules) <= valid:
+                return self.fail("Validation failed.", {"modules": [f"List of {', '.join(sorted(valid))}."]})
+        data = team_pending(request, organization, modules)
+        body = self.ok("Team approvals fetched successfully.", data["items"])
+        body.data["total"], body.data["counts"] = data["total"], data["counts"]
+        return body
+
+
+class TeamSummaryAPIView(OrgAPIView):
+    """#RM #A Counts of first-step approvals waiting for me, per flow."""
+    rm_codes = tuple(sorted(RM_ELIGIBLE_CODES))
+
+    def post(self, request):
+        from .team import FLOWS, team_pending
+        organization, err = get_user_organization(request)
+        if err:
+            return err
+        data = team_pending(request, organization)
+        labels = {f[0]: f[1] for f in FLOWS}
+        return self.ok("Team approval counts fetched successfully.", {
+            "total": data["total"],
+            "counts": [{"module": m, "label": labels[m], "pending": n} for m, n in data["counts"].items()],
+        })
+
+
+class ManagerSettingsAPIView(ApprovalBaseAPIView):
+    """#A Reporting managers approve their team without a role: enabled, reach DIRECT | ALL_LEVELS."""
+    required_perms = ("settings.manage",)
+
+    def post(self, request):
+        from common.permissions import reporting_manager_settings
+        organization, err = get_user_organization(request)
+        if err:
+            return err
+        st = reporting_manager_settings(organization)
+        changed = []
+        if "enabled" in request.data:
+            v = self.parse_bool(request.data.get("enabled"))
+            if v is None:
+                return self.fail("Validation failed.", {"enabled": ["true or false."]})
+            st.enabled = v
+            changed.append("enabled")
+        if "reach" in request.data:
+            reach = str(request.data.get("reach") or "").upper()
+            if reach not in ("DIRECT", "ALL_LEVELS"):
+                return self.fail("Validation failed.", {"reach": ["Use DIRECT or ALL_LEVELS."]})
+            st.reach = reach
+            changed.append("reach")
+        if changed:
+            st.updated_by = request.user
+            st.save()
+            try:
+                log_activity(request=request, action="UPDATE", module="APPROVALS", object_type="ReportingManagerSettings",
+                             object_id=st.id, description=f"Reporting manager settings: {', '.join(changed)}")
+            except Exception:
+                pass
+        return self.ok("Reporting manager settings saved." if changed else "Reporting manager settings fetched.",
+                       {"enabled": st.enabled, "reach": st.reach, "updated_at": st.updated_at,
+                        "codes": sorted(RM_ELIGIBLE_CODES)})

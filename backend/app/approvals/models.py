@@ -105,3 +105,23 @@ class ApprovalAction(models.Model):
     class Meta:
         db_table = "approval_actions"
         ordering = ["at", "id"]
+
+
+class ReportingManagerSettings(models.Model):
+    """
+    Batch 32: reporting managers approve their team without an access role.
+    Applies only on endpoints marked #RM (first-step approval of the 8 team flows
+    and their lists / details). Roles keep working as before; the two add up.
+    """
+    REACH_CHOICES = [("DIRECT", "Direct reports only"), ("ALL_LEVELS", "Everyone below them")]
+
+    organization = models.OneToOneField("accounts.Organization", on_delete=models.CASCADE,
+                                        related_name="reporting_manager_settings")
+    enabled = models.BooleanField(default=True)
+    reach = models.CharField(max_length=12, choices=REACH_CHOICES, default="DIRECT")
+    updated_by = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, blank=True,
+                                   related_name="+")
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        db_table = "approval_reporting_manager_settings"

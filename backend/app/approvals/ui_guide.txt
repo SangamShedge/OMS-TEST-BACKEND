@@ -16,3 +16,18 @@ BATCH 29
     approval"). Add a switch "Owner can approve every stage" -> owner_override.
   - Inbox rows can now be GATEPASS / COMP_OFF / OPTIONAL_HOLIDAY; open the module
     screen (gate pass review, leave/comp-off/review, calendar/optional-holidays/review).
+
+BATCH 32 — REPORTING MANAGER (employee mobile app)
+  - accounts/my-profile -> "reporting_manager": {"enabled", "reach", "is_reporting_manager",
+    "direct_reports", "team_size", "pending_approvals", "rm_permissions"}.
+    is_reporting_manager false -> hide every manager page.
+  - "Team approvals": approvals/team/pending/ (tabs from "counts"); Approve / Reject = POST the row's
+    approve_request / reject_request to review_endpoint (add the note). Refresh after each action; with
+    2 levels the item leaves the list after the manager's step (HR finishes it).
+  - Home badge: approvals/team/summary/ total (or my-profile pending_approvals).
+  - "My team": employees/my-team/ (today's attendance / on leave). Team lists of the 8 flows can also be
+    opened with the existing list endpoints and "scope": "team".
+  - Show only tabs whose codes are in rm_permissions (plus role permissions for role holders).
+  - Excel export buttons: hide for managers without a role (403).
+  Admin website: Settings > Approvals: "Reporting managers approve their team" switch + reach
+  (approvals/manager-settings/).

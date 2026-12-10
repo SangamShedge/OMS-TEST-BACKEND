@@ -1468,3 +1468,11 @@ class OptionalHolidayReviewAPIView(RequiredPermsMixin, OptionalHolidayBase):
                 body=f"{sel.holiday.name} ({sel.holiday.date}) was {sel.status.lower()}. {note}".strip(),
                 reference_type="optional_holiday", reference_id=sel.id))
         return self.ok(f"Optional holiday {sel.status.lower()}.", _opt_row(sel))
+
+
+# =========================================================
+# Batch 32: reporting-manager rights (#RM). A reporting manager without a role
+# has these codes on these endpoints only, for their own team (common.permissions).
+# =========================================================
+OptionalHolidayListAPIView.rm_codes = ('leave.view_team',)
+OptionalHolidayReviewAPIView.rm_codes = ('leave.view_team', 'leave.approve')

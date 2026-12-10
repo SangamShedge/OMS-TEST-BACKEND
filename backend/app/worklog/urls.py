@@ -32,8 +32,8 @@ urlpatterns = [
     path("categories/create/", CategoryCreateAPIView.as_view()),               #A  perm: worklog.manage
     path("categories/update/", CategoryUpdateAPIView.as_view()),               #A  perm: worklog.manage
     path("categories/deactivate/", CategoryDeactivateAPIView.as_view()),       #A  perm: worklog.manage
-    path("list/", EntryListAPIView.as_view()),                                 #A  scope; format: json | xlsx
+    path("list/", EntryListAPIView.as_view()),                                 #A #RM  scope; format: json | xlsx  | reporting manager: own team (batch 32)
     path("summary/", EntrySummaryAPIView.as_view()),                           #A  scope; format: json | xlsx
-    path("detail/", EntryDetailAPIView.as_view()),                             #A  scope
-    path("review/", EntryReviewAPIView.as_view()),                             #A  perm: worklog.approve (in scope) | project head; not own
+    path("detail/", EntryDetailAPIView.as_view()),                             #A #RM  scope  | reporting manager: own team (batch 32)
+    path("review/", EntryReviewAPIView.as_view()),                             #A #RM  perm: worklog.approve (in scope) | project head; not own  | reporting manager: own team (batch 32)
 ]

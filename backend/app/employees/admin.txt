@@ -584,3 +584,7 @@ employees/list accepts optional "page", "page_size".
 
 BATCH 31: employees/detail gains "exit": {"id", "exit_type", "status", "submitted_on", "last_working_day",
 "settlement_status"} or null (latest exit that was not rejected / withdrawn). Exits: see app/exits/admin.txt.
+
+BATCH 32: "Reports to" now decides who approves first-step requests (see app/approvals/admin.txt,
+reporting managers). Keep it filled in; employees without a manager go to HR / the owner as before.
+employees/my-team/ (#E #RM) lists the people someone manages.

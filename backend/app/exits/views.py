@@ -765,3 +765,12 @@ class FnFStatementAPIView(FnFBase):
         except svc.ExitError as exc:
             return self.error(exc)
         return self.pdf(content, f"settlement_{ex.employee.employee_code}.pdf")
+
+
+# =========================================================
+# Batch 32: reporting-manager rights (#RM). A reporting manager without a role
+# has these codes on these endpoints only, for their own team (common.permissions).
+# =========================================================
+ExitListAPIView.rm_codes = ('employee.view_team', 'exit.approve')
+ExitDetailAPIView.rm_codes = ('employee.view_team', 'exit.approve')
+ExitReviewAPIView.rm_codes = ('employee.view_team', 'exit.approve')

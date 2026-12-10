@@ -3337,3 +3337,13 @@ class ShiftSwapRevokeAPIView(ShiftSwapBaseAPIView):
         self.send(self.users_of(swap.requester, swap.peer), "SHIFT_SWAP_CANCELLED", "Shift swap cancelled",
                   f"The shift swap for {self.label(swap)} was cancelled. Reason: {reason}", swap, "HIGH")
         return self.success("Shift swap cancelled.", self.data_for(swap))
+
+
+# =========================================================
+# Batch 32: reporting-manager rights (#RM). A reporting manager without a role
+# has these codes on these endpoints only, for their own team (common.permissions).
+# =========================================================
+AttendanceCorrectionListAPIView.rm_codes = ('attendance.view_team',)
+AttendanceCorrectionReviewAPIView.rm_codes = ('attendance.view_team', 'attendance.approve_correction')
+ShiftSwapListAPIView.rm_codes = ('attendance.view_team',)
+ShiftSwapReviewAPIView.rm_codes = ('attendance.view_team', 'attendance.approve_correction')

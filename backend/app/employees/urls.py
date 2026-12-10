@@ -12,6 +12,7 @@ from .views import (
     EmployeeDocumentUploadAPIView,
     EmployeeDocumentDeleteAPIView,
     MyEmployeeProfileAPIView,
+    MyTeamAPIView,
 )
 from .views import (
     DepartmentListAPIView, DepartmentCreateAPIView, DepartmentUpdateAPIView, DepartmentDeactivateAPIView,
@@ -48,6 +49,7 @@ urlpatterns = [
     # EMPLOYEE SELF-SERVICE
     # =====================================================
     path("my-profile/", MyEmployeeProfileAPIView.as_view(), name="employee-my-profile"),                       #E
+    path("my-team/", MyTeamAPIView.as_view(), name="employee-my-team"),                                         #E #RM  people I manage (basic details + today)
 
     # =====================================================
     # ORGANIZATION MASTERS (batch 1)

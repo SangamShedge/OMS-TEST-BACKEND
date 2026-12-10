@@ -661,7 +661,34 @@ def build_access_profile(request, user):
         if employee.access_role and employee.access_role.is_active:
             profile["access_role"] = ref(employee.access_role)
 
+    # Batch 32: reporting manager block (the app shows manager pages only when is_reporting_manager).
+    profile["reporting_manager"] = _reporting_manager_block(request, organization, employee)
     return profile
+
+
+def _reporting_manager_block(request, organization, employee):
+    from common.permissions import RM_ELIGIBLE_CODES, reporting_manager
+    block = {"enabled": False, "reach": "DIRECT", "is_reporting_manager": False, "direct_reports": 0,
+             "team_size": 0, "pending_approvals": 0, "rm_permissions": []}
+    try:
+        info = reporting_manager(request, organization)
+        block["enabled"], block["reach"] = info["enabled"], info["reach"]
+        if employee is None:
+            return block
+        from app.employees.models import Employee
+        block["direct_reports"] = Employee.objects.filter(organization=organization, reports_to=employee,
+                                                          is_active=True).exclude(pk=employee.pk).count()
+        block["team_size"] = max(len(info["team_ids"]) - 1, 0) if info["active"] else 0
+        block["is_reporting_manager"] = bool(info["active"])
+        if info["active"]:
+            from app.approvals.team import team_pending
+            block["pending_approvals"] = team_pending(request, organization)["total"]
+            from common.permissions import get_permission_codes, role_covers_flow
+            role = set(get_permission_codes(request.user, organization))
+            block["rm_permissions"] = sorted(c for c in RM_ELIGIBLE_CODES if not role_covers_flow(role, c))
+    except Exception:
+        pass
+    return block
 
 
 class MyProfileUpdateAPIView(APIView):
@@ -2634,3 +2661,7 @@ class LogoutAllAPIView(APIView):
             "data": {"sessions_ended": sessions, "devices_signed_out": devices},
         }, status=status.HTTP_200_OK)
 
+
+# Batch 32: lets my-profile count the team approvals a reporting manager may act on.
+from common.permissions import RM_ELIGIBLE_CODES as _RM_CODES  # noqa: E402
+MyProfileAPIView.rm_codes = tuple(sorted(_RM_CODES))

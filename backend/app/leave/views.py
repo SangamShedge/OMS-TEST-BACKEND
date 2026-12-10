@@ -1350,3 +1350,13 @@ class CompOffReviewAPIView(CompOffBaseAPIView):
                 reference_type="comp_off_request", reference_id=req.id))
         return self.success("Comp-off approved and credited." if approve else "Comp-off rejected.",
                             _comp_off_row(req))
+
+
+# =========================================================
+# Batch 32: reporting-manager rights (#RM). A reporting manager without a role
+# has these codes on these endpoints only, for their own team (common.permissions).
+# =========================================================
+OrganizationLeaveApplicationListAPIView.rm_codes = ('leave.view_team',)
+LeaveApplicationReviewAPIView.rm_codes = ('leave.view_team', 'leave.approve')
+CompOffListAPIView.rm_codes = ('leave.view_team',)
+CompOffReviewAPIView.rm_codes = ('leave.view_team', 'leave.approve')

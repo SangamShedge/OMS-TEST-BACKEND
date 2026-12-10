@@ -42,3 +42,8 @@ RULES TO SHOW IN UI
   - accounts.Role has only Admin (owner) and Employee. Job access = access role.
   - A replaced owner becomes Employee.
   - Names are unique per organization (case-insensitive): show errors.name.
+
+BATCH 32
+  - Use my-profile "reporting_manager.is_reporting_manager" to show the manager section (Team approvals,
+    My team, badge from pending_approvals). Do not add rm_permissions to the role permission checks of
+    admin screens: they apply only to endpoints tagged #RM.

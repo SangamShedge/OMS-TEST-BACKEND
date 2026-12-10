@@ -18,10 +18,10 @@ urlpatterns = [
     path("my/withdraw/", MyWithdrawAPIView.as_view()),          #E  PENDING only
     path("my/settlement/", MySettlementAPIView.as_view()),      #E  PDF, once approved
 
-    path("list/", ExitListAPIView.as_view()),                   #A  perm: exit.approve, exit.approve_final, exit.manage, fnf.manage, fnf.approve (any) + scope
-    path("detail/", ExitDetailAPIView.as_view()),               #A  same
+    path("list/", ExitListAPIView.as_view()),                   #A #RM  perm: exit.approve, exit.approve_final, exit.manage, fnf.manage, fnf.approve (any) + scope  | reporting manager: own team (batch 32)
+    path("detail/", ExitDetailAPIView.as_view()),               #A #RM  same  | reporting manager: own team (batch 32)
     path("initiate/", ExitInitiateAPIView.as_view()),           #A  perm: exit.manage  (approve_now optional)
-    path("review/", ExitReviewAPIView.as_view()),               #A  perm: exit.approve | exit.approve_final (approval engine EXIT) + scope, not own
+    path("review/", ExitReviewAPIView.as_view()),               #A #RM  perm: exit.approve | exit.approve_final (approval engine EXIT) + scope, not own  | reporting manager: own team (batch 32)
     path("update/", ExitUpdateAPIView.as_view()),               #A  perm: exit.manage
     path("withdraw/", ExitWithdrawAPIView.as_view()),           #A  perm: exit.manage  pending, or approved before the last day
     path("complete/", ExitCompleteAPIView.as_view()),           #A  perm: exit.manage

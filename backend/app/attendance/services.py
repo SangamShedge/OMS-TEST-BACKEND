@@ -28,9 +28,13 @@ from .face_recognition_service import (
 # =========================================================
 
 def get_attendance_settings(organization):
-    settings_obj, _ = AttendanceSettings.objects.get_or_create(
+    settings_obj, created = AttendanceSettings.objects.get_or_create(
         organization=organization
     )
+    if created:
+        # Batch 32 fix: a new row keeps its string defaults ("09:00") until reloaded,
+        # which broke shift times for employees without a shift.
+        settings_obj.refresh_from_db()
     return settings_obj
 
 

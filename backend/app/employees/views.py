@@ -1940,3 +1940,59 @@ class ProbationExtendAPIView(_ProbationBase):
                                                  reference_type="employee", reference_id=employee.id))
         employee.refresh_from_db()
         return self.ok("Probation extended.", _probation_row(employee, tz.localdate()))
+
+
+# =========================================================
+# MY TEAM (batch 32)  #E #RM  the people I manage (reporting line)
+# =========================================================
+class MyTeamAPIView(OrgAPIView):
+    """
+    #E #RM People reporting to me (direct, or everyone below when the reach is ALL_LEVELS),
+    basic details only, with today's attendance / leave. Empty list when I manage nobody
+    or reporting-manager rights are switched off.
+    """
+
+    def post(self, request):
+        from common.permissions import reporting_manager
+        from django.utils import timezone as tz
+        organization, err = get_user_organization(request)
+        if err:
+            return err
+        info = reporting_manager(request, organization)
+        me = info["employee"]
+        if me is None:
+            return self.fail("No active employee profile is linked to this user.", http_status=status.HTTP_404_NOT_FOUND)
+        body = self.ok("Your team fetched successfully.", [])
+        body.data.update({"count": 0, "enabled": info["enabled"], "reach": info["reach"]})
+        if not info["active"]:
+            return body
+        ids = [i for i in info["team_ids"] if i != me.id]
+        today = tz.localdate()
+        team = (Employee.objects.filter(id__in=ids, organization=organization, is_active=True)
+                .select_related("designation_ref", "department_ref").order_by("first_name", "last_name"))
+        from app.attendance.models import AttendanceRecord
+        from app.leave.models import LeaveApplication
+        att = {r.employee_id: r.status for r in AttendanceRecord.objects.filter(
+            organization=organization, employee_id__in=ids, work_date=today)}
+        on_leave = set(LeaveApplication.objects.filter(organization=organization, employee_id__in=ids, status="APPROVED",
+                                                       start_date__lte=today, end_date__gte=today)
+                       .values_list("employee_id", flat=True))
+        rows = []
+        for e in team:
+            photo = None
+            if e.profile_photo:
+                try:
+                    from common.s3_utils import get_s3_file_url
+                    photo = get_s3_file_url(e.profile_photo.name)
+                except Exception:
+                    photo = None
+            rows.append({
+                "id": e.id, "employee_code": e.employee_code,
+                "name": " ".join(p for p in (e.first_name, e.middle_name, e.last_name) if p),
+                "designation": e.designation_ref.name if e.designation_ref_id else e.designation,
+                "department": e.department_ref.name if e.department_ref_id else e.department,
+                "profile_photo": photo, "is_direct": e.reports_to_id == me.id,
+                "today": {"attendance_status": att.get(e.id), "on_leave": e.id in on_leave},
+            })
+        body.data["data"], body.data["count"] = rows, len(rows)
+        return body
