@@ -106,3 +106,4 @@ pip-wheel-metadata/
 # ARCHIVES / COMPRESSED FILES
 # ==============================
 *.zip
+celerybeat-schedule*

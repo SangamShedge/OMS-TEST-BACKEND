@@ -22,7 +22,8 @@ from .providers.base import ProviderError
 
 logger = logging.getLogger(__name__)
 S = DisbursementAttempt.Status
-OPEN = (S.RESERVED, S.PENDING, S.UNKNOWN, S.REVIEW_REQUIRED)
+# AWAITING_APPROVAL holds the amount too (batch 28), so nobody can pay it twice meanwhile.
+OPEN = (S.RESERVED, S.PENDING, S.UNKNOWN, S.REVIEW_REQUIRED, S.AWAITING_APPROVAL)
 SOURCE_PERMISSIONS = {
     "SALARY": "payroll.finalize",
     "EXPENSE": "expense.manage",
@@ -118,7 +119,7 @@ def get_payable_and_beneficiary(request, organization, kind, source, mode):
 
 
 @transaction.atomic
-def reserve(request, organization, data, key):
+def reserve(request, organization, data, key, hold=False):
     lock_organization(organization.id)
     kind = data["source_type"]
     if not has_perm(request, organization, SOURCE_PERMISSIONS[kind]):
@@ -157,6 +158,7 @@ def reserve(request, organization, data, key):
         organization=organization, configuration=configuration, requested_by=request.user,
         source_type=kind, source_id=source.pk, amount=amount, requested_amount=requested,
         payment_mode=data["payment_mode"], idempotency_key=key, encrypted_beneficiary=encrypted_beneficiary,
+        status=S.AWAITING_APPROVAL if hold else S.RESERVED,
     )
     log_activity(request=request, module="DISBURSEMENTS", action="CREATE",
                  object_type="DisbursementAttempt", object_id=attempt.pk, description="Payout reserved.")
@@ -370,3 +372,32 @@ def resolve_review(request, organization, attempt_id, outcome, reason, reference
                  new_data={"status": outcome, "reason": reason, "reference": reference, "erp": changed})
     return attempt, changed
 
+
+
+# =========================================================
+# MAKER-CHECKER (batch 28)
+# =========================================================
+
+def release_held(request, organization, attempt_id, approve):
+    """
+    Checker decision on a payout held for approval: approve -> RESERVED and
+    submitted (Celery or inline, as usual); reject -> CANCELLED (amount free again).
+    """
+    attempt = DisbursementAttempt.objects.select_for_update().filter(
+        pk=attempt_id, organization=organization).first()
+    if attempt is None:
+        raise ValidationError("Payout not found.")
+    if attempt.status != S.AWAITING_APPROVAL:
+        raise ValidationError(f"This payout is {attempt.status}, not waiting for approval.")
+    if not has_perm(request, organization, SOURCE_PERMISSIONS[attempt.source_type]):
+        raise PermissionDenied("You do not have permission to pay this source.")
+    if approve:
+        attempt.status = S.RESERVED
+        attempt.save(update_fields=["status", "updated_at"])
+        transaction.on_commit(lambda: enqueue(attempt.pk))
+    else:
+        attempt.status = S.CANCELLED
+        attempt.save(update_fields=["status", "updated_at"])
+    log_activity(request=request, module="DISBURSEMENTS", action="UPDATE", object_type="DisbursementAttempt",
+                 object_id=attempt.pk, description=f"Payout {'approved' if approve else 'rejected'} by checker.")
+    return attempt

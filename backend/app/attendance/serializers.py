@@ -1,4 +1,5 @@
 from rest_framework import serializers
+from app.approvals.engine import ApprovalBlockMixin
 from datetime import date
 from django.db.models import Q
 from django.utils import timezone
@@ -436,7 +437,16 @@ class AttendanceRecordSerializer(serializers.ModelSerializer):
 # ATTENDANCE CORRECTION
 # =========================================================
 
-class AttendanceCorrectionSerializer(serializers.ModelSerializer):
+class AttendanceCorrectionSerializer(ApprovalBlockMixin, serializers.ModelSerializer):
+    # Batch 28: approval block (levels / current stage / stages).
+    approval_module = "ATTENDANCE_REQUEST"
+    approval = serializers.SerializerMethodField()
+
+    def approval_org(self, obj):
+        return obj.attendance.organization
+
+    def approval_key(self, obj):
+        return correction_approval_key(obj)
 
     employee_name = serializers.SerializerMethodField()
     employee_code = serializers.CharField(
@@ -451,6 +461,7 @@ class AttendanceCorrectionSerializer(serializers.ModelSerializer):
     class Meta:
         model = AttendanceCorrection
         fields = [
+            "approval",
             "id",
             "attendance",
             "work_date",
@@ -645,7 +656,10 @@ class KioskPunchRequestSerializer(AttendancePunchRequestSerializer):
 # SHIFT SWAP (batch 25)
 # =========================================================
 
-class ShiftSwapRequestSerializer(serializers.ModelSerializer):
+class ShiftSwapRequestSerializer(ApprovalBlockMixin, serializers.ModelSerializer):
+    # Batch 28: approval block (levels / current stage / stages).
+    approval_module = "SHIFT_SWAP"
+    approval = serializers.SerializerMethodField()
     """
     context: "viewer" = Employee of the caller (adds direction / can_* flags
     for the employee screens), optional.
@@ -664,6 +678,7 @@ class ShiftSwapRequestSerializer(serializers.ModelSerializer):
     class Meta:
         model = ShiftSwapRequest
         fields = [
+            "approval",
             "id", "swap_date", "status", "status_display",
             "requester", "peer", "requester_shift", "peer_shift",
             "reason", "peer_note", "peer_responded_at",
@@ -734,3 +749,11 @@ class ShiftSwapRequestSerializer(serializers.ModelSerializer):
         if obj.status == "PENDING_APPROVAL":
             return vid in (obj.requester_id, obj.peer_id)
         return False
+
+
+def correction_approval_key(correction):
+    """Batch 28: a missed-day pair (no punches yet) shares one approval request."""
+    att = correction.attendance
+    if correction.field_name in ("CHECK_IN", "CHECK_OUT") and not att.check_in and not att.check_out:
+        return f"A{att.id}"
+    return str(correction.pk)

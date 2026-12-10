@@ -399,6 +399,8 @@ def withdraw_entry(organization, employee, entry_id, user):
     entry.status, entry.submitted_at = "DRAFT", None
     entry.save(update_fields=["status", "submitted_at", "updated_at"])
     _history(entry, "WITHDRAWN", "SUBMITTED", "DRAFT", user)
+    from app.approvals import engine as approvals
+    approvals.cancel_open(organization, "WORKLOG", entry.id, user, "Withdrawn by the employee.")
     return entry
 
 
@@ -450,12 +452,28 @@ def visible_queryset(request, organization, requested_scope=None):
 
 
 def reviewer_role(request, organization, entry, scope=None, heads=None):
-    """'APPROVER' / 'PROJECT_HEAD' when the caller may verify `entry`, else None."""
+    """
+    'APPROVER' / 'PROJECT_HEAD' when the caller may verify `entry` as the usual
+    approver, 'FINAL' when the entry waits for the final approver (batch 28,
+    2 levels) and the caller is one, else None.
+    """
     from common.permissions import get_user_employee, has_perm, resolve_scope
+    from app.approvals import engine as approvals
 
     me = get_user_employee(request.user, organization)
     if me is not None and me.id == entry.employee_id:
         return None
+    if entry.status == "SUBMITTED":
+        req = approvals.open_request(organization, "WORKLOG", entry.id)
+        if req is not None and req.current_stage == 2:
+            try:
+                if has_perm(request, organization, "worklog.approve_final") and \
+                        approvals._in_final_scope(request, organization, "WORKLOG", entry.employee) and \
+                        (approvals._stage1_by(req) != request.user.id or organization.owner_id == request.user.id):
+                    return "FINAL"
+            except Exception:
+                return None
+            return None
     if has_perm(request, organization, "worklog.approve"):
         if scope is None:
             scope, _err = resolve_scope(request, organization, None, self_code=None,
@@ -490,7 +508,8 @@ def review_entries(request, organization, entry_ids, action, comment, user):
     entries = {e.id: e for e in WorkEntry.objects.select_for_update().filter(
         organization=organization, id__in=[i for i in entry_ids if isinstance(i, int)])
         .select_related("employee", "employee__user")}
-    done, skipped = [], []
+    from app.approvals import engine as approvals
+    done, skipped, advanced = [], [], []
     now = timezone.now()
     for raw in entry_ids:
         e = entries.get(raw) if isinstance(raw, int) else None
@@ -504,13 +523,31 @@ def review_entries(request, organization, entry_ids, action, comment, user):
         if e.status != "SUBMITTED":
             skipped.append({"entry_id": e.id, "reason": f"Entry is {e.get_status_display().lower()}, not submitted."})
             continue
+        # Batch 28: approval engine (1 or 2 levels).
+        try:
+            gate = approvals.review_gate(
+                request, organization, "WORKLOG", e.id, employee=e.employee, approve=(action == "APPROVE"),
+                note=comment, summary=f"{e.employee.employee_code}: {e.title} ({e.work_date})",
+                stage1_ok=role in ("APPROVER", "PROJECT_HEAD"),
+            )
+        except approvals.ApprovalError as exc:
+            skipped.append({"entry_id": e.id, "reason": str(exc)})
+            continue
+        if not gate.final:
+            approvals.notify_final_approvers(organization, gate.request, e.employee)
+            _history(e, "STAGE1_APPROVED", "SUBMITTED", "SUBMITTED", user, comment)
+            advanced.append(e)
+            continue
+        if role == "FINAL":
+            role = "APPROVER"
         to = "APPROVED" if action == "APPROVE" else "RETURNED"
         e.status, e.reviewed_by, e.reviewed_at = to, user, now
         e.review_comment, e.reviewer_role = (comment or "").strip(), role
         e.save(update_fields=["status", "reviewed_by", "reviewed_at", "review_comment", "reviewer_role", "updated_at"])
         _history(e, to, "SUBMITTED", to, user, comment)
+        gate.close()
         done.append(e)
-    return {"done": done, "skipped": skipped}
+    return {"done": done, "skipped": skipped, "advanced": advanced}
 
 
 def approvers_for(organization, entry):

@@ -1,0 +1,282 @@
+"""
+Approval workflows API (batch 28). All POST.
+
+  #A workflows/   perm settings.manage           get (empty body) / set {"module", "levels"}
+  #A inbox/       any approver                   requests waiting for MY final / checker decision
+  #A detail/      approver or requester           {"request_id"} -> request + actions
+  #A review/      maker-checker modules only      {"request_id", "approve", "note"}
+  #A cancel/      the maker (or owner)            {"request_id", "note"}
+Stage 1 of leave / reimbursement / attendance / shift swap / work diary still
+goes through each module's own review endpoint; stage 2 can too.
+"""
+from django.db import transaction
+from rest_framework import status
+
+from app.audit.services import log_activity
+from common.permissions import OrgAPIView, RequiredPermsMixin, get_user_employee, has_perm
+from common.services import get_user_organization
+
+from . import engine
+from .models import ApprovalRequest, ApprovalWorkflow
+
+
+def _request_row(req, can_act=None):
+    emp = req.employee
+    cfg = engine.MODULES[req.module]
+    return {
+        "request_id": req.id, "module": req.module, "module_label": cfg["label"], "object_key": req.object_key,
+        "summary": req.summary,
+        "employee": {"id": emp.id, "employee_code": emp.employee_code,
+                     "name": f"{emp.first_name} {emp.last_name or ''}".strip()} if emp else None,
+        "requested_by_name": engine._name(req.requested_by), "maker_checker": bool(cfg.get("maker_checker")),
+        "review_endpoint": "approvals/review/" if cfg.get("maker_checker") else _module_endpoint(req.module),
+        "approval": engine.describe(req), "can_act": can_act, "created_at": req.created_at,
+    }
+
+
+def _module_endpoint(module):
+    return {"LEAVE": "leave/applications/review/", "REIMBURSEMENT": "expenses/reimbursements/review/",
+            "ATTENDANCE_REQUEST": "attendance/corrections/review/", "SHIFT_SWAP": "attendance/shift-swaps/review/",
+            "WORKLOG": "worklog/review/"}.get(module)
+
+
+def _still_pending(req):
+    """Drop requests whose record is no longer waiting (cancelled, expired ...)."""
+    key = req.object_key
+    try:
+        if req.module == "LEAVE":
+            from app.leave.models import LeaveApplication
+            return LeaveApplication.objects.filter(id=int(key), status="PENDING").exists()
+        if req.module == "REIMBURSEMENT":
+            from app.expenses.models import EmployeeReimbursement
+            return EmployeeReimbursement.objects.filter(id=int(key), status="PENDING", is_active=True).exists()
+        if req.module == "ATTENDANCE_REQUEST":
+            from app.attendance.models import AttendanceCorrection
+            if key.startswith("A"):
+                return AttendanceCorrection.objects.filter(attendance_id=int(key[1:]), status="PENDING").exists()
+            return AttendanceCorrection.objects.filter(id=int(key), status="PENDING").exists()
+        if req.module == "SHIFT_SWAP":
+            from app.attendance.models import ShiftSwapRequest
+            return ShiftSwapRequest.objects.filter(id=int(key), status="PENDING_APPROVAL").exists()
+        if req.module == "WORKLOG":
+            from app.worklog.models import WorkEntry
+            return WorkEntry.objects.filter(id=int(key), status="SUBMITTED").exists()
+        if req.module == "PAYROLL_FINALIZE":
+            from app.payroll.models import PayrollRun
+            return PayrollRun.objects.filter(id=int(key), status="GENERATED").exists()
+        if req.module == "PAYOUT":
+            from app.disbursements.models import DisbursementAttempt
+            return DisbursementAttempt.objects.filter(pk=key, status="AWAITING_APPROVAL").exists()
+    except (TypeError, ValueError):
+        return False
+    return True
+
+
+class ApprovalBaseAPIView(RequiredPermsMixin, OrgAPIView):
+    def org(self, request):
+        return get_user_organization(request)
+
+
+class WorkflowAPIView(ApprovalBaseAPIView):
+    """#A Get every module's levels (empty body) or set one: {"module": "LEAVE", "levels": 2}."""
+    required_perms = ("settings.manage",)
+
+    def post(self, request):
+        organization, err = self.org(request)
+        if err:
+            return err
+        module = request.data.get("module")
+        if module is not None:
+            if module not in engine.MODULES:
+                return self.fail("Validation failed.", {"module": [f"Use one of {', '.join(engine.MODULES)}."]})
+            try:
+                levels = int(request.data.get("levels"))
+            except (TypeError, ValueError):
+                levels = None
+            if levels not in (1, 2):
+                return self.fail("Validation failed.", {"levels": ["Use 1 or 2."]})
+            wf, _ = ApprovalWorkflow.objects.get_or_create(organization=organization, module=module)
+            old = wf.levels
+            wf.levels, wf.updated_by = levels, request.user
+            wf.save()
+            try:
+                log_activity(request=request, action="UPDATE", module="APPROVALS", object_type="ApprovalWorkflow",
+                             object_id=wf.id, description=f"{module} approval levels {old} -> {levels}.",
+                             old_data={"levels": old}, new_data={"levels": levels})
+            except Exception:
+                pass
+        current = {w.module: w for w in ApprovalWorkflow.objects.filter(organization=organization)}
+        rows = []
+        for key, cfg in engine.MODULES.items():
+            w = current.get(key)
+            rows.append({
+                "module": key, "label": dict(ApprovalWorkflow.MODULE_CHOICES)[key],
+                "levels": w.levels if w else 1, "maker_checker": bool(cfg.get("maker_checker")),
+                "stage1_permission": list(cfg["stage1"]), "final_permission": cfg["final"],
+                "final_approver": cfg["final_label"],
+                "updated_at": w.updated_at if w else None,
+            })
+        msg = "Approval workflow updated. Requests already in progress keep their levels." if module \
+            else "Approval workflows fetched successfully."
+        return self.ok(msg, rows)
+
+
+class InboxAPIView(ApprovalBaseAPIView):
+    """#A Requests waiting for MY decision at the final / checker stage."""
+
+    def post(self, request):
+        organization, err = self.org(request)
+        if err:
+            return err
+        module = request.data.get("module")
+        qs = ApprovalRequest.objects.filter(organization=organization, status="PENDING", current_stage=2) \
+            .select_related("employee", "requested_by").prefetch_related("actions__by").order_by("created_at")
+        if module:
+            qs = qs.filter(module=module)
+        mine = []
+        owner = organization.owner_id == request.user.id
+        me = get_user_employee(request.user, organization)
+        for req in qs[:500]:
+            if not _still_pending(req):
+                engine.cancel_open(organization, req.module, req.object_key, None, "Record no longer pending.")
+                continue
+            cfg = engine.MODULES[req.module]
+            if not (owner or has_perm(request, organization, cfg["final"])):
+                continue
+            if not owner and (req.requested_by_id == request.user.id or engine._stage1_by(req) == request.user.id):
+                continue
+            if me is not None and req.employee_id == me.id:
+                continue
+            if not engine._in_final_scope(request, organization, req.module, req.employee):
+                continue
+            mine.append(_request_row(req, True))
+        return self.ok("Approvals waiting for you fetched successfully.", mine)
+
+
+class DetailAPIView(ApprovalBaseAPIView):
+    """#A One request with every action (the maker, an approver, or a final approver)."""
+
+    def post(self, request):
+        organization, err = self.org(request)
+        if err:
+            return err
+        req = ApprovalRequest.objects.filter(id=request.data.get("request_id") or 0, organization=organization) \
+            .select_related("employee", "requested_by").first()
+        if req is None:
+            return self.fail("Approval request not found.", http_status=status.HTTP_404_NOT_FOUND)
+        cfg = engine.MODULES[req.module]
+        allowed = organization.owner_id == request.user.id or req.requested_by_id == request.user.id or \
+            has_perm(request, organization, cfg["final"]) or any(has_perm(request, organization, c) for c in cfg["stage1"])
+        if not allowed:
+            return self.fail("Approval request not found.", http_status=status.HTTP_404_NOT_FOUND)
+        row = _request_row(req)
+        row["actions"] = [{"stage": a.stage, "action": a.action, "note": a.note, "by_name": engine._name(a.by),
+                           "at": a.at} for a in req.actions.select_related("by")]
+        row["payload"] = req.payload
+        return self.ok("Approval request fetched successfully.", row)
+
+
+class ReviewAPIView(ApprovalBaseAPIView):
+    """#A Checker decision for maker-checker modules (payroll finalisation, payouts)."""
+
+    @transaction.atomic
+    def post(self, request):
+        organization, err = self.org(request)
+        if err:
+            return err
+        approve = request.data.get("approve")
+        if not isinstance(approve, bool):
+            return self.fail("Validation failed.", {"approve": ["Send true or false."]})
+        req = ApprovalRequest.objects.select_for_update().filter(
+            id=request.data.get("request_id") or 0, organization=organization).first()
+        if req is None:
+            return self.fail("Approval request not found.", http_status=status.HTTP_404_NOT_FOUND)
+        if req.module not in engine.MAKER_CHECKER_MODULES:
+            return self.fail(f"Review this in {_module_endpoint(req.module)}.")
+        if req.status != "PENDING":
+            return self.fail(f"This request is already {req.status.lower()}.")
+        note = (request.data.get("note") or "").strip()
+        if not approve and not note:
+            return self.fail("Validation failed.", {"note": ["Give a reason for rejecting."]})
+        try:
+            engine.checker_allowed(request, organization, req)
+        except engine.ApprovalError as exc:
+            return self.fail(str(exc), http_status=exc.http_status)
+
+        sid = transaction.savepoint()
+        try:
+            if req.module == "PAYROLL_FINALIZE":
+                from app.payroll.models import PayrollRun
+                from app.payroll.serializers import PayrollRunSerializer
+                from app.payroll.views import confirm_payroll_finalize, notify_payroll_finalized
+                run = PayrollRun.objects.get(id=int(req.object_key), organization=organization)
+                if approve:
+                    run = confirm_payroll_finalize(request, organization, run, req)
+                    notify_payroll_finalized(run)
+                    data, msg = PayrollRunSerializer(run).data, "Payroll finalized."
+                else:
+                    engine.checker_decide(request, req, False, note)
+                    data, msg = PayrollRunSerializer(run).data, "Finalisation request rejected."
+            else:
+                from app.disbursements.services import release_held
+                from app.disbursements.views import serialize_attempt
+                attempt = release_held(request, organization, req.object_key, approve)
+                engine.checker_decide(request, req, approve, note)
+                attempt.refresh_from_db()
+                data = serialize_attempt(attempt)
+                msg = "Payout approved and sent for processing." if approve else "Payout rejected; amount released."
+        except engine.ApprovalError as exc:
+            transaction.savepoint_rollback(sid)
+            return self.fail(str(exc), http_status=exc.http_status)
+        except ValueError as exc:
+            if "changed after finalisation" in str(exc):
+                transaction.savepoint_commit(sid)
+            else:
+                transaction.savepoint_rollback(sid)
+            return self.fail(str(exc))
+        except Exception as exc:     # DRF validation / permission errors from the payout service
+            transaction.savepoint_rollback(sid)
+            detail = getattr(exc, "detail", None)
+            return self.fail(str(detail) if detail else "Unable to complete the approval.",
+                             http_status=getattr(exc, "status_code", 400))
+        self._notify_maker(req, approve, note)
+        return self.ok(msg, data)
+
+    @staticmethod
+    def _notify_maker(req, approve, note):
+        if not req.requested_by_id:
+            return
+        from app.communications.notification_service import notify
+        cfg = engine.MODULES[req.module]
+        body = f"{req.summary}: {'approved' if approve else 'rejected'}." + (f" {note}" if note else "")
+        transaction.on_commit(lambda: notify(users=[req.requested_by], event_code="APPROVAL_DECIDED",
+                                             title=f"{cfg['label']} {'approved' if approve else 'rejected'}",
+                                             body=body, reference_type="approval_request", reference_id=req.id))
+
+
+class CancelAPIView(ApprovalBaseAPIView):
+    """#A The maker withdraws a maker-checker request (payout amount is released)."""
+
+    @transaction.atomic
+    def post(self, request):
+        organization, err = self.org(request)
+        if err:
+            return err
+        req = ApprovalRequest.objects.select_for_update().filter(
+            id=request.data.get("request_id") or 0, organization=organization).first()
+        if req is None:
+            return self.fail("Approval request not found.", http_status=status.HTTP_404_NOT_FOUND)
+        if req.module not in engine.MAKER_CHECKER_MODULES:
+            return self.fail("Only payroll finalisation and payout requests can be withdrawn here.")
+        if req.status != "PENDING":
+            return self.fail(f"This request is already {req.status.lower()}.")
+        if req.requested_by_id != request.user.id and organization.owner_id != request.user.id:
+            return self.fail("Only the person who asked can withdraw this request.", http_status=403)
+        if req.module == "PAYOUT":
+            from app.disbursements.models import DisbursementAttempt
+            DisbursementAttempt.objects.filter(pk=req.object_key, organization=organization,
+                                               status="AWAITING_APPROVAL").update(status="CANCELLED")
+        engine.cancel_open(organization, req.module, req.object_key, request.user,
+                           (request.data.get("note") or "").strip() or "Withdrawn by the requester.")
+        req.refresh_from_db()
+        return self.ok("Request withdrawn.", _request_row(req))

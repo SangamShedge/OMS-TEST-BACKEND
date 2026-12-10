@@ -94,3 +94,11 @@ Reports: reports/worklog/ (perm worklog.view_all | view_team) with
 view entries | summary, status, employee_id, category_id, project_id,
 department_id, branch_id, off_day_only, search, format json | xlsx.
 Notifications reference_type "work_entry", reference_id = entry id.
+
+
+APPROVAL WORKFLOWS (batch 28)
+  With the module at 2 levels (approvals/workflows/) the review endpoint is
+  called twice: stage 1 by the usual approver, then by the final approver
+  (a different person). Request bodies are unchanged; responses gain an
+  "approval" block and the first approve keeps the record pending. Full
+  details: app/approvals/admin.txt.

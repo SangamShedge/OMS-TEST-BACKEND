@@ -2527,3 +2527,10 @@ payroll/calculator/: request unchanged; the late / overtime offset applies to
 the late_minutes and overtime_hours sent. settings_used gains
 "adjust_late_with_overtime". The weekly-off credit does not apply there
 (absent days are typed in directly).
+
+MAKER-CHECKER (batch 28)
+  approvals/workflows/ {"module": "PAYROLL_FINALIZE", "levels": 2}: runs/finalize/
+  by one person only requests finalisation (run stays GENERATED, response message
+  "Finalisation requested..."); another person with payroll.finalize calls
+  runs/finalize/ again or approvals/review/ to finalise. PayrollRun responses gain
+  "approval". Details: app/approvals/admin.txt.

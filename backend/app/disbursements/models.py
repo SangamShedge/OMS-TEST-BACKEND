@@ -32,6 +32,9 @@ class DisbursementAttempt(models.Model):
         SUCCEEDED = "SUCCEEDED"
         FAILED = "FAILED"
         REVIEW_REQUIRED = "REVIEW_REQUIRED"
+        # Batch 28 maker-checker: reserved but not sent until a second person approves.
+        AWAITING_APPROVAL = "AWAITING_APPROVAL"
+        CANCELLED = "CANCELLED"
 
     id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
     organization = models.ForeignKey("accounts.Organization", on_delete=models.PROTECT)

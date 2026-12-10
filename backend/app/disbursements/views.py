@@ -59,7 +59,29 @@ def serialize_attempt(attempt):
         "provider_reference": payment.provider_reference if payment else "",
         "created_at": attempt.created_at.isoformat() if attempt.created_at else None,
         "updated_at": attempt.updated_at.isoformat() if attempt.updated_at else None,
+        "approval": _payout_approval(attempt),
     }
+
+
+def _payout_approval(attempt):
+    """Batch 28: maker-checker block; null for payouts that never needed it."""
+    from app.approvals import engine as approvals
+    from app.approvals.models import ApprovalRequest
+    req = (ApprovalRequest.objects.filter(organization_id=attempt.organization_id, module="PAYOUT",
+                                          object_key=str(attempt.pk)).prefetch_related("actions__by")
+           .order_by("-id").first())
+    return approvals.describe(req) if req else None
+
+
+def _hold_for_checker(request, organization, attempt):
+    from app.approvals import engine as approvals
+    req, _ = approvals.maker_request(
+        request, organization, "PAYOUT", attempt.pk,
+        summary=f"{attempt.source_type} {attempt.source_id}: INR {attempt.amount} ({attempt.payment_mode})",
+        payload={"source_type": attempt.source_type, "source_id": attempt.source_id, "amount": str(attempt.amount)},
+    )
+    approvals.notify_final_approvers(organization, req)
+    return req
 
 
 class DisbursementAPIView(RequiredPermsMixin, APIView):
@@ -150,13 +172,20 @@ class InitiateDisbursementAPIView(DisbursementAPIView):
             key = UUID(request.headers.get("Idempotency-Key", ""))
         except ValueError as exc:
             raise ValidationError("Idempotency-Key must be a UUID.") from exc
-        attempt, created = reserve(request, organization, serializer.validated_data, key)
-        if created:
+        from app.approvals import engine as approvals
+        hold = approvals.levels_for(organization, "PAYOUT") >= 2
+        with transaction.atomic():
+            attempt, created = reserve(request, organization, serializer.validated_data, key, hold=hold)
+            if created and hold:
+                _hold_for_checker(request, organization, attempt)
+        if created and not hold:
             # Celery when Redis answers, otherwise submitted right here (batch 19 v2).
             enqueue(attempt.pk)
-            attempt = DisbursementAttempt.objects.select_related(
-                "configuration", "disbursementtransaction").get(pk=attempt.pk)
+        attempt = DisbursementAttempt.objects.select_related(
+            "configuration", "disbursementtransaction").get(pk=attempt.pk)
         sweep_organization(organization.id)
+        if created and hold:
+            return success("Payout reserved; waiting for a second person to approve it.", serialize_attempt(attempt), 202)
         return success("Payout accepted." if created else "Existing payout.", serialize_attempt(attempt), 202 if created else 200)
 
 
@@ -173,16 +202,24 @@ class BulkInitiateDisbursementAPIView(DisbursementAPIView):
         serializer.is_valid(raise_exception=True)
         from .dispatcher import INLINE_BULK_LIMIT, dispatch_disbursement
 
-        broker_ok = dispatcher.broker_available()   # checked once for the whole batch
+        from app.approvals import engine as approvals
+        hold = approvals.levels_for(organization, "PAYOUT") >= 2
+        broker_ok = False if hold else dispatcher.broker_available()   # checked once for the whole batch
         inline_left = INLINE_BULK_LIMIT()
         results = []
         for item in serializer.validated_data["items"]:
             try:
-                attempt, created = reserve(request, organization, item, item["idempotency_key"])
+                with transaction.atomic():
+                    attempt, created = reserve(request, organization, item, item["idempotency_key"], hold=hold)
+                    if created and hold:
+                        _hold_for_checker(request, organization, attempt)
             except APIException as exc:
                 results.append({"source_id": item["source_id"], "status_code": exc.status_code, "error": exc.detail})
                 continue
-            if created:
+            if created and hold:
+                attempt = DisbursementAttempt.objects.select_related(
+                    "configuration", "disbursementtransaction").get(pk=attempt.pk)
+            elif created:
                 if broker_ok or inline_left > 0:
                     try:
                         if dispatch_disbursement(attempt.pk, broker_ok=broker_ok) == "inline":
@@ -193,7 +230,8 @@ class BulkInitiateDisbursementAPIView(DisbursementAPIView):
                 attempt = DisbursementAttempt.objects.select_related(
                     "configuration", "disbursementtransaction").get(pk=attempt.pk)
             results.append(serialize_attempt(attempt))
-        return success("Bulk payout request handled.", {"items": results}, 202)
+        return success("Bulk payouts reserved; waiting for a second person to approve them." if hold
+                       else "Bulk payout request handled.", {"items": results}, 202)
 
 
 class DisbursementStatusAPIView(DisbursementAPIView):

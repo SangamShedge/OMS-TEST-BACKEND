@@ -54,6 +54,7 @@ INSTALLED_APPS = [
     'app.reports',
     'app.worklog',
     'app.gatepass',
+    'app.approvals',
 ]
 
 # Middleware

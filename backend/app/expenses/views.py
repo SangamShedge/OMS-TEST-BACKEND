@@ -1611,7 +1611,8 @@ class EmployeeReimbursementListAPIView(APIView):
 # =========================================================
 class EmployeeReimbursementReviewAPIView(RequiredPermsMixin, APIView):
     permission_classes = [IsAuthenticated]
-    required_perms = ("reimbursement.review",)
+    # Batch 28: reimbursement.approve_final for stage 2 when the organization uses 2 levels.
+    required_perms = ("reimbursement.review", "reimbursement.approve_final")
 
     @transaction.atomic
     def post(self, request):
@@ -1669,6 +1670,22 @@ class EmployeeReimbursementReviewAPIView(RequiredPermsMixin, APIView):
             serializer.validated_data.get("rejection_reason") or ""
         )
 
+        # Batch 28: approval engine (1 or 2 levels).
+        from app.approvals import engine as approvals
+        try:
+            gate = approvals.review_gate(
+                request, organization, "REIMBURSEMENT", reimbursement.id, employee=reimbursement.employee,
+                approve=approve, note=review_notes or rejection_reason,
+                summary=f"{reimbursement.employee.employee_code}: {reimbursement.reimbursement_number} "
+                        f"INR {reimbursement.amount} {reimbursement.title}",
+            )
+        except approvals.ApprovalError as exc:
+            return Response({"status": False, "message": str(exc)}, status=exc.http_status)
+        if not gate.final:
+            approvals.notify_final_approvers(organization, gate.request, reimbursement.employee)
+            return Response({"status": True, "message": gate.message,
+                             "data": EmployeeReimbursementDetailSerializer(reimbursement).data})
+
         old_data = {
             "status": reimbursement.status,
             "review_notes": reimbursement.review_notes,
@@ -1698,6 +1715,7 @@ class EmployeeReimbursementReviewAPIView(RequiredPermsMixin, APIView):
                 "updated_at",
             ]
         )
+        gate.close()
 
         log_activity(
             request=request,

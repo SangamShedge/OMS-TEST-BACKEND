@@ -28,3 +28,6 @@ leave; weekly off / holiday / absent days allowed and flagged off_day unless the
 organization turned that off; files: images, PDF, Office, txt, csv, max size and
 count from rules; category may require a file, location or project at submit;
 project only if allocated; task only if assigned to you (or you head the project).
+
+BATCH 28: when your organization uses two approval levels, a request stays pending
+after the first approval; "approval" in the response shows who approved and who is next.

@@ -925,3 +925,11 @@ Response: {"status": true, "message": "Shift swap cancelled.", "data": <swap>}
 Also changed (additive):
   attendance/my-shifts/  data.upcoming_swaps: [{"swap_id", "swap_date", "shift", "with_employee"}]
   calendar employee calendar days: "shift_swapped": true|false (shift_* show the swapped shift)
+
+
+APPROVAL WORKFLOWS (batch 28)
+  With the module at 2 levels (approvals/workflows/) the review endpoint is
+  called twice: stage 1 by the usual approver, then by the final approver
+  (a different person). Request bodies are unchanged; responses gain an
+  "approval" block and the first approve keeps the record pending. Full
+  details: app/approvals/admin.txt.

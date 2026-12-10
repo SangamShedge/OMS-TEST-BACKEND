@@ -1,0 +1,81 @@
+================================================================================
+APPROVAL WORKFLOWS (approvals app, batch 28) — ADMIN
+================================================================================
+One engine decides how many people must approve, per organization and module.
+Default everywhere: 1 level = exactly the behaviour before this batch.
+
+Modules and permissions
+  module               stage 1 (usual approver)           stage 2 / checker
+  LEAVE                leave.approve (scope)              leave.approve_final (HR Manager)
+  REIMBURSEMENT        reimbursement.review               reimbursement.approve_final (Payroll Manager)
+  ATTENDANCE_REQUEST   attendance.approve_correction      attendance.approve_final (HR Manager)
+    (corrections and missed-day requests; a missed-day pair is one request)
+  SHIFT_SWAP           attendance.approve_correction      attendance.approve_final
+    (after the colleague accepted)
+  WORKLOG              worklog.approve / project head     worklog.approve_final (HR Manager)
+  PAYROLL_FINALIZE     maker: payroll.finalize            checker: payroll.finalize, another person
+  PAYOUT               maker: disbursement.initiate       checker: disbursement.approve (+ the source
+                                                          permission), another person
+Run: python manage.py seed_org_access --update-defaults
+disbursement.approve is not in any default role: give it to the finance checker.
+
+Rules
+  - Stage 2 / checker must be a different person from stage 1 / the maker.
+    The organization owner may do both (owner override).
+  - The final approver needs the employee in their scope (team / all) where the
+    module has scopes.
+  - Reject at any stage ends the record (module's normal reject).
+  - Levels are fixed when the first decision is made (or the maker asks): changing
+    the workflow later does not change a request in progress.
+  - Records that stop being pending (cancelled, expired, withdrawn) drop out of
+    the inbox and their open request is cancelled.
+
+Module endpoints — requests unchanged
+  leave/applications/review/, expenses/reimbursements/review/,
+  attendance/corrections/review/, attendance/shift-swaps/review/, worklog/review/
+  With 2 levels, the first approve answers 200 with message
+  "Approved at stage 1; waiting for final approval (HR)." and the record stays
+  PENDING / PENDING_APPROVAL / SUBMITTED. The same endpoint is called again by
+  the final approver. Read the returned status; do not assume APPROVED.
+  worklog/review/ data gains "stage1_approved": [ids].
+  payroll/runs/finalize/ (2 levels): first call = request ("Finalisation requested.
+  Another person with payroll.finalize must confirm it."), run stays GENERATED;
+  a different person calls it again (or approvals/review/) to finalise. If the run
+  changed in between, the request is cancelled: ask again.
+  disbursements/initiate/ and bulk-initiate/ (2 levels): payout created with status
+  AWAITING_APPROVAL (amount held, nothing sent; the sweep never sends it) until the
+  checker approves in approvals/review/. Rejected -> CANCELLED, amount released.
+
+"approval" block (added to leave applications, reimbursements list/detail,
+attendance corrections, shift swaps, work entries, payroll runs, payouts)
+{
+  "levels": 2, "current_stage": 2, "status": "PENDING", "final_approver": "HR", "request_id": 14,
+  "stages": [{"stage": 1, "label": "Usual approver", "action": "APPROVED", "by_name": "Mgr", "at": "...", "note": null},
+             {"stage": 2, "label": "HR", "action": "PENDING", "by_name": null, "at": null, "note": null}]
+}
+No decision yet: {"levels": 2, "current_stage": 1, "status": null, "final_approver": "HR", "stages": []}
+1 level: levels 1, final_approver null. Payouts that never needed it: "approval": null.
+
+--------------------------------------------------------------------------------
+POST /approvals/workflows/          perm settings.manage
+--------------------------------------------------------------------------------
+Empty body = list. Set: {"module": "LEAVE", "levels": 2}
+-> data [{"module", "label", "levels", "maker_checker", "stage1_permission": [..],
+          "final_permission", "final_approver", "updated_at"}]   (all 7 modules)
+
+POST /approvals/inbox/              {"module": "LEAVE"} optional
+  Requests waiting for MY final / checker decision (not my own, not the ones I
+  approved at stage 1, employee in my scope).
+  -> data [{"request_id", "module", "module_label", "object_key", "summary", "employee",
+            "requested_by_name", "maker_checker", "review_endpoint", "approval", "can_act", "created_at"}]
+  Stage-1 work stays in each module's list (awaiting filters there).
+
+POST /approvals/detail/             {"request_id": 14} -> row + "actions" [{"stage", "action", "note",
+                                     "by_name", "at"}] + "payload"
+POST /approvals/review/             {"request_id": 14, "approve": true, "note": ""}   PAYROLL_FINALIZE / PAYOUT
+                                     only; reject needs note. Maker is notified (APPROVAL_DECIDED).
+POST /approvals/cancel/             {"request_id": 14, "note": ""}  the maker (or owner); payout -> CANCELLED
+
+Notifications: APPROVAL_FINAL_PENDING (final approvers / checkers), APPROVAL_DECIDED (maker),
+reference_type "approval_request".
+Gate pass keeps its own 1 / 2 level setting (batch 27).

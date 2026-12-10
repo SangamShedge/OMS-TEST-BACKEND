@@ -778,3 +778,11 @@ New requests notify the people who can act on them, not only the owner:
   reimbursement claims: reimbursement.review holders (no team scope).
 The requester is never notified about their own request. If nobody qualifies,
 the organization owner is notified.
+
+
+APPROVAL WORKFLOWS (batch 28)
+  With the module at 2 levels (approvals/workflows/) the review endpoint is
+  called twice: stage 1 by the usual approver, then by the final approver
+  (a different person). Request bodies are unchanged; responses gain an
+  "approval" block and the first approve keeps the record pending. Full
+  details: app/approvals/admin.txt.

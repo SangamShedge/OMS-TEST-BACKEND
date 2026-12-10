@@ -135,3 +135,12 @@ RATE LIMITS
   attendance/kiosk/punch/ and disbursements/webhook/: no rate limit (device
   token / provider signature protect them). attendance/kiosk/login/: 30/minute
   per IP (plus the 5-wrong-password lock).
+
+MAKER-CHECKER (batch 28)
+  approvals/workflows/ {"module": "PAYOUT", "levels": 2}: initiate/ and
+  bulk-initiate/ create payouts with status AWAITING_APPROVAL (amount held,
+  nothing sent) and message "Payout reserved; waiting for a second person to
+  approve it." A different person with disbursement.approve (+ the source
+  permission) approves in approvals/review/ -> sent as usual; reject -> CANCELLED.
+  The maker can withdraw with approvals/cancel/. Every payout object gains
+  "approval" (null when it was not held). New statuses: AWAITING_APPROVAL, CANCELLED.

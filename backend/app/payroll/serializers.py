@@ -10,6 +10,7 @@ from decimal import Decimal
 
 from django.db.models import Q
 from rest_framework import serializers
+from app.approvals.engine import ApprovalBlockMixin
 
 from app.employees.models import Employee
 
@@ -1048,11 +1049,18 @@ class StatutorySlabSerializer(serializers.ModelSerializer):
 # PAYROLL RUN
 # =========================================================
 
-class PayrollRunSerializer(serializers.ModelSerializer):
+class PayrollRunSerializer(ApprovalBlockMixin, serializers.ModelSerializer):
+    # Batch 28: approval block (levels / current stage / stages).
+    approval_module = "PAYROLL_FINALIZE"
+    approval = serializers.SerializerMethodField()
+
+    def approval_pending(self, obj):
+        return obj.status == "GENERATED"
 
     class Meta:
         model = PayrollRun
         fields = [
+            "approval",
             "id",
             "organization",
             "period_start",

@@ -1548,11 +1548,71 @@ class PayrollRunGenerateAPIView(PayrollBaseAPIView):
             },
         )
 
+def _payroll_snapshot(run):
+    """What the maker asked to finalise; the checker must see the same numbers."""
+    from django.db.models import Count, Max, Sum
+    agg = PayrollRecord.objects.filter(payroll_run=run).aggregate(
+        n=Count("id"), net=Sum("net"), changed=Max("updated_at"))
+    return {"records": agg["n"] or 0, "net_total": str(agg["net"] or 0),
+            "changed": agg["changed"].isoformat() if agg["changed"] else None, "status": run.status}
+
+
+def notify_payroll_finalized(run):
+    """Payslip notifications after a run is finalised."""
+    # Only GENERATED records correspond to actual payslips.
+    # SKIPPED and ERROR records are not payslips and should not notify.
+    finalized_records = (
+        PayrollRecord.objects
+        .filter(payroll_run=run, generation_status="GENERATED")
+        .select_related("employee__user", "payroll_run")
+    )
+    for record in finalized_records:
+        emp = record.employee
+        if not emp.user_id or not emp.user or not emp.user.is_active:
+            continue
+        period_label = record.payroll_run.period_start.strftime("%B %Y")
+        # Defensive closure capture — bind values to locals.
+        _user, _record_id, _period_label, _net_amount = emp.user, record.id, period_label, record.net
+        transaction.on_commit(lambda u=_user, rid=_record_id, pl=_period_label, na=_net_amount: notify(
+            users=u,
+            event_code="PAYSLIP_FINALIZED",
+            title="Your payslip is ready",
+            body=f"Your payslip for {pl} is available. Net pay: ₹{na}.",
+            reference_type="payroll_record",
+            reference_id=rid,
+            priority="HIGH",
+        ))
+
+
+def confirm_payroll_finalize(request, organization, run, req):
+    """
+    Batch 28 maker-checker: the checker confirms the maker's request.
+    Raises ApprovalError / ValueError. Returns the finalised run.
+    """
+    from app.approvals import engine as approvals
+    approvals.checker_allowed(request, organization, req)
+    if req.payload != _payroll_snapshot(run):
+        approvals.cancel_open(organization, "PAYROLL_FINALIZE", run.id, request.user,
+                              "The run changed after finalisation was requested.")
+        raise ValueError("The payroll run changed after finalisation was requested; ask again.")
+    run = finalize_payroll(run, finalized_by=request.user)
+    approvals.checker_decide(request, req, True)
+    return run
+
+
 class PayrollRunFinalizeAPIView(PayrollBaseAPIView):
+    """
+    perm payroll.finalize. Batch 28: with the PAYROLL_FINALIZE workflow at 2
+    levels the first call only asks for finalisation (maker); a different
+    person with payroll.finalize calls it again (or approvals/review/) to
+    confirm (checker).
+    """
     required_perms = ("payroll.finalize",)
 
     @transaction.atomic
     def post(self, request):
+        from app.approvals import engine as approvals
+
         organization, err = self.get_organization(request)
         if err:
             return err
@@ -1573,61 +1633,46 @@ class PayrollRunFinalizeAPIView(PayrollBaseAPIView):
                 "Payroll run not found.", status.HTTP_404_NOT_FOUND,
             )
 
+        req = approvals.open_request(organization, "PAYROLL_FINALIZE", run.id, lock=True)
+        sid = transaction.savepoint()
         try:
-            run = finalize_payroll(run, finalized_by=request.user)
+            if req is not None:
+                run = confirm_payroll_finalize(request, organization, run, req)
+            elif approvals.levels_for(organization, "PAYROLL_FINALIZE") >= 2:
+                # Maker: prove the run can be finalised, then roll that back and ask.
+                check = transaction.savepoint()
+                finalize_payroll(run, finalized_by=request.user)
+                transaction.savepoint_rollback(check)
+                run.refresh_from_db()
+                req, _ = approvals.maker_request(
+                    request, organization, "PAYROLL_FINALIZE", run.id,
+                    summary=f"Payroll {run.period_start:%b %Y} ({run.period_start} to {run.period_end})",
+                    payload=_payroll_snapshot(run),
+                )
+                approvals.notify_final_approvers(organization, req)
+                return self.success(
+                    "Finalisation requested. Another person with payroll.finalize must confirm it.",
+                    PayrollRunSerializer(run).data,
+                )
+            else:
+                run = finalize_payroll(run, finalized_by=request.user)
+        except approvals.ApprovalError as exc:
+            transaction.savepoint_rollback(sid)
+            return self.failure(str(exc), exc.http_status)
         except ValueError as exc:
+            if "changed after finalisation" in str(exc):
+                transaction.savepoint_commit(sid)   # keep the cancelled stale request
+            else:
+                transaction.savepoint_rollback(sid)
             return self.failure(str(exc))
         except Exception:
+            transaction.savepoint_rollback(sid)
             return self.failure(
                 "Unable to finalize payroll.",
                 status.HTTP_500_INTERNAL_SERVER_ERROR,
             )
 
-        # ---- Notify each employee whose payslip was finalized ----
-        # Only GENERATED records correspond to actual payslips.
-        # SKIPPED and ERROR records are not payslips and should not notify.
-        finalized_records = (
-            PayrollRecord.objects
-            .filter(
-                payroll_run=run,
-                generation_status="GENERATED",
-            )
-            .select_related("employee__user")
-        )
-
-        # Group records by employee so employees with multi-org edge
-        # cases don't get duplicate payslip notifications. In practice
-        # this is 1 record per employee per run.
-        for record in finalized_records:
-            emp = record.employee
-            if not emp.user_id or not emp.user:
-                continue
-            if not emp.user.is_active:
-                continue
-
-            period_label = record.payroll_run.period_start.strftime("%B %Y")
-            net_amount = record.net
-
-            # Defensive closure capture — bind values to locals so the
-            # lambda doesn't see the last iteration's values.
-            _user = emp.user
-            _record_id = record.id
-            _period_label = period_label
-            _net_amount = net_amount
-
-            transaction.on_commit(lambda u=_user, rid=_record_id, pl=_period_label, na=_net_amount: notify(
-                users=u,
-                event_code="PAYSLIP_FINALIZED",
-                title="Your payslip is ready",
-                body=(
-                    f"Your payslip for {pl} is available. "
-                    f"Net pay: ₹{na}."
-                ),
-                reference_type="payroll_record",
-                reference_id=rid,
-                priority="HIGH",
-            ))
-
+        notify_payroll_finalized(run)
         return self.success(
             "Payroll finalized.",
             PayrollRunSerializer(run).data,

@@ -1,4 +1,5 @@
 from rest_framework import serializers
+from app.approvals.engine import ApprovalBlockMixin
 
 from .models import WorkCategory, WorkEntry, WorkEntryHistory, WorkLogSettings
 
@@ -59,7 +60,10 @@ def _user_name(u):
     return (u.get_full_name() or u.username) if hasattr(u, "get_full_name") else str(u)
 
 
-class WorkEntrySerializer(serializers.ModelSerializer):
+class WorkEntrySerializer(ApprovalBlockMixin, serializers.ModelSerializer):
+    # Batch 28: approval block (levels / current stage / stages).
+    approval_module = "WORKLOG"
+    approval = serializers.SerializerMethodField()
     """context: viewer_employee_id (employee flags), can_review (bool or callable)."""
     status_display = serializers.CharField(source="get_status_display", read_only=True)
     employee = serializers.SerializerMethodField()
@@ -77,7 +81,8 @@ class WorkEntrySerializer(serializers.ModelSerializer):
 
     class Meta:
         model = WorkEntry
-        fields = ["id", "work_date", "status", "status_display", "employee", "category", "project", "task",
+        fields = [
+            "approval","id", "work_date", "status", "status_display", "employee", "category", "project", "task",
                   "title", "description", "start_time", "end_time", "duration_minutes", "hours", "location",
                   "attachments", "day_type", "attendance_status", "off_day", "submitted_at",
                   "reviewed_by_name", "reviewed_at", "review_comment", "reviewer_role", "actions",

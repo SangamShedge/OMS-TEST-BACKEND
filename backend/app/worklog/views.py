@@ -534,7 +534,7 @@ class EntryReviewAPIView(WorkLogBaseAPIView):
                                         (request.data.get("comment") or "").strip(), request.user)
         except svc.WorkLogError as exc:
             return self.error(exc)
-        done = result["done"]
+        done, advanced = result["done"], result.get("advanced", [])
         for e in done:
             self.audit(request, "UPDATE", e, f"Work entry {e.id} {e.get_status_display().lower()}.",
                        new_data={"status": e.status, "comment": e.review_comment})
@@ -546,10 +546,14 @@ class EntryReviewAPIView(WorkLogBaseAPIView):
                     body = f"'{e.title}' ({e.work_date}) was returned: {e.review_comment}"
                 self.send([e.employee.user], f"WORKLOG_{e.status}", title, body, e.id,
                           "NORMAL" if e.status == "APPROVED" else "HIGH")
-        if not done:
+        if not done and not advanced:
             return self.fail("No entry was updated.", {"skipped": result["skipped"]})
         verb = "verified" if action == "APPROVE" else "returned"
-        return self.ok(f"{len(done)} entr{'y' if len(done) == 1 else 'ies'} {verb}.", {
+        msg = f"{len(done)} entr{'y' if len(done) == 1 else 'ies'} {verb}."
+        if advanced:
+            msg += f" {len(advanced)} approved at stage 1, waiting for final approval."
+        return self.ok(msg, {
             "updated": [e.id for e in done], "skipped": result["skipped"],
-            "entries": [self.entry_data(e) for e in done],
+            "stage1_approved": [e.id for e in advanced],
+            "entries": [self.entry_data(e) for e in done + advanced],
         })

@@ -1526,7 +1526,8 @@ class AttendanceCorrectionListAPIView(AttendanceBaseAPIView):
 # =========================================================
 
 class AttendanceCorrectionReviewAPIView(AttendanceBaseAPIView):
-    required_perms = ("attendance.approve_correction",)
+    # Batch 28: attendance.approve_final for stage 2 when the organization uses 2 levels.
+    required_perms = ("attendance.approve_correction", "attendance.approve_final")
 
     @transaction.atomic
     def post(self, request):
@@ -1567,6 +1568,26 @@ class AttendanceCorrectionReviewAPIView(AttendanceBaseAPIView):
         if not scope.allows(correction.attendance.employee_id):
             return out_of_scope_denied()
 
+        # Batch 28: approval engine (1 or 2 levels). A missed-day pair is one request.
+        from app.approvals import engine as approvals
+        from .serializers import correction_approval_key
+        sid = transaction.savepoint()
+        gate = None
+        if correction.status == "PENDING":
+            emp = correction.attendance.employee
+            try:
+                gate = approvals.review_gate(
+                    request, organization, "ATTENDANCE_REQUEST", correction_approval_key(correction),
+                    employee=emp, approve=approve, note=review_note,
+                    summary=f"{emp.employee_code}: {correction.field_name} on {correction.attendance.work_date}",
+                )
+            except approvals.ApprovalError as exc:
+                transaction.savepoint_rollback(sid)
+                return self.failure(str(exc), exc.http_status)
+            if not gate.final:
+                approvals.notify_final_approvers(organization, gate.request, emp)
+                return self.success(gate.message, AttendanceCorrectionSerializer(correction).data)
+
         try:
             correction = review_attendance_correction(
                 correction=correction,
@@ -1574,7 +1595,10 @@ class AttendanceCorrectionReviewAPIView(AttendanceBaseAPIView):
                 approve=approve,
                 review_note=review_note,
             )
+            if gate:
+                gate.close()
         except ValueError as exc:
+            transaction.savepoint_rollback(sid)
             return self.failure(str(exc))
 
         self.audit(
@@ -3212,7 +3236,8 @@ class ShiftSwapListAPIView(ShiftSwapBaseAPIView):
 
 class ShiftSwapReviewAPIView(ShiftSwapBaseAPIView):
     """#A Approve / reject a request both colleagues agreed on."""
-    required_perms = ("attendance.approve_correction",)
+    # Batch 28: attendance.approve_final for stage 2 when the organization uses 2 levels.
+    required_perms = ("attendance.approve_correction", "attendance.approve_final")
 
     def post(self, request):
         organization, error_response = self.get_organization(request)
@@ -3233,9 +3258,26 @@ class ShiftSwapReviewAPIView(ShiftSwapBaseAPIView):
         if not (scope.allows(swap.requester_id) and scope.allows(swap.peer_id)):
             return out_of_scope_denied()
         swap_service.expire_stale(organization)
+        from app.approvals import engine as approvals
+        note = (request.data.get("review_note") or "").strip()
         try:
-            swap = swap_service.review_swap(organization, swap.id, request.user, approve,
-                                            (request.data.get("review_note") or "").strip())
+            with transaction.atomic():
+                gate = None
+                swap.refresh_from_db()
+                if swap.status == "PENDING_APPROVAL":
+                    gate = approvals.review_gate(
+                        request, organization, "SHIFT_SWAP", swap.id, employee=swap.requester, approve=approve,
+                        note=note, summary=f"Shift swap {swap.requester.employee_code} <-> "
+                                           f"{swap.peer.employee_code} on {swap.swap_date}",
+                    )
+                    if not gate.final:
+                        approvals.notify_final_approvers(organization, gate.request, swap.requester)
+                        return self.success(gate.message, self.data_for(swap))
+                swap = swap_service.review_swap(organization, swap.id, request.user, approve, note)
+                if gate:
+                    gate.close()
+        except approvals.ApprovalError as exc:
+            return self.failure(str(exc), exc.http_status)
         except ValueError as exc:
             return self.failure(str(exc))
 

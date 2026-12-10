@@ -1,4 +1,5 @@
 from rest_framework import serializers
+from app.approvals.engine import ApprovalBlockMixin
 from urllib.parse import quote
 from .models import (
     Expense,
@@ -737,7 +738,10 @@ class EmployeeReimbursementCreateSerializer(serializers.ModelSerializer):
 # =========================================================
 # EMPLOYEE REIMBURSEMENT LIST SERIALIZER
 # =========================================================
-class EmployeeReimbursementListSerializer(serializers.ModelSerializer):
+class EmployeeReimbursementListSerializer(ApprovalBlockMixin, serializers.ModelSerializer):
+    # Batch 28: approval block (levels / current stage / stages).
+    approval_module = "REIMBURSEMENT"
+    approval = serializers.SerializerMethodField()
 
     employee_code = serializers.CharField(
         source="employee.employee_code", read_only=True
@@ -761,6 +765,7 @@ class EmployeeReimbursementListSerializer(serializers.ModelSerializer):
     class Meta:
         model = EmployeeReimbursement
         fields = [
+            "approval",
             "id",
             "reimbursement_number",
             "title",
@@ -799,7 +804,10 @@ class EmployeeReimbursementListSerializer(serializers.ModelSerializer):
 # =========================================================
 # EMPLOYEE REIMBURSEMENT DETAIL SERIALIZER
 # =========================================================
-class EmployeeReimbursementDetailSerializer(serializers.ModelSerializer):
+class EmployeeReimbursementDetailSerializer(ApprovalBlockMixin, serializers.ModelSerializer):
+    # Batch 28: approval block (levels / current stage / stages).
+    approval_module = "REIMBURSEMENT"
+    approval = serializers.SerializerMethodField()
 
     employee_code = serializers.CharField(
         source="employee.employee_code", read_only=True
@@ -828,6 +836,7 @@ class EmployeeReimbursementDetailSerializer(serializers.ModelSerializer):
     class Meta:
         model = EmployeeReimbursement
         fields = [
+            "approval",
             "id",
             "reimbursement_number",
             "organization",

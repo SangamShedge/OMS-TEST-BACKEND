@@ -1,4 +1,5 @@
 from rest_framework import serializers
+from app.approvals.engine import ApprovalBlockMixin
 
 from .models import (
     LeaveType,
@@ -87,7 +88,10 @@ class EmployeeLeaveBalanceSerializer(serializers.ModelSerializer):
         return obj.available
 
 
-class LeaveApplicationSerializer(serializers.ModelSerializer):
+class LeaveApplicationSerializer(ApprovalBlockMixin, serializers.ModelSerializer):
+    # Batch 28: approval block (levels / current stage / stages).
+    approval_module = "LEAVE"
+    approval = serializers.SerializerMethodField()
 
     employee_code = serializers.CharField(
         source="employee.employee_code",
@@ -103,6 +107,7 @@ class LeaveApplicationSerializer(serializers.ModelSerializer):
     class Meta:
         model = LeaveApplication
         fields = [
+            "approval",
             "id",
             "employee",
             "employee_code",

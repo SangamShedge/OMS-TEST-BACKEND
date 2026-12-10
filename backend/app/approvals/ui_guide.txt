@@ -1,0 +1,12 @@
+APPROVAL WORKFLOWS (batch 28)
+  Settings > Approval workflows: table of the 7 modules with a 1 / 2 level
+    switch ("Two-step" / "Maker-checker" for payroll and payouts), showing who
+    approves each stage (stage1_permission, final_permission).
+  Approvals inbox (top bar badge): approvals/inbox/ rows; open the record with
+    review_endpoint (module screens) or approve / reject in place for
+    maker-checker rows (approvals/review/).
+  Every review screen: show the approval stepper from "approval"; after
+    approving, read the returned status / message ("waiting for final approval").
+  Payroll run page: status GENERATED + approval.current_stage 2 = "Waiting for
+    checker"; maker sees Withdraw (approvals/cancel/).
+  Payouts: AWAITING_APPROVAL chip (amber) and CANCELLED (grey).

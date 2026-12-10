@@ -288,3 +288,6 @@ SECTION — CHANGES IN BATCH 2
 
 - No change to create/, my/, detail/ (own), cancel/.
 - Calling reimbursements/list/ without reviewer rights returns only your own claims.
+
+BATCH 28: when your organization uses two approval levels, a request stays pending
+after the first approval; "approval" in the response shows who approved and who is next.

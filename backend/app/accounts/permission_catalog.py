@@ -71,6 +71,12 @@ PERMISSIONS = [
     ("gatepass.desk", "Gate pass", "Gate desk: mark exit / return"),
     ("gatepass.manage", "Gate pass", "Manage gate pass settings"),
 
+    ("leave.approve_final", "Approvals", "Final approval of leave (2-level workflow)"),
+    ("attendance.approve_final", "Approvals", "Final approval of attendance requests and shift swaps (2-level workflow)"),
+    ("reimbursement.approve_final", "Approvals", "Final approval of reimbursements (2-level workflow)"),
+    ("worklog.approve_final", "Approvals", "Final approval of work diary entries (2-level workflow)"),
+    ("disbursement.approve", "Approvals", "Confirm payouts requested by someone else (maker-checker)"),
+
     ("org.manage", "Administration", "Manage branches, departments, designations"),
     ("access.manage", "Administration", "Manage access roles and assign them"),
     ("settings.manage", "Administration", "Manage settings"),
@@ -105,6 +111,7 @@ DEFAULT_ACCESS_ROLES = {
             "worklog.view_all", "worklog.approve", "worklog.manage",
             "gatepass.view_all", "gatepass.approve_final", "gatepass.issue", "gatepass.desk",
             "gatepass.manage",
+            "leave.approve_final", "attendance.approve_final", "worklog.approve_final",
         ],
     },
     "HR Executive": {
@@ -135,6 +142,7 @@ DEFAULT_ACCESS_ROLES = {
             "payroll.view_all", "payroll.generate", "payroll.finalize", "salary.assign",
             "expense.manage", "vendor.manage",
             "ticket.handle", "asset.view",
+            "reimbursement.approve_final",
         ],
     },
 }

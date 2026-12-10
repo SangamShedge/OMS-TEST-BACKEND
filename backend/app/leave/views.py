@@ -823,8 +823,10 @@ class OrganizationLeaveApplicationListAPIView(LeaveBaseAPIView):
 
 class LeaveApplicationReviewAPIView(LeaveBaseAPIView):
     audit_action = ("UPDATE", "LeaveApplication")
-    required_perms = ("leave.approve",)
+    # Batch 28: leave.approve_final for stage 2 when the organization uses 2 levels.
+    required_perms = ("leave.approve", "leave.approve_final")
 
+    @transaction.atomic
     def post(self, request):
 
         organization, error_response = self.get_organization(request)
@@ -847,12 +849,32 @@ class LeaveApplicationReviewAPIView(LeaveBaseAPIView):
         target = LeaveApplication.objects.filter(
             id=application_id,
             organization=organization,
-        ).only("id", "employee_id").first()
+        ).select_related("employee", "leave_type").first()
 
         if target:
             denied = self.check_review_target(request, organization, target.employee_id)
             if denied:
                 return denied
+
+        # Batch 28: approval engine (1 or 2 levels).
+        from app.approvals import engine as approvals
+        sid = transaction.savepoint()
+        gate = None
+        if target and target.status == "PENDING":
+            try:
+                gate = approvals.review_gate(
+                    request, organization, "LEAVE", target.id, employee=target.employee,
+                    approve=(decision == "APPROVED"), note=review_remarks,
+                    summary=f"{target.employee.employee_code}: {target.leave_type.name} "
+                            f"{target.start_date} to {target.end_date}",
+                )
+            except approvals.ApprovalError as exc:
+                transaction.savepoint_rollback(sid)
+                return self.failure(str(exc), exc.http_status)
+            if not gate.final:
+                approvals.notify_final_approvers(organization, gate.request, target.employee)
+                data = LeaveApplicationSerializer(target).data
+                return self.success(gate.message, data)
 
         try:
             application = review_leave_application(
@@ -862,9 +884,13 @@ class LeaveApplicationReviewAPIView(LeaveBaseAPIView):
                 approve=(decision == "APPROVED"),
                 review_remarks=review_remarks,
             )
+            if gate:
+                gate.close()
         except ValueError as exc:
+            transaction.savepoint_rollback(sid)
             return self.failure(str(exc))
         except Exception:
+            transaction.savepoint_rollback(sid)
             return self.failure(
                 "Unable to review leave application.",
                 status.HTTP_500_INTERNAL_SERVER_ERROR,
