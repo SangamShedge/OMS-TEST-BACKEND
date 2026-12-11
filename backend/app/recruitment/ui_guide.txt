@@ -59,3 +59,7 @@ RULES TO SHOW IN UI
   - The candidate answers from the email link (browser page, built by the backend,
     nothing to build in the panel). The answer is final for both sides.
   - Duplicate email / mobile is refused with the existing applicant / employee code.
+
+BATCH 38 — applicant address
+  Same address block as the employee form: Pincode first (location_master/pincode/lookup/ fills State,
+  District, City / Taluka suggestions), then Address, City, District, Taluka. All editable.

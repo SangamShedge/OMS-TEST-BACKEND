@@ -55,6 +55,8 @@ class Applicant(models.Model):
     gender = models.CharField(max_length=10, choices=GENDER_CHOICES, blank=True, null=True)
     address = models.TextField(blank=True, null=True)
     city = models.CharField(max_length=100, blank=True, null=True)
+    district = models.CharField(max_length=100, blank=True, null=True)   # batch 38: same as Employee
+    taluka = models.CharField(max_length=100, blank=True, null=True)     # batch 38: same as Employee
     state = models.ForeignKey("location_master.StateMaster", on_delete=models.SET_NULL, null=True, blank=True, related_name="+")
     pincode = models.CharField(max_length=10, blank=True, null=True)
 

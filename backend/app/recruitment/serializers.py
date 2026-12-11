@@ -61,7 +61,7 @@ class ApplicantWriteSerializer(serializers.ModelSerializer):
         model = Applicant
         fields = [
             "first_name", "middle_name", "last_name", "email", "mobile", "alternate_mobile",
-            "date_of_birth", "gender", "address", "city", "state_id", "pincode",
+            "date_of_birth", "gender", "address", "city", "district", "taluka", "state_id", "pincode",
             "position_title", "source", "applied_on",
             "total_experience_years", "current_company", "current_designation",
             "current_ctc", "expected_ctc", "notice_period_days", "skills",
@@ -235,7 +235,7 @@ class ApplicantDetailSerializer(ApplicantListSerializer):
     class Meta(ApplicantListSerializer.Meta):
         fields = ApplicantListSerializer.Meta.fields + [
             "first_name", "middle_name", "last_name", "alternate_mobile", "date_of_birth", "gender",
-            "address", "city", "state", "pincode", "referred_by",
+            "address", "city", "district", "taluka", "state", "pincode", "referred_by",
             "current_company", "current_designation", "current_ctc", "notice_period_days",
             "skills", "education", "experience", "remarks",
             "reports_to", "access_role", "onboarding_data", "converted_at", "updated_at",

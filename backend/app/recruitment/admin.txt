@@ -42,6 +42,7 @@ verification, onboarding and convert)
     "first_name": "Rahul", "middle_name": null, "last_name": "Patil",
     "email": "rahul.patil@x.com", "mobile": "9876500001", "alternate_mobile": null,
     "date_of_birth": null, "gender": null, "address": null, "city": null,
+    "district": null, "taluka": null,                       <- batch 38
     "state": {"id": 21, "name": "Maharashtra"} | null, "pincode": null,
     "designation": {"id": 3, "name": "Python Developer"} | null, "position_title": null,
     "department": {"id": 2, "name": "Engineering"} | null,
@@ -91,7 +92,8 @@ ONBOARDING convert | COMPLETED view_employee | CLOSED status_update
 --------------------------------------------------------------------------------
 Required: first_name, last_name, email, mobile
 Optional: middle_name, alternate_mobile, date_of_birth, gender (MALE|FEMALE|OTHER),
-  address, city, state_id, pincode,
+  address, city, district, taluka, state_id, pincode,      (district / taluka: batch 38, fill from
+    location_master/pincode/lookup/ like the employee form)
   designation_id, position_title (free text), department_id, branch_id,
   source (JOB_PORTAL|REFERRAL|WEBSITE|WALK_IN|CAMPUS|AGENCY|SOCIAL|OTHER),
   referred_by_id (employee), assigned_to_id (employee id, from the employee list), applied_on (default today),
@@ -251,3 +253,10 @@ OFFER_DECLINED) goes to the offer creator, the assigned employee, the owner and
 verification.update holders.
 Link host = the host HR used when sending (request host); behind a proxy forward
 the Host header so the link points to the public domain.
+
+
+BATCH 38 — applicant address matches the employee address
+  Applicant now has district and taluka (text, like Employee). On convert-to-employee:
+  address, pincode, state (name), district copy across; employee taluka = applicant taluka, or the
+  applicant city when taluka is empty. Forms: pincode first -> location_master/pincode/lookup/ fills
+  state_id, district, taluka / city (see location_master/admin.txt).
