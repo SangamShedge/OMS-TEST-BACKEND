@@ -4,6 +4,7 @@ import os
 from dotenv import load_dotenv
 from decouple import config
 from corsheaders.defaults import default_headers
+from celery.schedules import crontab
 
 BASE_DIR = Path(__file__).resolve().parent.parent
 
@@ -57,6 +58,7 @@ INSTALLED_APPS = [
     'app.approvals',
     "app.tax",
     "app.exits",
+    "app.platform_support",
 ]
 
 # Middleware
@@ -251,6 +253,10 @@ CELERY_BEAT_SCHEDULE = {
     "attendance-flag-stale-sessions-every-5-minutes": {
         "task": "app.attendance.tasks.flag_stale_attendance_task",
         "schedule": 300.0,
+    },
+    "platform-support-auto-close": {
+        "task": "app.platform_support.tasks.auto_close_task",
+        "schedule": crontab(hour=2, minute=15),
     },
 }
 

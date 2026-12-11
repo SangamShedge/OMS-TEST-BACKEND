@@ -71,6 +71,9 @@ PERMISSIONS = [
     ("gatepass.desk", "Gate pass", "Gate desk: mark exit / return"),
     ("gatepass.manage", "Gate pass", "Manage gate pass settings"),
 
+    ("support.raise", "Platform support", "Raise tickets to the product team and see your own"),
+    ("support.view_all", "Platform support", "See and follow all of the organization's platform support tickets"),
+
     ("exit.approve", "Exits", "Approve resignations / exits (stage 1, team)"),
     ("exit.approve_final", "Exits", "Final approval of resignations / exits (2-level workflow)"),
     ("exit.manage", "Exits", "Start exits, last working day, checklist, complete exits, exit settings"),
@@ -121,7 +124,7 @@ DEFAULT_ACCESS_ROLES = {
             "gatepass.view_all", "gatepass.approve_final", "gatepass.issue", "gatepass.desk",
             "gatepass.manage",
             "leave.approve_final", "attendance.approve_final", "worklog.approve_final", "tax.review_proofs",
-            "exit.approve", "exit.approve_final", "exit.manage", "fnf.manage",
+            "exit.approve", "exit.approve_final", "exit.manage", "fnf.manage", "support.raise",
         ],
     },
     "HR Executive": {
@@ -154,7 +157,7 @@ DEFAULT_ACCESS_ROLES = {
             "expense.manage", "vendor.manage",
             "ticket.handle", "asset.view",
             "reimbursement.approve_final",
-            "tax.manage", "tax.review_proofs", "fnf.manage", "fnf.approve",
+            "tax.manage", "tax.review_proofs", "fnf.manage", "fnf.approve", "support.raise",
         ],
     },
 }

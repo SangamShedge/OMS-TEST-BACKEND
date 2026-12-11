@@ -1,0 +1,56 @@
+================================================================================
+PLATFORM SUPPORT (batch 34) — ORGANIZATIONS -> PRODUCT TEAM
+================================================================================
+Base URL /support/, all POST, envelope {status, message, data, errors?}. Not the organization's internal
+helpdesk (app/helpdesk) — these tickets go to the platform's super admins.
+
+WHO
+  Customer side (#A): organization owner (always, sees all of the organization's tickets);
+    support.raise    = raise + see own tickets (default: HR Manager, Payroll Manager)
+    support.view_all = see / follow all of the organization's tickets (give it in access roles)
+  Platform side (#SU): super admins (is_superuser). Plain employees: no access (use helpdesk).
+
+STATUS  OPEN -> IN_PROGRESS -> WAITING_ON_CUSTOMER -> RESOLVED -> CLOSED
+  - first public reply from support: first_responded_at, assigned to that agent if unassigned, OPEN -> IN_PROGRESS
+  - customer reply on WAITING_ON_CUSTOMER / RESOLVED -> back to IN_PROGRESS (OPEN if unassigned)
+  - customer may close any time; reopen a RESOLVED ticket, or a CLOSED one within auto_close_days
+  - WAITING_ON_CUSTOMER or RESOLVED with no activity for auto_close_days (default 7) -> CLOSED (AUTO):
+    daily task app.platform_support.tasks.auto_close_task, or python manage.py close_stale_support_tickets
+  Targets (hours) per priority, set by super admins: first response URGENT 2 / HIGH 8 / NORMAL 24 / LOW 48,
+  resolution 24 / 72 / 120 / 240. Overdue = unanswered past first-response target, or open past resolution target.
+
+CUSTOMER (#A)
+POST /support/options/  -> {"categories": [{"code", "label"}], "priorities": [{"code", "label",
+  "first_response_hours", "resolution_hours"}], "sources", "can_view_all", "max_files": 5, "max_file_mb": 5,
+  "allowed_extensions", "auto_close_days"}
+POST /support/tickets/create/   JSON or multipart ("attachments" up to 5 files, or "attachment")
+  {"subject", "description", "category": BILLING|BUG|FEATURE_REQUEST|DATA_CORRECTION|ACCESS|OTHER,
+   "priority": LOW|NORMAL|HIGH|URGENT, "module": "Payroll", "page_url", "source": WEB|MOBILE|OTHER, "app_version"}
+POST /support/tickets/list/     {"status": OPEN|...|"OPEN_ANY", "category", "search", "page", "page_size"}
+  row: {"id", "number", "subject", "category", "category_label", "priority", "status", "status_label",
+        "module", "source", "raised_by", "assigned_to_name", "first_response_due", "resolution_due",
+        "first_responded_at", "resolved_at", "closed_at", "closed_reason", "is_overdue", "overdue_type",
+        "rating", "created_at", "last_activity_at"}
+POST /support/tickets/detail/   {"ticket_id"} -> row + "description", "page_url", "app_version", "attachments",
+  "messages": [{"id", "author_name", "from_support", "body", "created_at", "attachments"}],
+  "can_reply", "can_reopen", "can_rate", "rating_feedback"     (internal notes never included)
+POST /support/tickets/reply/    {"ticket_id", "body"} JSON or multipart
+POST /support/tickets/close/    {"ticket_id", "action": "close" | "reopen"}
+POST /support/tickets/rate/     {"ticket_id", "rating": 1-5, "feedback"}   (resolved / closed)
+
+SUPER ADMIN (#SU)
+POST /support/su/tickets/list/   {"organization_id", "status" | "OPEN_ANY", "priority", "category",
+  "assigned_to": id | "me" | "none", "overdue": true, "search", "order": "activity" | "due" | "priority", "page"}
+  rows add "organization": {"id", "name"}, "assigned_to"
+POST /support/su/tickets/detail/ {"ticket_id"} -> messages incl. "is_internal"; organization owner contact
+POST /support/su/tickets/reply/  {"ticket_id", "body", "internal": false, "status": "WAITING_ON_CUSTOMER"}
+POST /support/su/tickets/assign/ {"ticket_id", "assigned_to": <super admin user id> | null}
+POST /support/su/tickets/update/ {"ticket_id", "status", "priority", "category"}  (new priority = new targets)
+POST /support/su/summary/        {"from_date", "to_date"} -> by_status, open, overdue, unassigned_open,
+  by_priority (open), by_category, avg_first_response_hours, avg_resolution_hours, rating {average, count}
+POST /support/su/settings/       {} = get; {"first_response_hours": {"URGENT": 2, ...}, "resolution_hours": {...},
+  "auto_close_days": 7} -> + "agents" (super admins, for the assign dropdown)
+
+Notifications (reference_type "platform_ticket"): PLATFORM_TICKET_NEW (all super admins),
+PLATFORM_TICKET_REPLY (customer <-> assignee / all super admins), PLATFORM_TICKET_ASSIGNED,
+PLATFORM_TICKET_STATUS. Files: S3 under platform_support/<org>/<ticket>/, max 5 x 5 MB.

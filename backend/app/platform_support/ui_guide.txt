@@ -1,0 +1,18 @@
+PLATFORM SUPPORT (batch 34)
+Admin website (customer organizations) — "Help & support"
+  - Show the menu only when support/options/ answers 200 (owner, support.raise, support.view_all).
+  - New ticket form: subject, category, priority (show "first response within N h"), description,
+    module (prefill from the current screen), up to 5 attachments; send source "WEB" and app_version.
+  - My tickets list (tabs Open / Closed via status OPEN_ANY / CLOSED; owner sees the whole company),
+    status chips: OPEN grey, IN_PROGRESS blue, WAITING_ON_CUSTOMER amber ("Waiting for your reply"),
+    RESOLVED green, CLOSED dark grey.
+  - Ticket page: conversation (support messages styled differently), reply box with attachments,
+    Close / Reopen (can_reopen), rating stars after resolution (can_rate).
+Mobile app (optional): same customer endpoints with source "MOBILE" for owners / HR who use the app.
+Super admin console — "Support"
+  - Queue with filters (organization, status, priority, assignee me / none, overdue) and order by
+    priority / due; red badge on is_overdue.
+  - Ticket page: conversation incl. internal notes (yellow), reply box with "Internal note" toggle and
+    "then set status" dropdown, assign dropdown (agents from su/settings), priority / category edit,
+    organization owner contact.
+  - Dashboard from su/summary; settings page for targets and auto-close days.
