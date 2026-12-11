@@ -323,3 +323,73 @@ class TalukaListAPIView(APIView):
             "message": "Talukas fetched successfully.",
             "data": serializer.data,
         })
+
+# =========================================================
+# PINCODE DIRECTORY (batch 35)
+# =========================================================
+from django.db.models import Count, Max  # noqa: E402
+
+from .models import PincodeOffice  # noqa: E402
+from . import pincode as pin_svc  # noqa: E402
+
+
+class PincodeLookupAPIView(APIView):
+    """{"pincode": "504296"} -> state / district (+ master ids), talukas, cities, localities, lat/long.
+    Unknown pincode -> 200 with found=false so the form falls back to manual entry."""
+    permission_classes = [IsAuthenticated]
+
+    def post(self, request):
+        pin = str(request.data.get("pincode") or "").strip()
+        if not pin_svc.PIN_RE.match(pin):
+            return Response({"status": False, "message": "Enter a valid 6-digit pincode.",
+                             "errors": {"pincode": ["Enter a valid 6-digit pincode."]}},
+                            status=status.HTTP_400_BAD_REQUEST)
+        data = pin_svc.lookup(pin)
+        if data is None:
+            return Response({"status": True, "message": "Pincode not found. Enter the address manually.",
+                             "data": {"found": False, "pincode": pin}})
+        return Response({"status": True, "message": "Pincode details fetched successfully.", "data": data})
+
+
+class PincodeSearchAPIView(APIView):
+    """Type-ahead: {"search": "5042" | "asifa", "state_id": optional, "limit": 20 (max 50)}."""
+    permission_classes = [IsAuthenticated]
+
+    def post(self, request):
+        term = " ".join(str(request.data.get("search") or "").split())
+        if len(term) < 3:
+            return Response({"status": False, "message": "Type at least 3 characters.",
+                             "errors": {"search": ["Type at least 3 characters."]}},
+                            status=status.HTTP_400_BAD_REQUEST)
+        try:
+            limit = max(1, min(int(request.data.get("limit") or 20), 50))
+        except (TypeError, ValueError):
+            limit = 20
+        state = None
+        state_id = request.data.get("state_id")
+        if state_id:
+            state = StateMaster.objects.filter(id=state_id, is_active=True).first()
+            if state is None:
+                return Response({"status": False, "message": "State not found."},
+                                status=status.HTTP_404_NOT_FOUND)
+        match, rows = pin_svc.search(term, state, limit)
+        return Response({"status": True, "message": "Pincodes fetched successfully.",
+                         "data": rows, "match": match})
+
+
+class PincodeStatusAPIView(SuperAdminOnlyMixin, APIView):
+    """Super admin: is the pincode directory loaded, and how complete is it."""
+    permission_classes = [IsAuthenticated]
+
+    def post(self, request):
+        agg = PincodeOffice.objects.aggregate(offices=Count("id"), pincodes=Count("pincode", distinct=True),
+                                              imported_at=Max("created_at"))
+        with_taluka = PincodeOffice.objects.exclude(taluka="").values("pincode").distinct().count()
+        with_coords = PincodeOffice.objects.filter(latitude__isnull=False).count()
+        by_state = list(PincodeOffice.objects.values("state").annotate(pincodes=Count("pincode", distinct=True))
+                        .order_by("state"))
+        return Response({"status": True, "message": "Pincode directory status.", "data": {
+            "loaded": bool(agg["offices"]), "offices": agg["offices"], "pincodes": agg["pincodes"],
+            "pincodes_with_taluka": with_taluka, "offices_with_location": with_coords,
+            "imported_at": agg["imported_at"], "by_state": by_state,
+        }})

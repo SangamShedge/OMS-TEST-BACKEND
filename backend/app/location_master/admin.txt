@@ -271,3 +271,41 @@ SECTION — MASTER DATA ACCESS (batch 4)
   states|districts|talukas  create/ deactivate/   super admin only
      403 {"status": false, "message": "Only the super admin can change master data."}
   list endpoints   unchanged (any signed-in user)
+
+
+================================================================================
+PINCODE DIRECTORY (batch 35) — auto-fill addresses from a pincode
+================================================================================
+Data: India Post "All India Pincode Directory" (data.gov.in), one row per post office, global.
+Load / refresh (replaces all rows, ~25 s for 1.65 lakh rows):
+  python manage.py import_pincodes --offices <current directory .csv/.xlsx> --talukas <old directory with Taluk .xlsx/.csv> [--sync-masters] [--dry-run]
+  - state / district / lat-long come from the current file (blank state or district -> same pincode's value)
+  - taluka and head office town come from the old file (same pincode + office name, else the pincode's most common)
+  - --sync-masters adds states / districts missing in the State / District masters (matches other spellings,
+    e.g. Orissa = Odisha; never renames or removes). .xls must be saved as .xlsx or .csv first.
+
+POST /location_master/pincode/lookup/      #E #A #SU
+  {"pincode": "504296"}
+  400 not 6 digits.  Not in the directory -> 200 {"found": false, "pincode": "..."} (let the user type).
+  200 data:
+  {"found": true, "pincode": "504296",
+   "state": "Telangana", "state_id": 31,            <- StateMaster id or null
+   "district": "Kumuram Bheem Asifabad", "district_id": 611,   <- DistrictMaster id or null
+   "districts": [...],                               <- more than one when the pincode spans districts
+   "talukas": ["Sirpur (T)", "Asifabad", ...],       <- most common first
+   "cities": ["Mancherial"],                         <- head post office town(s); in metros this is an area
+   "localities": ["Bareguda", "Mosam", ...],         <- post office areas (mostly villages), delivery first
+   "post_offices": [{"name": "Mosam B.O", "locality": "Mosam", "office_type": "BO", "office_type_label",
+                     "is_delivery": true, "taluka", "head_office", "district"}],
+   "latitude": 19.4, "longitude": 79.5}              <- null when unknown
+
+POST /location_master/pincode/search/      #E #A #SU   type-ahead
+  {"search": "5042" | "kothag", "state_id": optional, "limit": 20 (max 50)}   min 3 characters
+  data: [{"pincode", "locality", "taluka", "district", "state"}], "match": "pincode" | "name"
+  digits = pincode prefix; text = area name (starts-with first) or taluka.
+
+POST /location_master/pincode/status/      #SU
+  data: {"loaded", "offices", "pincodes", "pincodes_with_taluka", "offices_with_location",
+         "imported_at", "by_state": [{"state", "pincodes"}]}
+
+Address fields on employee / client / vendor / organization stay plain text: the lookup only fills them.

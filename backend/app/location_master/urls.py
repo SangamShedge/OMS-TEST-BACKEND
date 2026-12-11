@@ -3,6 +3,7 @@ from .views import (
     StateCreateAPIView, StateDeactivateAPIView, StateListAPIView,
     DistrictCreateAPIView, DistrictDeactivateAPIView, DistrictListAPIView,
     TalukaCreateAPIView, TalukaDeactivateAPIView, TalukaListAPIView,
+    PincodeLookupAPIView, PincodeSearchAPIView, PincodeStatusAPIView,
 )
 
 # ---------------------------------------------------------------------------
@@ -27,4 +28,9 @@ urlpatterns = [
     path('talukas/create/', TalukaCreateAPIView.as_view(), name='taluka-create'),                      #SU  perm: super admin only
     path('talukas/deactivate/', TalukaDeactivateAPIView.as_view(), name='taluka-deactivate'),          #SU  perm: super admin only
     path('talukas/list/', TalukaListAPIView.as_view(), name='taluka-list'),                            #E #A #SU
+
+    # Pincode directory (batch 35) — loaded with: manage.py import_pincodes
+    path('pincode/lookup/', PincodeLookupAPIView.as_view(), name='pincode-lookup'),                    #E #A #SU  auto-fill state / district / taluka / city from a pincode
+    path('pincode/search/', PincodeSearchAPIView.as_view(), name='pincode-search'),                    #E #A #SU  type-ahead by pincode prefix or area name
+    path('pincode/status/', PincodeStatusAPIView.as_view(), name='pincode-status'),                    #SU  perm: super admin only  is the directory loaded
 ]

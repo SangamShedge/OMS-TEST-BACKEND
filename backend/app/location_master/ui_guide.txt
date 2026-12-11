@@ -15,3 +15,12 @@ USE
 MAINTENANCE (super admin)
   states/create|deactivate, districts/create|deactivate, talukas/create|deactivate.
   Super admin only (batch 4); keep them out of the org panel.
+
+PINCODE AUTO-FILL (batch 35)
+  Put Pincode first in every address form. On 6 digits call pincode/lookup/:
+  - found: fill State (and state_id where the form needs the master id) and District;
+    City / Taluka field = dropdown of talukas + cities + localities, free typing allowed;
+    Area / Village = localities. Everything stays editable.
+  - found=false: show "Pincode not in our list, please fill the address" and leave fields open.
+  Optional type-ahead on the pincode box with pincode/search/ (3+ characters; digits or area name).
+  Super admin console: show pincode/status/ (loaded? counts, last import) on the master data page.
