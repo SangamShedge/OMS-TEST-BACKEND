@@ -62,11 +62,11 @@ urlpatterns = [
     path("corrections/review/", AttendanceCorrectionReviewAPIView.as_view()),                           #A #RM  perm: attendance.approve_correction  + record in caller's scope, not own  | reporting manager: own team (batch 32)
     path("corrections/missed-day/", AttendanceMissedDayRequestAPIView.as_view()),                      #E  own day with no punches (employee_id: attendance.correct)
     path("corrections/cancel/", AttendanceCorrectionCancelAPIView.as_view()),                           #E  requester withdraws own PENDING request
-    path("my-attendance/correct/", MyAttendanceCorrectionAPIView.as_view()),                            #E
-    path("my-attendance/missed-day/", MyAttendanceMissedDayAPIView.as_view()),                          #E  own day with no punches, applied at once (no approval, no notification)
+    path("my-attendance/correct/", MyAttendanceCorrectionAPIView.as_view()),                            #E #DEV
+    path("my-attendance/missed-day/", MyAttendanceMissedDayAPIView.as_view()),                          #E #DEV  own day with no punches, applied at once (no approval, no notification)
 
     # Face Recognize
-    path("face-recognition/", FaceRecognitionAPIView.as_view()),                                        #E
+    path("face-recognition/", FaceRecognitionAPIView.as_view()),                                        #E #DEV
 
     # Attendance devices (kiosk tablets)
     path("device/create/", AttendanceDeviceCreateAPIView.as_view()),                                    #A  perm: attendance.device_manage

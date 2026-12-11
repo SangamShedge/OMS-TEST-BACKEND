@@ -377,7 +377,50 @@ def mark_paid(s, user, paid_on, mode, reference):
                     bal.save(update_fields=["allocated_days", "updated_at"])
                     create_leave_transaction(bal, "ADJUSTMENT", -take, created_by=user,
                                              remarks="Encashed in full & final settlement.")
+                    line.details = {**d, "encashed_taken": str(take)}       # batch 33: for unmark_paid
+                    line.save(update_fields=["details"])
     return s
+
+
+@transaction.atomic
+def unmark_paid(s, user, reason=""):
+    """
+    Batch 33: a direct payout of this settlement finally failed / was reversed: back to APPROVED
+    and undo what mark_paid settled (reimbursements, arrears, encashed leave). True if changed.
+    """
+    from app.expenses.models import EmployeeReimbursement
+    from app.leave.models import EmployeeLeaveBalance
+    from app.leave.services import create_leave_transaction
+    from app.payroll.models import ArrearEntry
+    s = FnFSettlement.objects.select_for_update().get(pk=s.pk)
+    if s.status != "PAID":
+        return False
+    for line in s.lines.all():
+        d = line.details or {}
+        if line.code == "REIMB" and d.get("reimbursement_ids"):
+            for r in EmployeeReimbursement.objects.filter(id__in=d["reimbursement_ids"], status="PAID",
+                                                          payment_reference__startswith="F&F"):
+                r.status, r.payment_date, r.payment_method, r.payment_reference = "APPROVED", None, None, None
+                if hasattr(r, "paid_by"):
+                    r.paid_by = None
+                r.save()
+        elif line.code == "ARREARS" and d.get("arrear_ids"):
+            ArrearEntry.objects.filter(id__in=d["arrear_ids"], status="PAID").update(status="PENDING")
+        elif line.code == "LEAVE_ENC" and d.get("leave_balance_id") and d.get("encashed_taken"):
+            bal = EmployeeLeaveBalance.objects.select_for_update().filter(id=d["leave_balance_id"]).first()
+            took = Decimal(str(d["encashed_taken"]))
+            if bal and took > 0:
+                bal.allocated_days += took
+                bal.save(update_fields=["allocated_days", "updated_at"])
+                create_leave_transaction(bal, "ADJUSTMENT", took, created_by=user,
+                                         remarks="Settlement payout failed; encashed days restored.")
+            line.details = {k: v for k, v in d.items() if k != "encashed_taken"}
+            line.save(update_fields=["details"])
+    s.status, s.paid_on, s.paid_by = "APPROVED", None, None
+    s.payment_mode, s.payment_reference = "", ""
+    s.notes = (s.notes + "\n" if s.notes else "") + f"Payout failed / reversed: {reason}".strip()
+    s.save()
+    return True
 
 
 def covers_period(employee, period_start, period_end):

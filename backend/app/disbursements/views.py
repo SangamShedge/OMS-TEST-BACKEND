@@ -42,6 +42,7 @@ def serialize_configuration(configuration):
         "provider": configuration.provider,
         "sandbox": configuration.sandbox,
         "webhook_path": reverse("disbursement-webhook") + f"?key={configuration.webhook_key}",
+        "verified_at": configuration.verified_at,     # batch 33
     }
 
 
@@ -115,6 +116,9 @@ class ConfigurationSaveAPIView(DisbursementAPIView):
         except ValueError:
             return failure("Payout encryption is unavailable.", 503)
         lock_organization(organization.id)
+        # Batch 33: keep today's direct pay switches (legacy organizations stay on, new ones off).
+        from .services import ensure_direct_pay_settings
+        ensure_direct_pay_settings(organization)
         OrganizationPaymentConfiguration.objects.filter(organization=organization, is_active=True).update(is_active=False)
         configuration = OrganizationPaymentConfiguration.objects.create(
             organization=organization, provider=provider, encrypted_credentials=encrypted,
@@ -156,7 +160,11 @@ class ConfigurationTestAPIView(DisbursementAPIView):
             get_provider(configuration).test()
         except (ProviderError, ValueError, InvalidToken):
             return failure("Unable to verify the provider configuration.", 502)
-        return success("Provider connection verified.", {"provider": configuration.provider})
+        from django.utils import timezone as _tz
+        configuration.verified_at = _tz.now()          # batch 33
+        configuration.save(update_fields=["verified_at"])
+        return success("Provider connection verified.", {"provider": configuration.provider,
+                                                         "verified_at": configuration.verified_at})
 
 
 class InitiateDisbursementAPIView(DisbursementAPIView):
@@ -392,3 +400,96 @@ class DisbursementReviewResolveAPIView(DisbursementAPIView):
             "configuration", "disbursementtransaction").get(pk=attempt.pk)
         return success("Payout review resolved.", {**serialize_attempt(attempt), "erp_change": changed})
 
+
+# =========================================================
+# DIRECT PAY SETTINGS AND OPTIONS (batch 33)
+#   #A settings/  perm disbursement.configure   switches per payment type
+#   #A options/   any payment permission        what the UI may show (manual always, direct where allowed)
+# =========================================================
+
+class DirectPaySettingsAPIView(DisbursementAPIView):
+    """#A {} = get. Turning a type on needs an active provider that passed config/test."""
+    required_perms = ("disbursement.configure",)
+
+    @transaction.atomic
+    def post(self, request):
+        from .services import FLAG_FIELDS, SOURCE_LABELS, active_configuration, ensure_direct_pay_settings
+        organization, error = get_user_organization(request)
+        if error:
+            return error
+        lock_organization(organization.id)
+        row = ensure_direct_pay_settings(organization)
+        sent = {k: request.data.get(FLAG_FIELDS[k]) for k in FLAG_FIELDS if FLAG_FIELDS[k] in request.data}
+        errors = {}
+        config = active_configuration(organization)
+        for kind, value in sent.items():
+            field = FLAG_FIELDS[kind]
+            if not isinstance(value, bool):
+                errors[field] = ["true or false."]
+            elif value and config is None:
+                errors[field] = ["Set up a payout provider first (config/save)."]
+            elif value and config.verified_at is None:
+                errors[field] = ["Run the provider connection test (config/test) first."]
+        if errors:
+            return failure("Validation failed.", errors=errors)
+        if sent:
+            for kind, value in sent.items():
+                setattr(row, FLAG_FIELDS[kind], value)
+            row.updated_by = request.user
+            row.save()
+            log_activity(request=request, module="DISBURSEMENTS", action="UPDATE",
+                         object_type="DirectPaySettings", object_id=row.pk,
+                         description="Direct pay: " + ", ".join(f"{SOURCE_LABELS[k]} {'on' if v else 'off'}"
+                                                              for k, v in sent.items()))
+        data = {FLAG_FIELDS[k]: getattr(row, FLAG_FIELDS[k]) for k in FLAG_FIELDS}
+        data.update({"provider_configured": config is not None,
+                     "provider_verified": bool(config and config.verified_at),
+                     "updated_at": row.updated_at})
+        return success("Direct pay settings saved." if sent else "Direct pay settings fetched.", data)
+
+
+class PaymentOptionsAPIView(APIView):
+    """
+    #A What the payment screens may show, per type: manual (always) and direct pay (only where
+    switched on, a provider is set up, live payouts are allowed and the caller may pay directly).
+    """
+    permission_classes = [IsAuthenticated]
+
+    def post(self, request):
+        from django.conf import settings as dj
+        from app.approvals import engine as approvals
+        from .services import SOURCE_LABELS, active_configuration, direct_pay_flags
+        organization, error = get_user_organization(request)
+        if error:
+            return error
+        codes = set(SOURCE_PERMISSIONS.values()) | {"disbursement.initiate", "disbursement.configure"}
+        if not any(has_perm(request, organization, c) for c in codes):
+            return failure("You do not have permission to pay anything.", 403)
+        config = active_configuration(organization)
+        flags = direct_pay_flags(organization)
+        live_ok = bool(config and (config.sandbox or dj.DISBURSEMENTS_LIVE_ENABLED))
+        can_initiate = has_perm(request, organization, "disbursement.initiate")
+        checker = approvals.levels_for(organization, "PAYOUT") >= 2
+        rows = []
+        for kind, label in SOURCE_LABELS.items():
+            may_pay = has_perm(request, organization, SOURCE_PERMISSIONS[kind])
+            reason = None
+            if not flags[kind]:
+                reason = f"Direct pay is not enabled for {label.lower()}."
+            elif config is None:
+                reason = "No payout provider is set up."
+            elif not live_ok:
+                reason = "Live payouts are switched off on the server."
+            elif not can_initiate:
+                reason = "You do not have permission to start direct payouts."
+            elif not may_pay:
+                reason = f"You do not have permission to pay {label.lower()}."
+            rows.append({"source_type": kind, "label": label, "manual": True, "enabled": flags[kind],
+                         "direct_pay": reason is None, "reason": reason, "modes": ["BANK_TRANSFER", "UPI"],
+                         "needs_checker": checker, "can_pay": may_pay})
+        return success("Payment options fetched.", {
+            "provider": {"configured": config is not None, "provider": config.provider if config else None,
+                         "sandbox": config.sandbox if config else None,
+                         "verified": bool(config and config.verified_at), "live_allowed": live_ok},
+            "sources": rows,
+        })

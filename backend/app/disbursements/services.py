@@ -29,7 +29,54 @@ SOURCE_PERMISSIONS = {
     "EXPENSE": "expense.manage",
     "REIMBURSEMENT": "reimbursement.pay",
     "RECURRING_EXPENSE": "expense.manage",
+    "SETTLEMENT": "fnf.approve",            # batch 33
 }
+SOURCE_LABELS = {"SALARY": "Salary", "REIMBURSEMENT": "Reimbursements", "EXPENSE": "Vendor expenses",
+                 "RECURRING_EXPENSE": "Recurring expenses", "SETTLEMENT": "Full & final settlement"}
+FLAG_FIELDS = {"SALARY": "salary", "REIMBURSEMENT": "reimbursement", "EXPENSE": "expense",
+               "RECURRING_EXPENSE": "recurring_expense", "SETTLEMENT": "settlement"}
+LEGACY_SOURCES = ("SALARY", "REIMBURSEMENT", "EXPENSE", "RECURRING_EXPENSE")
+
+
+# =========================================================
+# DIRECT PAY SETTINGS (batch 33)
+# =========================================================
+
+def active_configuration(organization):
+    return OrganizationPaymentConfiguration.objects.filter(organization=organization, is_active=True).first()
+
+
+def direct_pay_flags(organization):
+    """{source_type: bool}. No settings row yet: on for the four existing types only when the
+    organization already had an active provider (it was paying directly before batch 33)."""
+    from .models import DirectPaySettings
+    row = DirectPaySettings.objects.filter(organization=organization).first()
+    if row is not None:
+        return {k: bool(getattr(row, f)) for k, f in FLAG_FIELDS.items()}
+    legacy = active_configuration(organization) is not None
+    return {k: (legacy and k in LEGACY_SOURCES) for k in FLAG_FIELDS}
+
+
+def ensure_direct_pay_settings(organization):
+    """Store the current flags as a row (keeps legacy organizations on, new ones off)."""
+    from .models import DirectPaySettings
+    row = DirectPaySettings.objects.filter(organization=organization).first()
+    if row is None:
+        flags = direct_pay_flags(organization)
+        row = DirectPaySettings.objects.create(organization=organization,
+                                               **{FLAG_FIELDS[k]: v for k, v in flags.items()})
+    return row
+
+
+class DirectPayDisabled(APIException):
+    status_code = 400
+    default_detail = "Direct pay is not enabled for this payment type."
+
+
+def require_direct_pay(organization, kind):
+    if not direct_pay_flags(organization).get(kind):
+        raise DirectPayDisabled(f"Direct pay is not enabled for {SOURCE_LABELS[kind].lower()}. "
+                                f"Use manual pay, or turn it on in payment settings.")
 
 
 class PayoutConflict(APIException):
@@ -64,6 +111,10 @@ def get_source(organization_id, kind, source_id):
         ).select_related("recurring_expense__vendor").first()
     elif kind == "EXPENSE":
         source = Expense.objects.filter(pk=source_id, organization_id=organization_id).select_related("vendor").first()
+    elif kind == "SETTLEMENT":
+        from app.exits.models import FnFSettlement
+        source = FnFSettlement.objects.filter(pk=source_id, organization_id=organization_id).select_related(
+            "employee", "exit").first()
     else:
         source = EmployeeReimbursement.objects.filter(pk=source_id, organization_id=organization_id).select_related(
             "employee",
@@ -74,8 +125,19 @@ def get_source(organization_id, kind, source_id):
 
 
 def get_payable_and_beneficiary(request, organization, kind, source, mode):
-    employee = kind in {"SALARY", "REIMBURSEMENT"}
-    if kind == "SALARY":
+    employee = kind in {"SALARY", "REIMBURSEMENT", "SETTLEMENT"}
+    if kind == "SETTLEMENT":
+        own_employee = get_user_employee(request.user, organization)
+        if own_employee and own_employee.id == source.employee_id:
+            raise PermissionDenied("You cannot pay your own settlement.")
+        if source.status != "APPROVED":
+            raise ValidationError("An approved, unpaid full & final settlement is required.")
+        if source.net_payable <= 0:
+            raise ValidationError("Nothing is payable to the employee in this settlement (net is zero or a recovery).")
+        payable = source.net_payable
+        payee = source.employee
+        upi = payee.upi_id
+    elif kind == "SALARY":
         if source.payroll_run.status != "FINALIZED" or source.generation_status != "GENERATED":
             raise ValidationError("A generated record in a finalized payroll run is required.")
         payable = source.net - (source.payments.aggregate(total=Sum("amount"))["total"] or 0)
@@ -125,6 +187,8 @@ def reserve(request, organization, data, key, hold=False):
     if not has_perm(request, organization, SOURCE_PERMISSIONS[kind]):
         raise PermissionDenied("You do not have permission to pay this source.")
     previous = DisbursementAttempt.objects.filter(organization=organization, idempotency_key=key).first()
+    if previous is None:
+        require_direct_pay(organization, kind)      # batch 33: identical retries still answer
     if previous:
         if (previous.source_type, previous.source_id, previous.payment_mode, previous.requested_amount) != (
             kind, data["source_id"], data["payment_mode"], data.get("amount"),
@@ -225,6 +289,22 @@ def apply_provider_response(attempt, provider, payload):
 
 def settle(attempt, reference, payment_date):
     source = get_source(attempt.organization_id, attempt.source_type, attempt.source_id)
+    if attempt.source_type == "SETTLEMENT":
+        from app.exits import fnf as fnf_svc
+        if source.status != "APPROVED" or source.net_payable != attempt.amount:
+            raise ValueError("Settlement changed during payout.")
+        try:
+            fnf_svc.mark_paid(source, attempt.requested_by, payment_date, attempt.payment_mode, reference)
+        except Exception as exc:
+            raise ValueError(str(exc)) from exc
+        employee_user = source.employee.user if source.employee.user_id else None
+        if employee_user:
+            transaction.on_commit(lambda: notify(
+                users=employee_user, event_code="FNF_PAID", title="Final settlement paid",
+                body=f"INR {attempt.amount} was paid.", reference_type="exit",
+                reference_id=source.exit_id, priority="HIGH",
+            ), robust=True)
+        return None
     if attempt.source_type == "SALARY":
         payment = record_payment(
             source, attempt.amount, payment_date, attempt.payment_mode,
@@ -275,6 +355,9 @@ def _undo_settlement(attempt, payment, user, reason):
     from app.payroll.services.payments import update_payment_status
 
     source = get_source(attempt.organization_id, attempt.source_type, attempt.source_id)
+    if attempt.source_type == "SETTLEMENT":
+        from app.exits import fnf as fnf_svc
+        return fnf_svc.unmark_paid(source, user, reason)
     if attempt.source_type == "SALARY":
         payroll_payment = payment.payroll_payment if payment else None
         if payroll_payment is None:
@@ -313,6 +396,8 @@ def _is_settled(attempt, payment):
         return payment.payroll_payment_id is not None
     source = get_source(attempt.organization_id, attempt.source_type, attempt.source_id)
     if attempt.source_type == "REIMBURSEMENT":
+        return source.status == "PAID"
+    if attempt.source_type == "SETTLEMENT":
         return source.status == "PAID"
     return source.payment_status == "paid"
 
@@ -392,6 +477,7 @@ def release_held(request, organization, attempt_id, approve):
     if not has_perm(request, organization, SOURCE_PERMISSIONS[attempt.source_type]):
         raise PermissionDenied("You do not have permission to pay this source.")
     if approve:
+        require_direct_pay(organization, attempt.source_type)   # batch 33: switched off meanwhile
         attempt.status = S.RESERVED
         attempt.save(update_fields=["status", "updated_at"])
         transaction.on_commit(lambda: enqueue(attempt.pk))

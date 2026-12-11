@@ -16,6 +16,29 @@ class OrganizationPaymentConfiguration(models.Model):
     webhook_key = models.UUIDField(default=uuid.uuid4, unique=True, editable=False)
     is_active = models.BooleanField(default=False)
     created_at = models.DateTimeField(auto_now_add=True)
+    # Batch 33: last successful config/test; switching direct pay on needs it.
+    verified_at = models.DateTimeField(null=True, blank=True)
+
+
+class DirectPaySettings(models.Model):
+    """
+    Batch 33: where direct pay (provider payout) may be used. Manual pay is always available.
+    Everything is off for a new organization. An organization that already had an active
+    provider before batch 33 starts with the four existing types on (see services.direct_pay_flags).
+    """
+    organization = models.OneToOneField("accounts.Organization", on_delete=models.CASCADE,
+                                        related_name="direct_pay_settings")
+    salary = models.BooleanField(default=False)
+    reimbursement = models.BooleanField(default=False)
+    expense = models.BooleanField(default=False)
+    recurring_expense = models.BooleanField(default=False)
+    settlement = models.BooleanField(default=False)
+    updated_by = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, blank=True,
+                                   related_name="+")
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        db_table = "disbursement_direct_pay_settings"
 
 
 class DisbursementAttempt(models.Model):
@@ -24,6 +47,7 @@ class DisbursementAttempt(models.Model):
         EXPENSE = "EXPENSE"
         REIMBURSEMENT = "REIMBURSEMENT"
         RECURRING_EXPENSE = "RECURRING_EXPENSE"
+        SETTLEMENT = "SETTLEMENT"          # batch 33: full & final settlement (exits)
 
     class Status(models.TextChoices):
         RESERVED = "RESERVED"

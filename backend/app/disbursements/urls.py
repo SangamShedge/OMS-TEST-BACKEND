@@ -10,6 +10,8 @@ from .views import (
     InitiateDisbursementAPIView,
     DisbursementListAPIView,
     DisbursementReviewResolveAPIView,
+    DirectPaySettingsAPIView,
+    PaymentOptionsAPIView,
 )
 
 
@@ -22,5 +24,8 @@ urlpatterns = [
     path("status/", DisbursementStatusAPIView.as_view(), name="disbursement-status"),  #A  perm: source permission
     path("list/", DisbursementListAPIView.as_view(), name="disbursement-list"),  #A  perm: any source permission (only those source types listed)
     path("review/resolve/", DisbursementReviewResolveAPIView.as_view(), name="disbursement-review-resolve"),  #A  perm: disbursement.initiate + source permission
-    path("webhook/", DisbursementWebhookAPIView.as_view(), name="disbursement-webhook"),  #PUB  provider signature required
+    path("webhook/", DisbursementWebhookAPIView.as_view(), name="disbursement-webhook"),
+    # Batch 33
+    path("settings/", DirectPaySettingsAPIView.as_view(), name="disbursement-settings"),  #A  perm: disbursement.configure  direct pay on/off per payment type
+    path("options/", PaymentOptionsAPIView.as_view(), name="disbursement-options"),  #A  perm: any payment permission  manual always, direct pay where allowed  #PUB  provider signature required
 ]

@@ -78,7 +78,13 @@ def run():
         expect(client.post("/disbursements/config/test/", {}, format="json"), 200, "configuration connection test")
 
     detail = expect(client.post(detail_url, {}, format="json"), 200, "configuration detail resolves single organization")
+    # batch 33: verified_at is set by config/test after the save answered.
+    assert detail.pop("verified_at") is not None and config_data.pop("verified_at") is None
     assert detail == {"organization_id": org.pk, "configured": True, **config_data}
+    from app.disbursements.models import DirectPaySettings  # batch 33: direct pay is off for new organizations
+    DirectPaySettings.objects.update_or_create(organization=org, defaults=dict(
+        salary=True, reimbursement=True, expense=True, recurring_expense=True, settlement=True))
+
     expect(outsider.post(detail_url, {"organization_id": org.pk}, format="json"), 404, "configuration detail organization isolation")
 
     vendor_data = expect(client.post("/vendors/create/", {

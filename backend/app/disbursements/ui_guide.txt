@@ -42,3 +42,12 @@ BATCH 19 v2
   - REVIEW_REQUIRED rows: "Resolve" -> dialog: "Money reached the payee"
     (SUCCEEDED, ask UTR if provider_reference is empty) or "Money not received /
     returned" (FAILED) + reason -> review/resolve/.
+
+BATCH 33
+  - Call disbursements/options/ once per payment screen (or app start). Always show "Manual pay";
+    show "Direct pay" only where that source's "direct_pay" is true; otherwise you may show "reason"
+    as a tooltip.
+  - Settings > Payments (disbursement.configure): five switches (Salary, Reimbursements, Vendor
+    expenses, Recurring expenses, Full & final settlement) from disbursements/settings/; disable them
+    with a hint until provider_verified is true ("Run the connection test").
+  - Settlement screen: "Direct pay" when the row's can_direct_pay is true; "Mark paid" (manual) as before.

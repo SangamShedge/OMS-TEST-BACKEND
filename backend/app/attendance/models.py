@@ -649,7 +649,7 @@ class ShiftBreak(models.Model):
     break_type = models.CharField(max_length=10, choices=TYPE_CHOICES, default="OTHER")
     start_time = models.TimeField()
     end_time = models.TimeField()
-    is_paid = models.BooleanField(default=False)
+    is_paid = models.BooleanField(default=True)
 
     class Meta:
         db_table = "attendance_shift_breaks"

@@ -61,6 +61,15 @@ def settlement_row(s, lines=True):
            "payment_mode": s.payment_mode, "payment_reference": s.payment_reference, "notes": s.notes}
     if lines:
         row["lines"] = [line_row(l) for l in s.lines.all()]
+    # Batch 33: the Direct pay button may show (manual mark-paid is always available when APPROVED).
+    try:
+        from app.disbursements.services import active_configuration, attempts_for, direct_pay_flags, OPEN
+        row["can_direct_pay"] = bool(
+            s.status == "APPROVED" and s.net_payable > 0 and direct_pay_flags(s.organization).get("SETTLEMENT")
+            and active_configuration(s.organization) is not None
+            and not attempts_for(s.organization_id, "SETTLEMENT", s.id).filter(status__in=OPEN).exists())
+    except Exception:
+        row["can_direct_pay"] = False
     return row
 
 
@@ -718,6 +727,11 @@ class FnFReopenAPIView(FnFBase):
         ex, s, err = self.settlement(request, organization)
         if err:
             return err
+        from app.disbursements.services import PayoutConflict, protect_payment
+        try:
+            protect_payment(organization.id, "SETTLEMENT", s.id)
+        except PayoutConflict as exc:
+            return self.fail(str(exc.detail), http_status=409)
         try:
             s = fnf_svc.reopen(s, request.user)
         except svc.ExitError as exc:
@@ -737,6 +751,11 @@ class FnFMarkPaidAPIView(FnFBase):
         ex, s, err = self.settlement(request, organization)
         if err:
             return err
+        from app.disbursements.services import PayoutConflict, protect_payment
+        try:
+            protect_payment(organization.id, "SETTLEMENT", s.id)      # batch 33: direct payout open / done
+        except PayoutConflict as exc:
+            return self.fail(str(exc.detail), http_status=409)
         try:
             paid_on = svc.parse_date(request.data.get("paid_on"), "paid_on")
             s = fnf_svc.mark_paid(s, request.user, paid_on, request.data.get("payment_mode"),

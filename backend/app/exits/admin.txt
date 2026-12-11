@@ -74,3 +74,7 @@ Payroll: once a settlement is APPROVED / PAID, generating payroll for a period i
 ("Salary for this period was paid in the full & final settlement").
 Notifications (reference_type "exit"): EXIT_SUBMITTED, EXIT_APPROVED, EXIT_REJECTED, EXIT_WITHDRAWN,
 FNF_APPROVED, FNF_PAID.
+
+BATCH 33: a settlement can be paid directly (disbursements, source SETTLEMENT) when "settlement" direct pay
+is on — see app/disbursements/admin.txt. Rows gain "can_direct_pay". mark-paid / reopen answer 409 while
+a direct payout is open.

@@ -144,3 +144,36 @@ MAKER-CHECKER (batch 28)
   permission) approves in approvals/review/ -> sent as usual; reject -> CANCELLED.
   The maker can withdraw with approvals/cancel/. Every payout object gains
   "approval" (null when it was not held). New statuses: AWAITING_APPROVAL, CANCELLED.
+
+================================================================================
+BATCH 33 — DIRECT PAY PER PAYMENT TYPE (manual pay is always available)
+================================================================================
+Direct pay (provider payout) is now switched per payment type. Manual pay endpoints never check these
+switches. initiate / bulk-initiate / checker approval refuse a type that is off:
+  400 {"status": false, "message": "Direct pay is not enabled for salary. Use manual pay, or turn it on in payment settings."}
+New organization: everything off. An organization that already had an active provider before batch 33
+keeps SALARY, REIMBURSEMENT, EXPENSE, RECURRING_EXPENSE on (SETTLEMENT off) — nothing to run.
+
+POST /disbursements/settings/   #A perm: disbursement.configure   {} = get
+  {"salary": true, "reimbursement": false, "expense": false, "recurring_expense": false, "settlement": true}
+  Turning a type on needs an active provider that passed config/test (config gains "verified_at").
+  -> the five flags + "provider_configured", "provider_verified", "updated_at"
+
+POST /disbursements/options/    #A any payment permission (payroll.finalize, reimbursement.pay, expense.manage,
+                                   fnf.approve, disbursement.initiate / configure)
+  -> {"provider": {"configured", "provider", "sandbox", "verified", "live_allowed"},
+      "sources": [{"source_type": "SALARY", "label": "Salary", "manual": true, "enabled": false,
+                   "direct_pay": false, "reason": "Direct pay is not enabled for salary.",
+                   "modes": ["BANK_TRANSFER", "UPI"], "needs_checker": false, "can_pay": true}, ...]}
+  direct_pay true = switched on + provider + live allowed + caller has disbursement.initiate and the
+  type's permission. Otherwise "reason" says why.
+
+NEW SOURCE: SETTLEMENT (full & final, exits app)   permission fnf.approve
+  POST /disbursements/initiate/ {"source_type": "SETTLEMENT", "source_id": <settlement id>, "payment_mode": "BANK_TRANSFER"}
+  Needs an APPROVED settlement with net_payable > 0; pays the full net to the employee's bank / UPI;
+  not your own. Success marks the settlement PAID (date, mode, UTR) and settles its reimbursements,
+  arrears and encashed leave, exactly like exits/fnf/mark-paid. A reversed / failed payout resolved as
+  FAILED in review/resolve puts the settlement back to APPROVED and undoes those.
+  While a direct payout is open (or succeeded), exits/fnf/mark-paid and exits/fnf/reopen answer 409.
+  exits/fnf/detail rows gain "can_direct_pay".
+Lists: disbursements/list/ includes SETTLEMENT payouts for fnf.approve holders.

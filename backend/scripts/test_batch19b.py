@@ -74,6 +74,9 @@ def run():
         "provider": "RAZORPAYX", "api_key": "rzp_live_mock", "api_secret": "x", "webhook_secret": "w",
         "account_number": "123", "sandbox": False})
     check("setup: live config", s == 200, b)
+    from app.disbursements.models import DirectPaySettings  # batch 33: direct pay is off for new organizations
+    DirectPaySettings.objects.update_or_create(organization=org, defaults=dict(
+        salary=True, reimbursement=True, expense=True, recurring_expense=True, settlement=True))
 
     vendor = Vendor.objects.create(organization=org, vendor_name="V", upi_id="v@mock",
                                    bank_account_holder_name="V", bank_account_number="123456789",
