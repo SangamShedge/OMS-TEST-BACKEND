@@ -1,0 +1,12 @@
+LOANS AND SALARY ADVANCES (batch 39)
+Employee app: "Loans & advances" — options cards (limit, max installments, interest), amount + installments
+  form with a live my/preview/ (EMI, schedule, problems), my list with outstanding and monthly deduction,
+  detail with the schedule (paid / pending / skipped) and Cancel while pending.
+Admin web: Payroll > Loans & advances
+  - Summary tiles (summary/): pending requests, to pay out, active, outstanding, due this month.
+  - Requests list with status tabs; detail with Approve / Reject (amount and installments editable),
+    Pay out (manual: mode, reference, paid on, first recovery month; or Direct pay when can_direct_pay),
+    schedule table with Skip on a pending row, Prepay, Waive, Cancel.
+  - Policies page (loan.manage).
+  - Approval inbox shows module LOAN.
+Payroll > One-time lines (payroll/adjustments/*): add an incentive / recovery for one employee for a month.

@@ -2715,6 +2715,9 @@ class PayrollRunReopenAPIView(PayrollBaseAPIView):
         # Batch 29: put back arrears this run had paid.
         from .services.arrears import on_run_reopened as _arrears_reopened
         _arrears_reopened(run)
+        # Batch 39: one-time lines this run had applied go back to pending.
+        from .services.adjustments import on_run_reopened as _adjustments_reopened
+        _adjustments_reopened(run)
         run.finalized_by = None
         run.finalized_at = None
         run.save(update_fields=["status", "finalized_by", "finalized_at", "updated_at"])
@@ -2953,3 +2956,99 @@ class PtReportAPIView(StatutoryReportAPIView):
 
 class LwfReportAPIView(StatutoryReportAPIView):
     report_key = "lwf"
+
+
+# =========================================================
+# ONE-TIME LINES (batch 39)
+#   #A adjustments/create/  adjustments/list/  adjustments/cancel/
+#   Loan EMIs / advance recoveries are created by the loans app (source LOAN) and changed there.
+# =========================================================
+
+def _adjustment_row(a):
+    e = a.employee
+    return {"id": a.id, "employee": {"id": e.id, "employee_code": e.employee_code,
+                                     "name": f"{e.first_name} {e.last_name or ''}".strip()},
+            "adjustment_type": a.adjustment_type, "code": a.code, "name": a.name, "amount": str(a.amount),
+            "due_on": a.due_on, "is_taxable": a.is_taxable, "source_type": a.source_type, "source_id": a.source_id,
+            "status": a.status, "applied_via": a.applied_via or None, "applied_at": a.applied_at,
+            "applied_in_record_id": a.applied_in_record_id,
+            "applied_in_run_id": a.applied_in_record.payroll_run_id if a.applied_in_record_id else None,
+            "note": a.note, "can_cancel": a.status == "PENDING" and a.source_type == "MANUAL",
+            "created_at": a.created_at}
+
+
+class AdjustmentCreateAPIView(PayrollBaseAPIView):
+    """#A One-time earning or deduction for an employee, paid / recovered in the next payroll run."""
+    required_perms = ("payroll.generate",)
+
+    def post(self, request):
+        from .services.adjustments import AdjustmentError, create_manual
+        organization, err = self.get_organization(request)
+        if err:
+            return err
+        employee = Employee.objects.filter(id=request.data.get("employee_id") or 0, organization=organization).first()
+        if employee is None:
+            return self.failure("Employee not found.", status.HTTP_404_NOT_FOUND)
+        try:
+            a = create_manual(organization, employee, request.data, request.user)
+        except AdjustmentError as exc:
+            return self.failure(str(exc), exc.http_status, exc.errors)
+        log_activity(request=request, action="CREATE", module="PAYROLL", object_type="PayrollAdjustment",
+                     object_id=a.id, description=f"{a.name} INR {a.amount} for {employee.employee_code}")
+        return self.success("One-time line added; it goes into the next payroll run.", _adjustment_row(a),
+                            status.HTTP_201_CREATED)
+
+
+class AdjustmentListAPIView(PayrollBaseAPIView):
+    """#A {employee_id, status, source_type, adjustment_type, due_from, due_to, page, page_size}"""
+    required_perms = ("payroll.view_all", "payroll.generate", "payroll.finalize")
+
+    def post(self, request):
+        from common.pagination import PaginationError, paginate
+        from .models import PayrollAdjustment
+        organization, err = self.get_organization(request)
+        if err:
+            return err
+        qs = PayrollAdjustment.objects.filter(organization=organization).select_related("employee", "applied_in_record")
+        for key, field in (("employee_id", "employee_id"), ("status", "status"), ("source_type", "source_type"),
+                           ("adjustment_type", "adjustment_type")):
+            if request.data.get(key):
+                qs = qs.filter(**{field: str(request.data.get(key)).upper() if key != "employee_id" else request.data.get(key)})
+        for key, look in (("due_from", "due_on__gte"), ("due_to", "due_on__lte")):
+            if request.data.get(key):
+                try:
+                    qs = qs.filter(**{look: self.parse_date(request.data.get(key), key)})
+                except ValueError as exc:
+                    return self.failure(str(exc))
+        qs = qs.order_by("-due_on", "-id")
+        try:
+            rows, pagination = paginate(request, qs)
+        except PaginationError as exc:
+            return self.failure(str(exc))
+        resp = self.success("One-time lines fetched successfully.", [_adjustment_row(a) for a in rows])
+        if pagination:
+            resp.data["pagination"] = pagination
+        return resp
+
+
+class AdjustmentCancelAPIView(PayrollBaseAPIView):
+    """#A Cancel a pending manual line."""
+    required_perms = ("payroll.generate",)
+
+    def post(self, request):
+        from .models import PayrollAdjustment
+        from .services.adjustments import AdjustmentError, cancel
+        organization, err = self.get_organization(request)
+        if err:
+            return err
+        a = PayrollAdjustment.objects.filter(id=request.data.get("adjustment_id") or 0, organization=organization) \
+            .select_related("employee").first()
+        if a is None:
+            return self.failure("One-time line not found.", status.HTTP_404_NOT_FOUND)
+        try:
+            a = cancel(a, request.user)
+        except AdjustmentError as exc:
+            return self.failure(str(exc), exc.http_status, exc.errors)
+        log_activity(request=request, action="UPDATE", module="PAYROLL", object_type="PayrollAdjustment",
+                     object_id=a.id, description=f"Cancelled {a.name} INR {a.amount}")
+        return self.success("One-time line cancelled.", _adjustment_row(a))

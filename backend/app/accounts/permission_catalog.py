@@ -80,6 +80,11 @@ PERMISSIONS = [
     ("fnf.manage", "Exits", "Calculate full & final settlements and add lines"),
     ("fnf.approve", "Exits", "Approve full & final settlements and mark them paid"),
 
+    ("loan.view_all", "Loans & advances", "See all loan and salary advance requests"),
+    ("loan.approve", "Loans & advances", "Approve loan / advance requests (stage 1)"),
+    ("loan.approve_final", "Loans & advances", "Final approval of loan / advance requests (2-level workflow)"),
+    ("loan.manage", "Loans & advances", "Policies, requests on behalf, payout, skip / prepay / waive"),
+
     ("tax.manage", "Income tax", "Tax settings, regimes, worksheets, annual statements and Form 138 export"),
     ("tax.review_proofs", "Income tax", "Review investment declarations and proofs"),
 
@@ -125,6 +130,7 @@ DEFAULT_ACCESS_ROLES = {
             "gatepass.manage",
             "leave.approve_final", "attendance.approve_final", "worklog.approve_final", "tax.review_proofs",
             "exit.approve", "exit.approve_final", "exit.manage", "fnf.manage", "support.raise",
+            "loan.view_all", "loan.approve",
         ],
     },
     "HR Executive": {
@@ -158,6 +164,7 @@ DEFAULT_ACCESS_ROLES = {
             "ticket.handle", "asset.view",
             "reimbursement.approve_final",
             "tax.manage", "tax.review_proofs", "fnf.manage", "fnf.approve", "support.raise",
+            "loan.view_all", "loan.approve_final", "loan.manage",
         ],
     },
 }

@@ -883,6 +883,13 @@ def compute_payslip_data(employee, organization, period_start, period_end, inclu
         from .arrears import payroll_arrear_lines
         line_items.extend(payroll_arrear_lines(employee))
 
+    # ---- Batch 39: one-time lines (taxable earnings before TDS; the rest after it) ----
+    adj_other, adj_deductions = [], []
+    if include_adjustments:
+        from .adjustments import payroll_lines as _adjustment_lines
+        adj_taxable, adj_other, adj_deductions = _adjustment_lines(employee, period_end)
+        line_items.extend(adj_taxable)
+
     # ---- Batch 30: automatic TDS (PayrollSettings.tds_mode AUTO), never below 0 net ----
     tds_amount = ZERO
     if include_adjustments:
@@ -906,6 +913,15 @@ def compute_payslip_data(employee, organization, period_start, period_end, inclu
             if tds_line["amount"] > ZERO:
                 line_items.append(tds_line)
                 tds_amount = tds_line["amount"]
+
+    # ---- Batch 39: non-taxable one-time earnings, then deductions that fit in net pay ----
+    if include_adjustments:
+        from .adjustments import fit_deductions as _fit_deductions
+        line_items.extend(adj_other)
+        deferred = []
+        _fit_deductions(line_items, adj_deductions, deferred)
+        if deferred:                     # a note, like a capped TDS: it does not block finalising
+            notes = list(notes) + deferred
 
     gross_total = q2(sum(
         li["amount"] for li in line_items

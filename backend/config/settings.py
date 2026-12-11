@@ -59,6 +59,7 @@ INSTALLED_APPS = [
     "app.tax",
     "app.exits",
     "app.platform_support",
+    "app.loans",
 ]
 
 # Middleware

@@ -201,6 +201,18 @@ def _arrear_line(ex):
     return out
 
 
+def _adjustment_lines(ex):
+    """Batch 39: pending one-time lines, and loans / advances still to recover."""
+    from app.payroll.services.adjustments import fnf_lines
+    out = list(fnf_lines(ex.employee))
+    try:
+        from app.loans.services import fnf_lines as loan_lines
+        out += loan_lines(ex.employee)
+    except ImportError:
+        pass
+    return out
+
+
 def _tds_line(ex, facts, extra_taxable, warnings):
     from app.payroll.models import CompanyStatutorySettings, PayrollSettings
     from app.tax.engine import TaxError, annual_worksheet, tax_year_for
@@ -259,9 +271,13 @@ def calculate(ex, user):
     lines += _reimbursement_line(ex)
     arrears = _arrear_line(ex)
     lines += arrears
+    adjustments = _adjustment_lines(ex)          # batch 39
+    lines += adjustments
     extra_taxable = q2(sum((l["amount"] for l in notice if l["line_type"] == "EARNING"), ZERO)
                        - sum((l["amount"] for l in notice if l["line_type"] == "DEDUCTION"), ZERO)
-                       + sum((l["amount"] for l in arrears), ZERO))
+                       + sum((l["amount"] for l in arrears), ZERO)
+                       + sum((l["amount"] for l in adjustments
+                              if l["line_type"] == "EARNING" and (l.get("details") or {}).get("is_taxable")), ZERO))
     lines += _tds_line(ex, facts, extra_taxable, warnings)
     try:
         from app.assets.models import AssetAssignment
@@ -367,6 +383,12 @@ def mark_paid(s, user, paid_on, mode, reference):
                 r.save()
         elif line.code == "ARREARS" and d.get("arrear_ids"):
             ArrearEntry.objects.filter(id__in=d["arrear_ids"], status="PENDING").update(status="PAID")
+        elif d.get("adjustment_ids"):            # batch 39: one-time lines
+            from app.payroll.services.adjustments import settle_via_fnf
+            settle_via_fnf(d["adjustment_ids"])
+        elif line.code == "LOAN_REC" and d.get("loan_ids"):
+            from app.loans.services import settle_fnf
+            settle_fnf(d["loan_ids"], user, s.paid_on)
         elif line.code == "LEAVE_ENC" and d.get("leave_balance_id"):
             bal = EmployeeLeaveBalance.objects.select_for_update().filter(id=d["leave_balance_id"]).first()
             days = Decimal(str(d.get("days") or 0))
@@ -406,6 +428,12 @@ def unmark_paid(s, user, reason=""):
                 r.save()
         elif line.code == "ARREARS" and d.get("arrear_ids"):
             ArrearEntry.objects.filter(id__in=d["arrear_ids"], status="PAID").update(status="PENDING")
+        elif d.get("adjustment_ids"):            # batch 39
+            from app.payroll.services.adjustments import settle_via_fnf
+            settle_via_fnf(d["adjustment_ids"], undo=True)
+        elif line.code == "LOAN_REC" and d.get("loan_ids"):
+            from app.loans.services import unsettle_fnf
+            unsettle_fnf(d["loan_ids"], user)
         elif line.code == "LEAVE_ENC" and d.get("leave_balance_id") and d.get("encashed_taken"):
             bal = EmployeeLeaveBalance.objects.select_for_update().filter(id=d["leave_balance_id"]).first()
             took = Decimal(str(d["encashed_taken"]))

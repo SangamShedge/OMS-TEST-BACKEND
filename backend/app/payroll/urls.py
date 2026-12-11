@@ -2,6 +2,7 @@ from django.urls import path
 
 from .views import (
     ArrearCalculateAPIView, ArrearListAPIView, ArrearCancelAPIView,
+    AdjustmentCreateAPIView, AdjustmentListAPIView, AdjustmentCancelAPIView,
     StatutoryEffectiveAPIView, PfEcrReportAPIView, EsiReportAPIView, PtReportAPIView, LwfReportAPIView,
     # Super Admin — Statutory Rate Configs
     StatutoryRateConfigListAPIView,
@@ -177,4 +178,9 @@ urlpatterns = [
     path("arrears/calculate/", ArrearCalculateAPIView.as_view()),                          #A  perm: payroll.generate  {employee_id, from_date, dry_run}
     path("arrears/list/", ArrearListAPIView.as_view()),                                    #A  perm: payroll.view_all, payroll.generate, payroll.finalize (any)
     path("arrears/cancel/", ArrearCancelAPIView.as_view()),                                #A  perm: payroll.generate  PENDING only
+
+    # One-time lines (batch 39): earnings / deductions for one employee in the next run
+    path("adjustments/create/", AdjustmentCreateAPIView.as_view()),                        #A  perm: payroll.generate  {employee_id, adjustment_type, name, amount, due_on, is_taxable, code, note}
+    path("adjustments/list/", AdjustmentListAPIView.as_view()),                            #A  perm: payroll.view_all, payroll.generate, payroll.finalize (any)
+    path("adjustments/cancel/", AdjustmentCancelAPIView.as_view()),                        #A  perm: payroll.generate  pending MANUAL lines only
 ]

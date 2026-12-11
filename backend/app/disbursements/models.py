@@ -33,6 +33,7 @@ class DirectPaySettings(models.Model):
     expense = models.BooleanField(default=False)
     recurring_expense = models.BooleanField(default=False)
     settlement = models.BooleanField(default=False)
+    loan = models.BooleanField(default=False)            # batch 39: loan / salary advance payouts
     updated_by = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, blank=True,
                                    related_name="+")
     updated_at = models.DateTimeField(auto_now=True)
@@ -48,6 +49,7 @@ class DisbursementAttempt(models.Model):
         REIMBURSEMENT = "REIMBURSEMENT"
         RECURRING_EXPENSE = "RECURRING_EXPENSE"
         SETTLEMENT = "SETTLEMENT"          # batch 33: full & final settlement (exits)
+        LOAN = "LOAN"                      # batch 39: loan / salary advance payout
 
     class Status(models.TextChoices):
         RESERVED = "RESERVED"

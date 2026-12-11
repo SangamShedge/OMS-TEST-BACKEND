@@ -30,11 +30,13 @@ SOURCE_PERMISSIONS = {
     "REIMBURSEMENT": "reimbursement.pay",
     "RECURRING_EXPENSE": "expense.manage",
     "SETTLEMENT": "fnf.approve",            # batch 33
+    "LOAN": "loan.manage",                  # batch 39
 }
 SOURCE_LABELS = {"SALARY": "Salary", "REIMBURSEMENT": "Reimbursements", "EXPENSE": "Vendor expenses",
-                 "RECURRING_EXPENSE": "Recurring expenses", "SETTLEMENT": "Full & final settlement"}
+                 "RECURRING_EXPENSE": "Recurring expenses", "SETTLEMENT": "Full & final settlement",
+                 "LOAN": "Loans and salary advances"}
 FLAG_FIELDS = {"SALARY": "salary", "REIMBURSEMENT": "reimbursement", "EXPENSE": "expense",
-               "RECURRING_EXPENSE": "recurring_expense", "SETTLEMENT": "settlement"}
+               "RECURRING_EXPENSE": "recurring_expense", "SETTLEMENT": "settlement", "LOAN": "loan"}
 LEGACY_SOURCES = ("SALARY", "REIMBURSEMENT", "EXPENSE", "RECURRING_EXPENSE")
 
 
@@ -115,6 +117,10 @@ def get_source(organization_id, kind, source_id):
         from app.exits.models import FnFSettlement
         source = FnFSettlement.objects.filter(pk=source_id, organization_id=organization_id).select_related(
             "employee", "exit").first()
+    elif kind == "LOAN":
+        from app.loans.models import EmployeeLoan
+        source = EmployeeLoan.objects.filter(pk=source_id, organization_id=organization_id).select_related(
+            "employee").first()
     else:
         source = EmployeeReimbursement.objects.filter(pk=source_id, organization_id=organization_id).select_related(
             "employee",
@@ -125,8 +131,17 @@ def get_source(organization_id, kind, source_id):
 
 
 def get_payable_and_beneficiary(request, organization, kind, source, mode):
-    employee = kind in {"SALARY", "REIMBURSEMENT", "SETTLEMENT"}
-    if kind == "SETTLEMENT":
+    employee = kind in {"SALARY", "REIMBURSEMENT", "SETTLEMENT", "LOAN"}
+    if kind == "LOAN":
+        own_employee = get_user_employee(request.user, organization)
+        if own_employee and own_employee.id == source.employee_id:
+            raise PermissionDenied("You cannot pay out your own loan / advance.")
+        if source.status != "APPROVED":
+            raise ValidationError("An approved loan / advance that is not paid out yet is required.")
+        payable = source.amount
+        payee = source.employee
+        upi = payee.upi_id
+    elif kind == "SETTLEMENT":
         own_employee = get_user_employee(request.user, organization)
         if own_employee and own_employee.id == source.employee_id:
             raise PermissionDenied("You cannot pay your own settlement.")
@@ -289,6 +304,22 @@ def apply_provider_response(attempt, provider, payload):
 
 def settle(attempt, reference, payment_date):
     source = get_source(attempt.organization_id, attempt.source_type, attempt.source_id)
+    if attempt.source_type == "LOAN":
+        from app.loans import services as loan_svc
+        if source.status != "APPROVED" or source.amount != attempt.amount:
+            raise ValueError("Loan changed during payout.")
+        try:
+            loan_svc.disburse(source, attempt.requested_by, payment_date, "DIRECT", reference)
+        except Exception as exc:
+            raise ValueError(str(exc)) from exc
+        employee_user = source.employee.user if source.employee.user_id else None
+        if employee_user:
+            transaction.on_commit(lambda: notify(
+                users=employee_user, event_code="LOAN_DISBURSED", title="Loan / advance paid out",
+                body=f"INR {attempt.amount} was paid; recovery starts in payroll.", reference_type="loan",
+                reference_id=source.pk, priority="HIGH",
+            ), robust=True)
+        return None
     if attempt.source_type == "SETTLEMENT":
         from app.exits import fnf as fnf_svc
         if source.status != "APPROVED" or source.net_payable != attempt.amount:
@@ -355,6 +386,12 @@ def _undo_settlement(attempt, payment, user, reason):
     from app.payroll.services.payments import update_payment_status
 
     source = get_source(attempt.organization_id, attempt.source_type, attempt.source_id)
+    if attempt.source_type == "LOAN":
+        from app.loans import services as loan_svc
+        try:
+            return loan_svc.undo_disburse(source, user, reason)
+        except loan_svc.LoanError as exc:
+            raise ValidationError(str(exc)) from exc
     if attempt.source_type == "SETTLEMENT":
         from app.exits import fnf as fnf_svc
         return fnf_svc.unmark_paid(source, user, reason)
@@ -399,6 +436,8 @@ def _is_settled(attempt, payment):
         return source.status == "PAID"
     if attempt.source_type == "SETTLEMENT":
         return source.status == "PAID"
+    if attempt.source_type == "LOAN":
+        return source.status in ("ACTIVE", "CLOSED") and source.disbursement_mode == "DIRECT"
     return source.payment_status == "paid"
 
 

@@ -177,3 +177,8 @@ NEW SOURCE: SETTLEMENT (full & final, exits app)   permission fnf.approve
   While a direct payout is open (or succeeded), exits/fnf/mark-paid and exits/fnf/reopen answer 409.
   exits/fnf/detail rows gain "can_direct_pay".
 Lists: disbursements/list/ includes SETTLEMENT payouts for fnf.approve holders.
+
+BATCH 39: source_type LOAN (loan / salary advance payout of an APPROVED loan, amount = approved amount).
+  Settings flag "loan" (off by default); permission loan.manage; you cannot pay your own loan.
+  Success -> the loan becomes ACTIVE (schedule + payroll deductions); a failed / reversed payout resolved
+  as FAILED puts it back to APPROVED while nothing has been recovered.

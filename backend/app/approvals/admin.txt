@@ -144,3 +144,6 @@ POST /approvals/team/summary/  #RM #A  -> {"total", "counts": [{"module", "label
 
 Also fixed: approving leave for an employee with no shift could fail (500) right after the organization's
 attendance settings were first created.
+
+BATCH 39: module LOAN (loans / salary advances): stage 1 loan.approve, final loan.approve_final
+  ("Finance"), no team scope; review endpoint loans/review/. No reporting-manager rights.

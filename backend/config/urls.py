@@ -58,4 +58,5 @@ urlpatterns = [
     path("tax/", include("app.tax.urls")),
     path("exits/", include("app.exits.urls")),
     path("support/", include("app.platform_support.urls")),
+    path("loans/", include("app.loans.urls")),
 ]

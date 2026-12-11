@@ -111,8 +111,8 @@ def run():
     check("options need a payment permission", s == 403, s)
     s, body = post(CO, "disbursements/options/")
     src = {r["source_type"]: r for r in body["data"]["sources"]}
-    check("no provider: manual everywhere, direct pay nowhere (5 types)",
-          s == 200 and len(src) == 5 and all(r["manual"] and not r["direct_pay"] for r in src.values())
+    check("no provider: manual everywhere, direct pay nowhere (6 types incl. LOAN, batch 39)",
+          s == 200 and len(src) == 6 and all(r["manual"] and not r["direct_pay"] for r in src.values())
           and body["data"]["provider"]["configured"] is False, body)
 
     s, body = post(CO, "disbursements/config/save/", {
@@ -235,7 +235,7 @@ def run():
     flags = direct_pay_flags(org2)
     check("legacy organization: the four existing types stay on, settlement off",
           flags == {"SALARY": True, "REIMBURSEMENT": True, "EXPENSE": True, "RECURRING_EXPENSE": True,
-                    "SETTLEMENT": False}, flags)
+                    "SETTLEMENT": False, "LOAN": False}, flags)
     C2 = client(owner2)
     s, body = post(C2, "disbursements/config/save/", {
         "provider": "RAZORPAYX", "api_key": "rzp_live_mock2", "api_secret": "x", "webhook_secret": "w",

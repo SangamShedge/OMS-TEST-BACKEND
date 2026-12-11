@@ -667,3 +667,48 @@ class ArrearEntry(models.Model):
         db_table = "payroll_arrear_entries"
         ordering = ["employee_id", "period_start"]
         indexes = [models.Index(fields=["organization", "employee", "status"], name="arrear_org_emp_status_idx")]
+
+
+class PayrollAdjustment(models.Model):
+    """
+    Batch 39: a one-time line for one employee — an earning (incentive, bonus payout) or a deduction
+    (loan EMI, advance recovery, fine). Added to the first payroll run whose period ends on / after
+    due_on; APPLIED when that run is finalised (back to PENDING if the run is reopened). An exiting
+    employee's pending lines go to the full & final settlement instead.
+    Deductions never take net pay below zero: one that does not fit waits for the next run.
+    """
+    TYPE_CHOICES = [("EARNING", "Earning"), ("DEDUCTION", "Deduction")]
+    STATUS_CHOICES = [("PENDING", "Pending"), ("APPLIED", "Applied"), ("CANCELLED", "Cancelled")]
+    SOURCE_CHOICES = [("MANUAL", "Manual"), ("LOAN", "Loan / advance"), ("BONUS", "Bonus")]
+
+    organization = models.ForeignKey("accounts.Organization", on_delete=models.CASCADE, related_name="payroll_adjustments")
+    employee = models.ForeignKey("employees.Employee", on_delete=models.PROTECT, related_name="payroll_adjustments")
+    adjustment_type = models.CharField(max_length=10, choices=TYPE_CHOICES)
+    code = models.CharField(max_length=20)                 # payslip line code, e.g. ADJ_EARN, LOAN_EMI
+    name = models.CharField(max_length=100)                # payslip line name
+    amount = models.DecimalField(max_digits=12, decimal_places=2)
+    due_on = models.DateField()
+    is_taxable = models.BooleanField(default=True)         # earnings only: counted for TDS
+    source_type = models.CharField(max_length=10, choices=SOURCE_CHOICES, default="MANUAL")
+    source_id = models.PositiveBigIntegerField(null=True, blank=True)
+    status = models.CharField(max_length=10, choices=STATUS_CHOICES, default="PENDING", db_index=True)
+    applied_in_record = models.ForeignKey(PayrollRecord, on_delete=models.SET_NULL, null=True, blank=True,
+                                          related_name="adjustments_applied")
+    applied_via = models.CharField(max_length=10, blank=True, default="")      # PAYROLL | FNF
+    applied_at = models.DateTimeField(null=True, blank=True)
+    note = models.CharField(max_length=255, blank=True, default="")
+    created_by = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, blank=True,
+                                   related_name="+")
+    cancelled_by = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, blank=True,
+                                     related_name="+")
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        db_table = "payroll_adjustments"
+        ordering = ["employee_id", "due_on", "id"]
+        indexes = [models.Index(fields=["organization", "employee", "status"], name="adj_org_emp_status_idx"),
+                   models.Index(fields=["source_type", "source_id"], name="adj_source_idx")]
+
+    def __str__(self):
+        return f"{self.employee_id} {self.code} {self.amount} ({self.status})"

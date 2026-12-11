@@ -1,0 +1,61 @@
+================================================================================
+LOANS AND SALARY ADVANCES (batch 39) — admin
+================================================================================
+Base /loans/, all POST, envelope {status, message, data, errors?}.
+
+TWO KINDS (policy.loan_type)
+  ADVANCE  part of salary paid early, no interest, recovered in a few payroll runs
+  LOAN     larger amount, EMIs over months, optional interest (% a year, reducing balance)
+
+FLOW
+  request (employee my/apply/ or HR create/) -> PENDING
+  review/ (approval engine LOAN: 1 level = loan.approve; 2 levels = loan.approve then loan.approve_final)
+          -> APPROVED (HR may lower amount / change installments on approval) | REJECTED
+  disburse/ (manual pay) or direct pay (disbursements source LOAN) -> ACTIVE: schedule + one payroll
+          deduction per installment (payroll one-time line, code ADV_REC / LOAN_EMI), first in the month
+          after the payout unless first_due_on is given
+  payroll run of each month deducts it; finalising marks the installment recovered; reopening undoes it
+  CLOSED: REPAID (all installments) | PREPAID | FNF (final settlement) | WAIVED
+  A deduction that does not fit in net pay waits for the next run (payslip note).
+
+PERMISSIONS (defaults)
+  HR Manager: loan.view_all, loan.approve        Payroll Manager: loan.view_all, loan.approve_final, loan.manage
+  No reporting-manager rights (money). Approver cannot act on their own loan.
+
+POLICIES
+POST policies/list/    {loan_type}  -> rows + open_count
+POST policies/create/  {name, loan_type, description, max_amount, max_salary_multiple (x monthly gross),
+                        max_installments, interest_rate (0 for ADVANCE), min_service_months, max_active,
+                        allow_employee_request, is_active}
+POST policies/update/  {policy_id, ...}   (new requests only; type fixed once used)
+
+REQUESTS / LOANS
+POST list/     {status, loan_type, employee_id, policy_id, search, page, page_size}
+POST detail/   {loan_id} -> row + reason, review, schedule[{id, sequence, due_on, principal, interest, amount,
+               status PENDING|PAID|SKIPPED|CANCELLED, paid_via, paid_on, adjustment_id}], recovered,
+               pending_installments, repayments[], preview (pending / approved), perquisite_note,
+               can_review, can_disburse, can_change, can_cancel, can_direct_pay, approval{}
+POST summary/  -> by_status, pending_requests, to_pay_out, active, outstanding, paid_out,
+               due_this_month{count, amount}, by_type{ADVANCE, LOAN}
+POST create/   {employee_id, policy_id, amount, installments, reason}        (loan.manage, on behalf)
+POST review/   {loan_id, approve, review_note, amount?, installments?}
+POST cancel/   {loan_id, note}  pending / approved only (409 while a direct payout is open)
+POST disburse/ {loan_id, paid_on, mode BANK_TRANSFER|UPI|CASH|CHEQUE, reference, first_due_on}
+POST skip/     {loan_id, installment_id, note}  that month is skipped, one installment added at the end
+POST prepay/   {loan_id, amount, paid_on, mode, reference, note}  rest spread over the remaining installments;
+               full amount closes it (PREPAID)
+POST waive/    {loan_id, note (required)}  write off the rest, deductions stop
+
+Row: {id, number (ADV-/LN-YYYY-NNNNN), loan_type, employee, policy, amount_requested, installments_requested,
+      amount, installments, interest_rate, emi, outstanding (principal), status, status_label, first_due_on,
+      disbursed_on, closed_on, closed_reason, approval, created_at}
+
+ELSEWHERE
+  Full & final: an ACTIVE loan's outstanding becomes a LOAN_REC deduction; marking the settlement paid
+  closes the loan (FNF); a failed settlement payout re-opens it with its EMIs.
+  Direct pay: disbursements settings flag "loan" (off by default), permission loan.manage.
+  Approval inbox: module LOAN, review endpoint loans/review/.
+  Interest-free / low-interest loans above Rs 20,000 may be a taxable perquisite: shown as a note only,
+  not added to TDS.
+Notifications (reference_type "loan"): LOAN_REQUESTED, LOAN_APPROVED, LOAN_REJECTED, LOAN_CANCELLED,
+LOAN_DISBURSED.

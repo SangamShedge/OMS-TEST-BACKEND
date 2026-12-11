@@ -111,7 +111,7 @@ def run():
     s, body = post(CO, "approvals/workflows/")
     rows = {r["module"]: r for r in body.get("data", [])}
     check("workflows list new modules with allowed_levels + owner_override",
-          s == 200 and {"GATEPASS", "COMP_OFF", "OPTIONAL_HOLIDAY"} <= set(rows) and "LOAN" not in rows
+          s == 200 and {"GATEPASS", "COMP_OFF", "OPTIONAL_HOLIDAY"} <= set(rows)
           and rows["GATEPASS"]["allowed_levels"] == [0, 1, 2] and rows["LEAVE"]["allowed_levels"] == [1, 2]
           and rows["COMP_OFF"]["owner_override"] is True, rows.get("GATEPASS"))
     s, body = post(CO, "approvals/workflows/", {"module": "LEAVE", "levels": 0})

@@ -1,0 +1,11 @@
+LOANS AND SALARY ADVANCES (batch 39) — employee app (#E), base /loans/
+POST my/options/  -> {"policies": [{id, name, loan_type, loan_type_label, description, max_installments,
+                     interest_rate, limits: {max_amount, monthly_gross, max_installments, interest_rate,
+                     min_service_months, service_months}}], "open_count"}
+POST my/preview/  {policy_id, amount, installments} -> {emi, total_interest, total_payable, schedule[],
+                     eligible, problems{field: [msg]}, limits}   (nothing saved; use before apply)
+POST my/apply/    {policy_id, amount, installments, reason} -> 201 loan row (+ schedule preview)
+POST my/list/     {status} -> {"loans": [rows], "summary": {active, outstanding, monthly_deduction}}
+POST my/detail/   {loan_id} -> row + schedule, repayments, can_cancel
+POST my/cancel/   {loan_id}  pending only
+The recovery shows on the payslip as "Advance recovery ADV-... (1/3)" or "Loan EMI LN-... (3/12)".

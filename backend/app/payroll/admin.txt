@@ -2575,3 +2575,22 @@ POST /payroll/statutory/reports/esi/ {"run_id": 12, "format": "json" | "xlsx"}
   4 out of coverage), last working day, + contributions. Excel columns follow the ESIC upload sheet.
 POST /payroll/statutory/reports/pt/  {"run_id": 12, "format"}  per employee by state + "by_state" totals
 POST /payroll/statutory/reports/lwf/ {"run_id": 12, "format"}  employee / employer contributions
+
+================================================================================
+ONE-TIME LINES (batch 39) — payroll/adjustments/*
+================================================================================
+A one-time earning (incentive, bonus payout) or deduction (recovery, loan EMI) for one employee, added
+to the first payroll run whose period ends on / after due_on. Finalising the run marks it APPLIED;
+reopening puts it back to PENDING. Pending lines of an exiting employee go to the full & final settlement.
+Order on the payslip: taxable earnings before TDS; non-taxable earnings after; deductions after TDS and
+only while net pay stays >= 0 (a deduction that does not fit waits for the next run; payslip note).
+Finalise refuses a run whose lines were cancelled / settled after it was generated: recompute first.
+
+POST adjustments/create/  (payroll.generate)
+  {employee_id, adjustment_type EARNING|DEDUCTION, name, amount, due_on (default today), is_taxable (earnings,
+   default true), code (default ADJ_EARN / ADJ_DED; payroll codes like TDS, PF, LOAN_EMI refused), note}
+POST adjustments/list/    {employee_id, status PENDING|APPLIED|CANCELLED, source_type MANUAL|LOAN|BONUS,
+                           adjustment_type, due_from, due_to, page, page_size}
+  row: {id, employee, adjustment_type, code, name, amount, due_on, is_taxable, source_type, source_id, status,
+        applied_via PAYROLL|FNF, applied_at, applied_in_record_id, applied_in_run_id, note, can_cancel, created_at}
+POST adjustments/cancel/  {adjustment_id}  pending MANUAL lines (loan lines change in the loans app)
