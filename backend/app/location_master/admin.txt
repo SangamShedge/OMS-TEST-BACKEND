@@ -328,3 +328,15 @@ MASTER CREATE APIs (batch 36)
   districts/create now really takes state_id and talukas/create district_id (both were ignored before).
 
 Address fields on employee / client / vendor / organization stay plain text: the lookup only fills them.
+
+REBUILD FROM SCRATCH (batch 37)
+  python manage.py rebuild_location_master --offices <current file> --talukas <old file> [--with-states]
+                                           [--report <file.csv>] [--dry-run] --confirm
+  Deletes pincode offices, talukas and districts (nothing outside location_master links to them) and
+  recreates them from the files, in one transaction.
+  States: kept by default (same ids; names set to the official spelling).
+  --with-states also deletes and recreates the states. Every link to a state (employee work state,
+  payroll PT / LWF state, statutory slabs, branches, recruitment ...) is remembered by name and put back
+  on the new row; links whose state is not in the files are listed and left empty.
+  Run with --dry-run first (prints before / after counts and the links, rolls back), then --confirm.
+  The state_code of recreated states is the standard code (TG, MH, KA ...), not the old one.
