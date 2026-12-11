@@ -4,7 +4,6 @@ import secrets
 from datetime import timedelta
 
 from django.conf import settings
-from django.core.mail import send_mail
 from django.core.exceptions import ValidationError
 from django.core.files.storage import default_storage
 from django.contrib.auth.password_validation import validate_password
@@ -24,7 +23,7 @@ from rest_framework_simplejwt.tokens import RefreshToken, TokenError
 from rest_framework.parsers import MultiPartParser, FormParser
 from rest_framework.throttling import AnonRateThrottle
 
-from .services import is_super_admin, send_user_registration_email, seed_organization_defaults
+from .services import is_super_admin, send_otp_email, send_user_registration_email, seed_organization_defaults
 from common.s3_utils import (
     upload_to_s3,
     update_s3_file,
@@ -269,6 +268,9 @@ class LoginAPIView(APIView):
             ).first()
 
         if user is None:
+            # Batch 41: failed sign-ins are audited (platform level: no known user / company)
+            log_activity(request=request, action="LOGIN_FAILED", module="AUTH", object_type="User",
+                         description=f"Failed sign-in: no account for '{str(username_or_email)[:80]}'.")
             return Response(
                 {
                     "status": False,
@@ -286,6 +288,8 @@ class LoginAPIView(APIView):
         )
 
         if authenticated_user is None:
+            log_activity(request=request, user=user, action="LOGIN_FAILED", module="AUTH", object_type="User",
+                         object_id=user.id, description=f"Failed sign-in for '{user.username}': wrong password.")
             return Response(
                 {
                     "status": False,
@@ -296,6 +300,9 @@ class LoginAPIView(APIView):
             )
 
         if not authenticated_user.is_active:
+            log_activity(request=request, user=authenticated_user, action="LOGIN_FAILED", module="AUTH",
+                         object_type="User", object_id=authenticated_user.id,
+                         description=f"Failed sign-in for '{authenticated_user.username}': account inactive.")
             return Response(
                 {
                     "status": False,
@@ -824,20 +831,9 @@ class SendOTPAPIView(APIView):
             expires_at=timezone.now() + timedelta(minutes=5),
         )
 
-        # Send OTP via email
+        # Send OTP via email (batch 41: branded template, purpose-specific wording)
         try:
-            send_mail(
-                subject="Project Management ERP - OTP Verification",
-                message=(
-                    f"Your OTP is {otp}.\n\n"
-                    "This OTP is valid for 5 minutes.\n"
-                    "Do not share this OTP with anyone.\n\n"
-                    "Project Management ERP"
-                ),
-                from_email=settings.EMAIL_HOST_USER,
-                recipient_list=[email],
-                fail_silently=False,
-            )
+            send_otp_email(email, otp, purpose, minutes=5)
         except Exception:
             # Expire the OTP if email fails
             otp_record.expires_at = timezone.now()

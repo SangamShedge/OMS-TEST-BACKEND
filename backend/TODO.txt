@@ -1,2 +1,12 @@
-- Batch 39: one-time payroll adjustments, salary advances and employee loans, including recovery through payroll and Full & Final (F&F) settlement.
-- Batch 40: bonus management covering monthly accrual, statutory bonus and one-time bonuses, with approved payouts flowing through the existing payroll-line system.
+# Pending backend changes
+
+Nothing pending. The last batch, 40 (bonus), is checked in the repo (commit f1e78e5); its test passes 34/34 on MySQL.
+
+## Roadmap after 40 (agreed: not needed for now)
+- lifecycle polish (promotion / transfer history, document expiry and acknowledgement, preboarding link, interview scorecards, referral rewards)
+- data import + email notifications
+- performance management
+- payroll variance report and accounting export
+- engagement (polls, surveys, recognition)
+- SaaS plans and entitlements
+

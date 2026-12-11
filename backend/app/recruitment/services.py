@@ -751,10 +751,6 @@ def send_offer_email(offer, public_base_url, user=None, message=None):
     """
     import secrets
 
-    from django.conf import settings
-    from django.core.mail import EmailMultiAlternatives
-    from django.template.loader import render_to_string
-
     if offer.status != "SENT":
         raise ValueError("Only a sent offer can be emailed.")
     applicant = offer.applicant
@@ -768,7 +764,6 @@ def send_offer_email(offer, public_base_url, user=None, message=None):
 
     context = offer_letter_context(offer)
     context.update({"message": message, "response_url": offer_response_url(offer, public_base_url)})
-    html_body = render_to_string("offer_letter_email.html", context)
     text_body = (
         f"Dear {applicant.full_name},\n\n"
         f"We are pleased to offer you the position of {context['designation']} at "
@@ -779,17 +774,16 @@ def send_offer_email(offer, public_base_url, user=None, message=None):
         + f"\nRegards,\n{context['company_name']}"
     )
 
-    email = EmailMultiAlternatives(
-        subject=f"Offer of employment - {context['designation']} - {context['company_name']}".strip(" -"),
-        body=text_body,
-        from_email=settings.DEFAULT_FROM_EMAIL,
-        to=[applicant.email],
-        reply_to=[context["company_email"]] if context.get("company_email") else None,
-    )
-    email.attach_alternative(html_body, "text/html")
-    email.attach(offer_letter_filename(offer), render_offer_letter_pdf(offer), "application/pdf")
+    # batch 41: shared email layout (company logo in the header); letter attached as PDF
+    from common.emails import send_branded_email
     try:
-        email.send(fail_silently=False)
+        send_branded_email(
+            to=applicant.email,
+            subject=f"Offer of employment - {context['designation']} - {context['company_name']}".strip(" -"),
+            template="offer_letter_email.html", context=context, organization=applicant.organization,
+            text=text_body, reply_to=[context.get("company_email")],
+            attachments=[(offer_letter_filename(offer), render_offer_letter_pdf(offer), "application/pdf")],
+        )
     except Exception as exc:
         raise ValueError(f"Unable to send the offer email: {exc}")
 

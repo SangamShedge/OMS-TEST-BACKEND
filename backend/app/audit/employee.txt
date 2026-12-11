@@ -1,0 +1,3 @@
+AUDIT (batch 41) — employee app (#E)
+POST /audit/my/activity/ -> [{id, created_at, action LOGIN|LOGIN_FAILED|LOGOUT|PASSWORD_CHANGE, action_label,
+                              ip_address, device}]   last 30, newest first ("Was this you?" screen)

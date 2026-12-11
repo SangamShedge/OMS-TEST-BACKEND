@@ -663,3 +663,14 @@ POST /accounts/logout-all/    (#E #A #SU, logged in)
        "data": {"sessions_ended": 3, "devices_signed_out": 2}}
   All refresh tokens blacklisted, all push tokens off. Access tokens already
   issued stay valid until they expire (SIMPLE_JWT ACCESS_TOKEN_LIFETIME).
+
+BATCH 41 — EMAILS
+  All system emails to people share one layout (app/accounts/templates/email/base.html): company logo
+  (inline) or initial + name in a navy header, white card, footer "Sent by <company> using <product>".
+  Product name: settings.EMAIL_BRAND_NAME (default "My Office HRMS").
+  OTP email (send-otp/) is now HTML with purpose-specific wording: EMAIL_VERIFICATION "Verify your email",
+  FORGOT_PASSWORD "Reset your password", LOGIN "Your sign-in code", CHANGE_EMAIL "Confirm your new email";
+  big code, 5-minute expiry, "keep it private" warning; subject "<title> - <company or product>".
+  Also on the layout: registration (register/), employee account (employees/create, create-user),
+  offer email (recruitment). The client payment reminder keeps its own branded design.
+  No request / response changes. Failed sign-ins are now written to the audit log (LOGIN_FAILED).

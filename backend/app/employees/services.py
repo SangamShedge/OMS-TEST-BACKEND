@@ -5,10 +5,7 @@ import string
 
 from django.conf import settings
 from django.contrib.auth import get_user_model
-from django.core.mail import send_mail
 from django.db import transaction
-from django.template.loader import render_to_string
-from django.utils.html import strip_tags
 
 from rest_framework.exceptions import ValidationError
 
@@ -72,17 +69,11 @@ def _send_employee_account_email(user_id, password, employee_id):
             "login_url": f"{frontend_url}/login" if frontend_url else "",
         }
 
-        html_message = render_to_string(
-            "employee_account_created.html", context
-        )
-
-        send_mail(
-            subject=f"Your employee account - {organization_name}",
-            message=strip_tags(html_message),
-            from_email=settings.DEFAULT_FROM_EMAIL, 
-            recipient_list=[user.email],
-            html_message=html_message,
-            fail_silently=False,
+        # batch 41: shared email layout (company logo in the header)
+        from common.emails import send_branded_email
+        send_branded_email(
+            to=user.email, subject=f"Your employee account - {organization_name}",
+            template="employee_account_created.html", context=context, organization=employee.organization,
         )
 
         logger.info(

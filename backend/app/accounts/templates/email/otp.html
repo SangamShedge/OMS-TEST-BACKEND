@@ -1,0 +1,17 @@
+{% extends "email/base.html" %}
+{% block title %}{{ purpose_title }}{% endblock %}
+{% block preheader %}{{ otp }} is your code. It expires in {{ minutes }} minutes.{% endblock %}
+{% block heading %}{{ purpose_title }}{% endblock %}
+{% block subheading %}{{ purpose_text }}{% endblock %}
+{% block content %}
+<p style="margin:0 0 6px;">{% if name %}Hello {{ name }},{% else %}Hello,{% endif %}</p>
+<p style="margin:0 0 18px;">Use this one-time code to continue:</p>
+<table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="margin:0 0 8px;">
+  <tr><td align="center" style="background:#f8fafc;border:1px dashed #94a3b8;border-radius:12px;padding:22px 10px;">
+    <span style="font-family:'Courier New',Courier,monospace;font-size:34px;font-weight:bold;letter-spacing:10px;color:#173b67;">{{ otp }}</span>
+  </td></tr>
+</table>
+<p style="margin:0 0 4px;text-align:center;font-size:13px;color:#64748b;">This code expires in <strong>{{ minutes }} minutes</strong> and can be used once.</p>
+{% include "email/_notice.html" with title="Keep this code private" text="Never share it with anyone, including people who say they are from your company or support. We will never ask you for this code." tone="warn" %}
+<p style="margin:0;font-size:13px;color:#64748b;">Did not ask for this? You can ignore this email{% if purpose == "FORGOT_PASSWORD" or purpose == "LOGIN" %}; if it keeps happening, change your password{% endif %}.</p>
+{% endblock %}

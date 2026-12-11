@@ -112,6 +112,40 @@ def prepare_audit_data(data):
     return make_json_safe(clean_sensitive_data(data))
 
 
+def resolve_organization(request=None, user=None):
+    """
+    Batch 41: which company an entry belongs to.
+    organization_id sent with the request (when the user belongs to it), else the user's only active company.
+    Super admins / users in several companies without organization_id -> None (platform level).
+    """
+    from app.accounts.models import OrganizationMembership
+
+    cached = getattr(request, "_audit_organization", False) if request is not None else False
+    if cached is not False:
+        return cached
+    org = None
+    if user is not None and getattr(user, "pk", None):
+        memberships = OrganizationMembership.objects.filter(user=user, is_active=True)
+        wanted = None
+        data = getattr(request, "data", None) if request is not None else None
+        try:
+            wanted = data.get("organization_id") if hasattr(data, "get") else None
+        except Exception:
+            wanted = None
+        if wanted:
+            m = memberships.filter(organization_id=wanted).select_related("organization").first()
+            org = m.organization if m else None
+        if org is None:
+            ms = list(memberships.select_related("organization")[:2])
+            org = ms[0].organization if len(ms) == 1 else None
+    if request is not None:
+        try:
+            request._audit_organization = org
+        except Exception:
+            pass
+    return org
+
+
 def log_activity(
     request=None,
     action="OTHER",
@@ -122,6 +156,7 @@ def log_activity(
     old_data=None,
     new_data=None,
     user=None,
+    organization=None,
 ):
     """
     Central logging function to create an ActivityLog entry.
@@ -160,8 +195,16 @@ def log_activity(
         safe_old_data = prepare_audit_data(old_data)
         safe_new_data = prepare_audit_data(new_data)
 
+        # Batch 41: company of the entry (explicit, else from the request / the user's only company)
+        if organization is None:
+            try:
+                organization = resolve_organization(request, audit_user)
+            except Exception:
+                organization = None
+
         # Create the log entry
         activity = ActivityLog.objects.create(
+            organization=organization,
             user=audit_user,
             action=action,
             module=module,
@@ -181,3 +224,18 @@ def log_activity(
         # Audit failures should not break the main business logic
         print(f"Audit logging failed: {error}")
         return None
+
+def purge_old_entries(days=None, dry_run=False):
+    """Batch 41: (count, days) — delete entries older than `days` (default settings.AUDIT_RETENTION_DAYS, 365)."""
+    from datetime import timedelta
+
+    from django.conf import settings
+    from django.utils import timezone
+
+    days = int(days or getattr(settings, "AUDIT_RETENTION_DAYS", 365) or 365)
+    days = max(days, 30)
+    qs = ActivityLog.objects.filter(created_at__lt=timezone.now() - timedelta(days=days))
+    n = qs.count()
+    if not dry_run and n:
+        qs.delete()
+    return n, days

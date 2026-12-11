@@ -1,0 +1,61 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta name="color-scheme" content="light">
+<title>{% block title %}{{ company_name }}{% endblock %}</title>
+</head>
+<body style="margin:0;padding:0;background-color:#f1f5f9;font-family:Arial,Helvetica,sans-serif;color:#1e293b;">
+{# hidden preview line shown by mail apps next to the subject #}
+<div style="display:none;max-height:0;overflow:hidden;mso-hide:all;font-size:1px;line-height:1px;color:#f1f5f9;">{% block preheader %}{% endblock %}</div>
+<table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="background-color:#f1f5f9;padding:32px 12px;">
+  <tr>
+    <td align="center">
+      <table role="presentation" width="600" cellspacing="0" cellpadding="0" style="width:100%;max-width:600px;background:#ffffff;border-radius:14px;overflow:hidden;border:1px solid #e2e8f0;">
+        <!-- Brand bar -->
+        <tr>
+          <td style="background:#173b67;padding:18px 28px;">
+            <table role="presentation" width="100%" cellspacing="0" cellpadding="0">
+              <tr>
+                <td style="vertical-align:middle;">
+                  {% if logo_available %}
+                    <img src="cid:company_logo" alt="{{ company_name }}" height="36" style="display:block;height:36px;max-width:180px;border:0;background:#ffffff;border-radius:6px;padding:4px;">
+                  {% else %}
+                    <span style="display:inline-block;width:36px;height:36px;line-height:36px;text-align:center;background:#ffffff;color:#173b67;border-radius:8px;font-size:18px;font-weight:bold;">{{ company_name|slice:":1"|upper }}</span>
+                  {% endif %}
+                </td>
+                <td align="right" style="vertical-align:middle;font-size:14px;font-weight:bold;color:#ffffff;">{{ company_name }}</td>
+              </tr>
+            </table>
+          </td>
+        </tr>
+        <!-- Heading -->
+        <tr>
+          <td style="padding:30px 28px 6px;">
+            <h1 style="margin:0;font-size:22px;line-height:1.35;color:#0f172a;">{% block heading %}{% endblock %}</h1>
+            {% block subheading_wrap %}<p style="margin:8px 0 0;font-size:14px;line-height:1.6;color:#64748b;">{% block subheading %}{% endblock %}</p>{% endblock %}
+          </td>
+        </tr>
+        <!-- Content -->
+        <tr>
+          <td style="padding:18px 28px 28px;font-size:14px;line-height:1.75;color:#334155;">
+            {% block content %}{% endblock %}
+          </td>
+        </tr>
+        <!-- Footer -->
+        <tr>
+          <td style="background:#f8fafc;border-top:1px solid #e2e8f0;padding:18px 24px;text-align:center;">
+            {% block footer %}{% endblock %}
+            <p style="margin:0 0 6px;font-size:12px;color:#64748b;">
+              {% if has_company and company_name != brand_name %}Sent by {{ company_name }} using {{ brand_name }}{% else %}Sent by {{ brand_name }}{% endif %}
+            </p>
+            <p style="margin:0;font-size:11px;line-height:1.7;color:#94a3b8;">{% block footer_note %}This is an automated email. Please do not reply to it.{% endblock %} &copy; {{ year }}</p>
+          </td>
+        </tr>
+      </table>
+    </td>
+  </tr>
+</table>
+</body>
+</html>

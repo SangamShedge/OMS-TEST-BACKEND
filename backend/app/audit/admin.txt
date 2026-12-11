@@ -1,0 +1,39 @@
+================================================================================
+AUDIT LOG (batch 41) — admin
+================================================================================
+Base /audit/, all POST, envelope {status, message, data, errors?} (export returns a CSV file).
+Read-only. Every entry now belongs to a company (organization); entries without one are platform level
+(super admin actions, sign-in attempts for unknown accounts). Sensitive values are masked when read
+(bank account / PAN / Aadhaar / UPI / UAN -> ********1234; passwords, OTPs and tokens are never stored).
+
+PERMISSIONS  audit.view (list, detail, record-history, summary, logins), audit.export (CSV).
+             Owner only by default (give them to an Admin role if wanted). Not for reporting managers.
+
+POST list/            {module, action (string or list), user_id, employee_id, object_type, object_id, ip_address,
+                       date_from, date_to, search, page, page_size}
+  row: {id, created_at, action, action_label, module, object_type, object_id, description,
+        user{id, username, name, employee_id, employee_code} | null, ip_address, device ("Chrome on Windows",
+        "Mobile app on Android"...), has_changes}
+POST detail/          {log_id} -> row + old_data, new_data (masked), changes[{field, old, new}], user_agent,
+                       request_method, request_path, organization_id
+POST record-history/  {object_type, object_id} -> {object_type, object_id, entries[row + changes]} oldest first
+                       (e.g. object_type "Employee" + its id for an employee's History tab; up to 500)
+POST summary/         {date_from, date_to} (default last 7 days) -> total, by_action{}, by_module[], top_users[],
+                       by_day[], sign_ins, failed_sign_ins, failed_by_ip[{ip_address, count}]
+POST logins/          {user_id | employee_id, failed_only, date_from, date_to, page} actions LOGIN, LOGIN_FAILED,
+                       LOGOUT, PASSWORD_CHANGE
+POST export/          {date_from, date_to (required, at most 93 days), same filters} -> CSV (max 50,000 rows):
+                       Time, User, Employee code, Action, Module, Record type, Record id, Description,
+                       Changed fields, IP address, Device. The export itself is logged.
+POST my/activity/     #E my last 30 sign-in events {id, created_at, action, action_label, ip_address, device}
+POST su/list/         #SU every company: list/ filters + organization_id (id, or "none" for platform level);
+                       rows add organization{id, name} | null
+
+Failed sign-ins are now logged (LOGIN_FAILED): wrong password / inactive account (with the user and company),
+unknown username (platform level).
+
+HOUSEKEEPING
+  python manage.py backfill_audit_organization [--dry-run]   once, after migrate: old entries get the
+      company of their user (users in exactly one company); the rest stay platform level
+  python manage.py purge_audit_logs [--days N] [--dry-run]   delete entries older than AUDIT_RETENTION_DAYS
+      (settings, default 365, minimum 30); daily task app.audit.tasks.purge_audit_logs_task

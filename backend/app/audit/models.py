@@ -19,6 +19,15 @@ class ActivityLog(models.Model):
         ("OTHER", "Other"),
     ]
 
+    # Batch 41: the company the entry belongs to (null = platform level, e.g. super admin or unknown login)
+    organization = models.ForeignKey(
+        "accounts.Organization",
+        on_delete=models.CASCADE,
+        null=True,
+        blank=True,
+        related_name="activity_logs",
+    )
+
     # User who performed the action
     user = models.ForeignKey(
         settings.AUTH_USER_MODEL,
@@ -59,6 +68,8 @@ class ActivityLog(models.Model):
         indexes = [
             models.Index(fields=["user", "created_at"]),
             models.Index(fields=["module", "action"]),
+            models.Index(fields=["organization", "created_at"], name="audit_org_created_idx"),
+            models.Index(fields=["organization", "object_type", "object_id"], name="audit_org_object_idx"),
         ]
 
     def __str__(self):

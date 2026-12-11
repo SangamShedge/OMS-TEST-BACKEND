@@ -90,6 +90,9 @@ PERMISSIONS = [
     ("bonus.approve_final", "Bonus", "Final approval of bonus payouts (2-level workflow)"),
     ("bonus.manage", "Bonus", "Bonus plans, members, balance adjustments and payouts"),
 
+    ("audit.view", "Audit", "See the audit log, record history and sign-in history"),
+    ("audit.export", "Audit", "Download the audit log as CSV"),
+
     ("tax.manage", "Income tax", "Tax settings, regimes, worksheets, annual statements and Form 138 export"),
     ("tax.review_proofs", "Income tax", "Review investment declarations and proofs"),
 

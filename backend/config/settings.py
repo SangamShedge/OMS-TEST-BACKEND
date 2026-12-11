@@ -230,6 +230,10 @@ COMPANY_EMAIL = "your-email@example.com"
 COMPANY_PHONE = "+91 9876543210"
 COMPANY_GST = "YOUR-GST-NUMBER"
 
+# EMAILS / AUDIT
+EMAIL_BRAND_NAME = "My Office HRMS"
+AUDIT_RETENTION_DAYS = 365   
+
 
 # SOCIAL MEDIA ACCOUNT CONNECT
 META_APP_ID = os.getenv("META_APP_ID")
@@ -259,6 +263,10 @@ CELERY_BEAT_SCHEDULE = {
     "platform-support-auto-close": {
         "task": "app.platform_support.tasks.auto_close_task",
         "schedule": crontab(hour=2, minute=15),
+    },
+    "audit-purge-old-entries": {
+        "task": "app.audit.tasks.purge_audit_logs_task",
+        "schedule": crontab(hour=3, minute=10),
     },
 }
 

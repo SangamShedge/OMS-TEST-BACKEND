@@ -207,7 +207,7 @@ def run():
 try:
     with transaction.atomic(), \
             patch("rest_framework.throttling.SimpleRateThrottle.allow_request", return_value=True), \
-            patch("app.accounts.views.send_mail", return_value=1):
+            patch("app.accounts.views.send_otp_email", return_value=1):     # batch 41: OTP goes through the branded helper
         run()
         raise Rollback()
 except Rollback:

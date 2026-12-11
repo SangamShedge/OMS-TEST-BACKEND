@@ -1,0 +1,10 @@
+AUDIT LOG (batch 41)
+Admin web: Settings > Audit log (owner / audit.view)
+  - Summary cards (summary/): entries, sign-ins, failed sign-ins (+ busiest IPs), chart by day, top users.
+  - Log table (list/) with filters: module, action, person, date range, search; row -> drawer (detail/)
+    showing "Changed fields" as old -> new.
+  - "Download CSV" (export/, audit.export) for a date range.
+  - Sign-in history tab (logins/), "failed only" toggle.
+  - History tab on records (employee, payroll run, loan, F&F...): record-history/ with object_type + id.
+Employee app: Profile > Recent sign-ins (my/activity/).
+Super admin console: Audit (su/list/) with a company filter.
