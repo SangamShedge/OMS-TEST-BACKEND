@@ -54,3 +54,6 @@ BATCH 29
   - Admin: Comp-off requests list (scope switch) with approve / reject; approval block as other
     modules.
   - Lists accept optional "page" / "page_size"; when sent, read "pagination".
+
+BATCH 42: leave type form gets "Can apply up to N days back" (backdate_days). Apply screen: date picker min =
+  today - backdate_days. Admin: "Apply for employee" (applications/create-for/) on the leave list / employee page.

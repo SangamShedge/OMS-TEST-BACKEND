@@ -1360,3 +1360,60 @@ OrganizationLeaveApplicationListAPIView.rm_codes = ('leave.view_team',)
 LeaveApplicationReviewAPIView.rm_codes = ('leave.view_team', 'leave.approve')
 CompOffListAPIView.rm_codes = ('leave.view_team',)
 CompOffReviewAPIView.rm_codes = ('leave.view_team', 'leave.approve')
+
+
+# =========================================================
+# BATCH 42: HR APPLIES LEAVE ON BEHALF OF AN EMPLOYEE
+# Past dates allowed (same calendar year, not into a finalised payroll period);
+# not limited by the leave type's backdate_days. Approved through the normal review.
+# =========================================================
+
+class LeaveApplicationCreateForAPIView(LeaveBaseAPIView):
+    """#A {employee_id, leave_type_id, start_date, end_date, reason}  perm: leave.approve (+ in caller's scope)."""
+    audit_action = ("CREATE", "LeaveApplication")
+    required_perms = ("leave.approve",)
+
+    @transaction.atomic
+    def post(self, request):
+        organization, error_response = self.get_organization(request)
+        if error_response:
+            return error_response
+        employee = Employee.objects.filter(id=request.data.get("employee_id") or 0, organization=organization,
+                                           is_active=True).first()
+        if not employee:
+            return self.failure("Employee not found.", status.HTTP_404_NOT_FOUND)
+        denied = self.check_review_target(request, organization, employee.id)
+        if denied:
+            if denied.status_code == status.HTTP_403_FORBIDDEN and "own" in str(denied.data.get("message", "")):
+                return self.failure("Apply for your own leave from applications/create/.", status.HTTP_403_FORBIDDEN)
+            return denied
+        leave_type = LeaveType.objects.filter(id=request.data.get("leave_type_id") or 0, organization=organization,
+                                              is_active=True).first()
+        if not leave_type:
+            return self.failure("Leave type not found or inactive.", status.HTTP_404_NOT_FOUND)
+        reason = request.data.get("reason", "")
+        try:
+            start_date = self.parse_date(request.data.get("start_date"), "start_date")
+            end_date = self.parse_date(request.data.get("end_date"), "end_date")
+            application = create_leave_application(
+                employee=employee, organization=organization, leave_type=leave_type, start_date=start_date,
+                end_date=end_date, reason=reason, created_by=request.user, on_behalf=True)
+        except ValueError as exc:
+            return self.failure(str(exc))
+
+        by = request.user.get_full_name() or request.user.username
+        approvers = [u for u in get_approver_users(organization, employee, "leave.approve", team_code="leave.view_team",
+                                                   all_code="leave.view_all") if u.id != request.user.id]
+        if approvers:
+            transaction.on_commit(lambda: notify(
+                users=approvers, event_code="LEAVE_APPLICATION_SUBMITTED", title="Leave application received",
+                body=(f"{by} applied {application.total_days} day(s) of {leave_type.name} for {employee.employee_code} "
+                      f"from {start_date} to {end_date}."),
+                reference_type="leave_application", reference_id=application.id, priority="HIGH"))
+        if employee.user_id:
+            transaction.on_commit(lambda: notify(
+                users=[employee.user], event_code="LEAVE_APPLIED_ON_BEHALF", title="Leave applied for you",
+                body=f"{by} applied {leave_type.name} for you from {start_date} to {end_date}; it needs approval.",
+                reference_type="leave_application", reference_id=application.id))
+        return self.success("Leave application submitted for the employee.",
+                            LeaveApplicationSerializer(application).data, status.HTTP_201_CREATED)

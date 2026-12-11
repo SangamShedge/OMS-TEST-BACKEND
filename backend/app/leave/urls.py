@@ -16,7 +16,7 @@ from .views import (
     LeaveBalanceAdjustAPIView,
     LeaveBalanceCarryForwardAPIView,
 
-    LeaveApplicationCreateAPIView,
+    LeaveApplicationCreateAPIView, LeaveApplicationCreateForAPIView,
     MyLeaveApplicationListAPIView,
     OrganizationLeaveApplicationListAPIView,
     LeaveApplicationReviewAPIView,
@@ -51,6 +51,7 @@ urlpatterns = [
 
     # Leave Applications
     path("applications/create/", LeaveApplicationCreateAPIView.as_view()),                             #E
+    path("applications/create-for/", LeaveApplicationCreateForAPIView.as_view()),                      #A  perm: leave.approve + in caller's scope  (batch 42) HR applies for an employee; past dates allowed (not into finalised payroll)
     path("applications/my/", MyLeaveApplicationListAPIView.as_view()),                                 #E
     path("applications/list/", OrganizationLeaveApplicationListAPIView.as_view()),                     #A #RM  scope: self|team|all (leave.view_*)  | reporting manager: own team (batch 32)
     path("applications/review/", LeaveApplicationReviewAPIView.as_view()),                             #A #RM  perm: leave.approve  + in caller's scope, not own  | reporting manager: own team (batch 32)

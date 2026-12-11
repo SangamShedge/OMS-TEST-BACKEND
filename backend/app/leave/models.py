@@ -1,7 +1,7 @@
 from django.db import models
 from django.conf import settings
 from django.db.models import Q, F
-from django.core.validators import MinValueValidator
+from django.core.validators import MinValueValidator, MaxValueValidator
 
 
 # =========================================================
@@ -28,6 +28,10 @@ class LeaveType(models.Model):
     # months left (joining month counts if joined on or before the 15th),
     # rounded to the nearest 0.5 day. Applies when the balance is created.
     prorate_for_joiners = models.BooleanField(default=False)
+
+    # Batch 42: how many days back an employee may apply (e.g. sick leave 7). 0 = from today only.
+    # Never into a period whose payroll is finalised. HR applying on behalf is not limited by this.
+    backdate_days = models.PositiveSmallIntegerField(default=0, validators=[MaxValueValidator(365)])
 
     is_paid = models.BooleanField(default=True)
     is_active = models.BooleanField(default=True, db_index=True)

@@ -36,8 +36,8 @@ class StateCreateSerializer(serializers.ModelSerializer):
 class StateListSerializer(serializers.ModelSerializer):
     class Meta:
         model = StateMaster
-        fields = ['id', 'state_code', 'state_name']
-        read_only_fields = ['id']
+        fields = ['id', 'state_code', 'state_name', 'is_active']        # is_active: batch 42
+        read_only_fields = ['id', 'is_active']
 
 
 # =========================================================
@@ -70,8 +70,8 @@ class DistrictCreateSerializer(serializers.ModelSerializer):
 class DistrictListSerializer(serializers.ModelSerializer):
     class Meta:
         model = DistrictMaster
-        fields = ['id', 'state_id', 'district_name']
-        read_only_fields = ['id']
+        fields = ['id', 'state_id', 'district_name', 'is_active']
+        read_only_fields = ['id', 'is_active']
 
 
 # =========================================================
@@ -106,5 +106,5 @@ class TalukaCreateSerializer(serializers.ModelSerializer):
 class TalukaListSerializer(serializers.ModelSerializer):
     class Meta:
         model = TalukaMaster
-        fields = ['id', 'state_id', 'district_id', 'taluka_name']
-        read_only_fields = ['id']
+        fields = ['id', 'state_id', 'district_id', 'taluka_name', 'is_active']
+        read_only_fields = ['id', 'is_active']

@@ -398,3 +398,7 @@ BATCH 29 — COMP-OFF
   POST /leave/comp-off/cancel/  {"request_id": 5}   pending only
   Approved days appear in your "Comp Off" leave balance; apply leave with that type.
   Unused days expire on expires_on.
+
+BATCH 42: a leave type may allow applying for past days: types/list -> backdate_days (0 = from today only).
+  Earliest start date = today - backdate_days; dates inside an already finalised payroll are refused.
+  Notification LEAVE_APPLIED_ON_BEHALF: HR applied a leave for you (reference_type leave_application).

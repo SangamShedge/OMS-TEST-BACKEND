@@ -84,3 +84,5 @@ BATCH 39: F&F calculate adds pending one-time payroll lines (manual / bonus) and
   a failed payout (unmark) reverses both.
 BATCH 40: F&F adds BONUS_ACC earnings (accrued bonus balance of plans with on_exit PAY, taxable) and any
   approved, unpaid bonus payout lines. Mark paid: balances paid, FORFEIT plans written off; unmark reverses.
+BATCH 42: employee withdraws a pending resignation (my/withdraw/) -> the approvers are notified
+  (EXIT_WITHDRAWN_BY_EMPLOYEE, with the employee's note; final approvers too when the workflow has 2 levels).

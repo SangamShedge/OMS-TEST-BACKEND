@@ -340,3 +340,13 @@ REBUILD FROM SCRATCH (batch 37)
   on the new row; links whose state is not in the files are listed and left empty.
   Run with --dry-run first (prints before / after counts and the links, rolls back), then --confirm.
   The state_code of recreated states is the standard code (TG, MH, KA ...), not the old one.
+
+BATCH 42 — UPDATE (super admin)
+POST states/update/     {state_id, state_name?, state_code?, is_active?}
+POST districts/update/  {district_id, district_name?, is_active?}   (re-activate needs an active state)
+POST talukas/update/    {taluka_id, taluka_name?, district_id? (move), is_active?}  -> + post_offices_moved
+  Same duplicate rule as create (same name in any case / spacing / old spelling under one parent -> 400);
+  state_code unique. Moving a taluka moves its pincode offices to the new district / state.
+  List rows now include is_active; states/list, districts/list, talukas/list accept include_inactive: true
+  (super admin only) to find deactivated rows to re-activate.
+  Note: import_pincodes renames rows back to the official spelling unless run with --keep-names.

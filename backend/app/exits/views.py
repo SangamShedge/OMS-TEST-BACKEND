@@ -161,6 +161,29 @@ class ExitBase(RequiredPermsMixin, OrgAPIView):
         resp["Content-Length"] = len(content)
         return resp
 
+    def notify_withdrawn(self, organization, ex, note=""):
+        """Batch 42: the people who were asked to approve hear that the employee withdrew it."""
+        users = get_approver_users(organization, ex.employee, "exit.approve", team_code="employee.view_team",
+                                   all_code="employee.view_all")
+        try:
+            from app.approvals.engine import _users_with_code
+            from app.approvals.models import ApprovalWorkflow
+            wf = ApprovalWorkflow.objects.filter(organization=organization, module="EXIT").first()
+            if wf and wf.levels == 2:
+                have = {u.id for u in users}
+                users += [u for u in get_approver_users(organization, ex.employee, "exit.approve_final",
+                                                        team_code="employee.view_team", all_code="employee.view_all")
+                          if u.id not in have]
+        except Exception:
+            pass
+        users = [u for u in users if u.id != ex.employee.user_id]
+        if users:
+            e = ex.employee
+            transaction.on_commit(lambda: notify(
+                users=users, event_code="EXIT_WITHDRAWN_BY_EMPLOYEE", title="Resignation withdrawn",
+                body=f"{e.first_name} {e.last_name or ''} ({e.employee_code}) withdrew their resignation."
+                     + (f" Note: {note}" if note else ""), reference_type="exit", reference_id=ex.id))
+
     def notify_approvers(self, organization, ex):
         users = get_approver_users(organization, ex.employee, "exit.approve", team_code="employee.view_team",
                                    all_code="employee.view_all")
@@ -234,6 +257,7 @@ class MyWithdrawAPIView(ExitBase):
         with transaction.atomic():
             svc.withdraw_exit(ex, request.user, request.data.get("note"))
             cancel_open(organization, "EXIT", ex.id, request.user, "Withdrawn by the employee.")
+            self.notify_withdrawn(organization, ex, (request.data.get("note") or "").strip())   # batch 42
         self.audit(request, "UPDATE", ex, "withdrawn by the employee")
         return self.ok("Resignation withdrawn.", exit_row(ex, True))
 

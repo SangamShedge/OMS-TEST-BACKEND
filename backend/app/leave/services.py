@@ -256,6 +256,23 @@ def calculate_leave_days(
 # =========================================================
 
 @transaction.atomic
+def payroll_closed_period(employee, start_date, end_date):
+    """Batch 42: the finalised payroll run covering any of these dates for this employee, or None."""
+    from app.payroll.models import PayrollRecord
+    rec = (PayrollRecord.objects.filter(employee=employee, generation_status="GENERATED",
+                                        payroll_run__status="FINALIZED",
+                                        payroll_run__period_start__lte=end_date,
+                                        payroll_run__period_end__gte=start_date)
+           .select_related("payroll_run").order_by("payroll_run__period_start").first())
+    return rec.payroll_run if rec else None
+
+
+def earliest_start_date(leave_type, today=None):
+    """Batch 42: first date an employee may apply from for this leave type."""
+    today = today or timezone.localdate()
+    return today - timedelta(days=leave_type.backdate_days or 0)
+
+
 def create_leave_application(
     employee,
     organization,
@@ -264,6 +281,7 @@ def create_leave_application(
     end_date,
     reason,
     created_by=None,
+    on_behalf=False,
 ):
     if employee.organization_id != organization.id:
         raise ValueError("Employee does not belong to this organization.")
@@ -287,8 +305,25 @@ def create_leave_application(
             "Please submit separate applications for each year."
         )
 
-    if start_date < timezone.localdate():
-        raise ValueError("Leave cannot be applied for past dates.")
+    # Batch 42: past dates only within the leave type's backdate_days (HR on behalf: any date this year),
+    # and never into a period whose payroll is already finalised.
+    today = timezone.localdate()
+    if start_date < today and not on_behalf:
+        if not leave_type.backdate_days:
+            raise ValueError("Leave cannot be applied for past dates.")
+        earliest = earliest_start_date(leave_type, today)
+        if start_date < earliest:
+            raise ValueError(
+                f"{leave_type.name} can be applied at most {leave_type.backdate_days} day(s) back "
+                f"(from {earliest:%d %b %Y}). Ask HR for older dates."
+            )
+    if start_date < today:
+        closed = payroll_closed_period(employee, start_date, min(end_date, today))
+        if closed:
+            raise ValueError(
+                f"Payroll for {closed.period_start:%d %b} - {closed.period_end:%d %b %Y} is already finalised; "
+                "leave cannot be applied for those dates. Ask HR / payroll."
+            )
 
     if not reason or not reason.strip():
         raise ValueError("Leave reason is required.")
@@ -493,6 +528,15 @@ def review_leave_application(
         raise ValueError(
             f"Application has already been {application.status.lower()}."
         )
+
+    if approve:
+        # Batch 42: a backdated leave cannot be approved once that payroll is finalised.
+        closed = payroll_closed_period(application.employee, application.start_date, application.end_date)
+        if closed:
+            raise ValueError(
+                f"Payroll for {closed.period_start:%d %b} - {closed.period_end:%d %b %Y} is already finalised; "
+                "reject this leave or reopen that payroll first."
+            )
 
     reserve_transactions = list(
         LeaveBalanceTransaction.objects.filter(

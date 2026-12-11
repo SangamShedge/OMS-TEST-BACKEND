@@ -22,6 +22,7 @@ class LeaveTypeSerializer(serializers.ModelSerializer):
             "carry_forward_enabled",
             "max_carry_forward_days",
             "prorate_for_joiners",
+            "backdate_days",            # batch 42
             "is_paid",
             "is_active",
             "created_at",

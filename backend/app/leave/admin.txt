@@ -901,3 +901,21 @@ Rows: {"id", "work_date", "day_type", "days", "reason", "status", "credited_on",
        "expired_days", "employee", "reviewed_by_name", "reviewed_at", "review_note", "approval"}
 Balance history: COMP_OFF_CREDIT / COMP_OFF_EXPIRY transactions.
 leave/applications/list now accepts "page", "page_size" (optional).
+
+================================================================================
+BATCH 42 — BACKDATED LEAVE
+================================================================================
+Leave type field backdate_days (0-365, default 0): how many days back an employee may apply for this type
+(e.g. Sick 7, Casual 0). 0 keeps the old rule (from today only). types/create, types/update, types/list
+carry it. Employee form: earliest selectable date = today - backdate_days.
+Never into a finalised payroll: if a FINALIZED payroll run already covers any past date of the request for
+this employee -> 400 "Payroll for <period> is already finalised...". Approving is refused the same way if
+the payroll was finalised after the request (reject it, or reopen that payroll first).
+Approving a backdated leave turns those days' attendance (e.g. ABSENT) into ON_LEAVE (days with a check-in
+are refused, as before).
+
+POST applications/create-for/   #A perm: leave.approve, employee inside the caller's scope (not themself)
+  {employee_id, leave_type_id, start_date, end_date, reason}
+  HR applies for an employee: any past date in the same calendar year (not limited by backdate_days), still
+  never into a finalised payroll; balance / overlap / check-in rules as normal; goes to normal review.
+  Notifies the approvers (LEAVE_APPLICATION_SUBMITTED, not the caller) and the employee (LEAVE_APPLIED_ON_BEHALF).
