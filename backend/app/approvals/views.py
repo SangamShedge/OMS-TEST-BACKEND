@@ -39,7 +39,8 @@ def _module_endpoint(module):
             "ATTENDANCE_REQUEST": "attendance/corrections/review/", "SHIFT_SWAP": "attendance/shift-swaps/review/",
             "WORKLOG": "worklog/review/", "GATEPASS": "gatepass/review/",
             "COMP_OFF": "leave/comp-off/review/", "OPTIONAL_HOLIDAY": "calendar/optional-holidays/review/",
-            "EXIT": "exits/review/", "LOAN": "loans/review/"}.get(module)
+            "EXIT": "exits/review/", "LOAN": "loans/review/",
+            "BONUS": "bonus/payouts/review/"}.get(module)
 
 
 def _still_pending(req):
@@ -81,6 +82,9 @@ def _still_pending(req):
         if req.module == "LOAN":
             from app.loans.models import EmployeeLoan
             return EmployeeLoan.objects.filter(id=int(key), status="PENDING").exists()
+        if req.module == "BONUS":
+            from app.bonus.models import BonusPayout
+            return BonusPayout.objects.filter(id=int(key), status="PENDING").exists()
         if req.module == "OPTIONAL_HOLIDAY":
             from app.calendar_app.models import OptionalHolidaySelection
             return OptionalHolidaySelection.objects.filter(id=int(key), status="PENDING").exists()

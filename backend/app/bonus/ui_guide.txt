@@ -1,0 +1,10 @@
+BONUS (batch 40)
+Employee app: "My bonus" — card per accrual plan (balance, next payout month, monthly entries) and a list of
+  bonus payouts (approved / paid).
+Admin web: Payroll > Bonus
+  - Summary tiles (summary/).
+  - Plans list + create / edit form (fields depend on bonus_type); members tab (assign by employees,
+    department, branch or everyone); balances tab with ledger drawer and "Adjust" (opening balance).
+  - Statutory plan: "Check employee" (statutory/preview/) with the month-by-month working.
+  - New payout: pick plan -> options (percent / financial year / amount or per-employee lines) -> Preview
+    (dry_run, shows skipped employees with reasons) -> Create -> approval inbox (module BONUS) -> paid in payroll.

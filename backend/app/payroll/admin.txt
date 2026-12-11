@@ -2594,3 +2594,5 @@ POST adjustments/list/    {employee_id, status PENDING|APPLIED|CANCELLED, source
   row: {id, employee, adjustment_type, code, name, amount, due_on, is_taxable, source_type, source_id, status,
         applied_via PAYROLL|FNF, applied_at, applied_in_record_id, applied_in_run_id, note, can_cancel, created_at}
 POST adjustments/cancel/  {adjustment_id}  pending MANUAL lines (loan lines change in the loans app)
+BATCH 40: bonus payouts create one-time lines with source_type BONUS (code BONUS, taxable). Finalising a run
+  also writes bonus accruals (bonus app); reopening removes them. Codes BONUS / BONUS_ACC are reserved.

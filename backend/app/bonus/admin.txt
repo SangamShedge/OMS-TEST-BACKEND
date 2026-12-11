@@ -1,0 +1,57 @@
+================================================================================
+BONUS (batch 40) — admin
+================================================================================
+Base /bonus/, all POST, envelope {status, message, data, errors?}.
+
+PLAN TYPES (bonus_type)
+  ACCRUAL    set aside every month from payroll, paid later (e.g. Rs 1,000 a month, paid at Diwali)
+             accrual_mode FIXED (accrual_value Rs a month, prorate by paid days) | PERCENT_BASIC (% of earned
+             basic + DA); written when a payroll run is FINALISED, removed when it is reopened.
+             Needs members. Balance per employee = accrued - paid - forfeited +/- adjusted.
+  STATUTORY  Payment of Bonus Act for a financial year (2025 = Apr 2025 - Mar 2026), from finalised payroll:
+             a month counts when basic + DA <= wage_ceiling (21000); bonus on min(earned basic + DA,
+             calculation_ceiling 7000) x rate_percent (8.33 - 20); at least min_working_days (30) paid days.
+             No members = all active employees. (Applies to establishments with 20+ employees; minimum wage
+             above 7000 -> raise calculation_ceiling.)
+  ONE_TIME   performance / spot / joining: same amount for chosen employees, or lines with amounts.
+  on_exit (ACCRUAL): PAY = balance paid in the final settlement (BONUS_ACC line); FORFEIT = written off.
+
+PAYING
+  payouts/prepare/ -> PENDING (accrual balances are reserved) -> payouts/review/ (approval engine BONUS:
+  stage 1 bonus.approve, final bonus.approve_final) -> APPROVED: one taxable payroll one-time earning per
+  employee (code BONUS, name = payout title) in the run of due_on -> run finalised: lines PAID (+ PAYOUT ledger
+  entry for accrual plans), payout PAID. Reopening the run undoes it. Someone in the payout cannot approve it.
+  TDS sees the bonus (taxable earning). An exiting employee's approved, unpaid lines go into the F&F.
+
+PERMISSIONS (defaults)  HR Manager: bonus.view_all, bonus.approve
+                        Payroll Manager: bonus.view_all, bonus.approve_final, bonus.manage
+
+POST plans/list/     {bonus_type, is_active} -> rows + member_count
+POST plans/create/   {name, bonus_type, description, accrual_mode, accrual_value, prorate, rate_percent, wage_ceiling,
+                      calculation_ceiling, min_working_days, payout_month (1-12), on_exit PAY|FORFEIT,
+                      min_service_months, is_active}
+POST plans/update/   {plan_id, ...}  (type fixed once used; is_active false stops accrual)
+POST plans/detail/   {plan_id} -> plan + member_count + totals (accrual) + last payouts
+POST members/list/   {plan_id, active_only, page, page_size}
+POST members/assign/ {plan_id, employee_ids | department_id | branch_id | all_active: true, accrual_value?, joined_on?}
+POST members/remove/ {plan_id, employee_ids, left_on?}  accrual stops; the balance stays
+POST balances/       {plan_id, search, page} -> [{employee, accrued, paid, forfeited, adjusted, balance, reserved, available}]
+POST ledger/         {plan_id, employee_id} -> {employee, balance, entries[{entry_type ACCRUAL|PAYOUT|FORFEIT|ADJUST,
+                      amount (signed), entry_date, period_start, period_end, payroll_run_id, payout_line_id,
+                      fnf_settlement_id, note}]}
+POST ledger/adjust/  {plan_id, employee_id, amount (+/-), note}  opening balance / correction (never below 0)
+POST statutory/preview/ {plan_id, employee_id, financial_year} -> {eligible, amount, salary_counted, paid_days,
+                      rate_percent, months[{month, basic_da, earned, eligible, counted, paid_days}], reasons[]}
+POST payouts/prepare/ {plan_id, title, due_on (default: plan payout_month or next month), note, dry_run, employee_ids?,
+                      ACCRUAL: percent (of available, default 100) | STATUTORY: financial_year |
+                      ONE_TIME: amount + employee_ids, or lines [{employee_id, amount, note}]}
+                      dry_run -> {title, due_on, total, count, lines[], skipped[{employee_id, reason}]}
+POST payouts/list/   {plan_id, status, page, page_size}
+POST payouts/detail/ {payout_id} -> row + lines[{employee, amount, status PENDING|APPROVED|PAID|CANCELLED,
+                      paid_via, paid_on, details}], paid, can_review, can_cancel
+POST payouts/review/ {payout_id, approve, review_note}
+POST payouts/cancel/ {payout_id, note}  pending / approved with nothing paid
+POST summary/        -> plans, accrued_balance, payouts_by_status, pending_payouts, financial_year, paid_this_year
+Payout row: {id, number BON-YYYY-NNNNN, title, plan{id, name, bonus_type}, due_on, financial_year, total, status,
+             status_label, employees, approval, created_by_name, created_at}
+Notifications: BONUS_PAYOUT_PENDING (approvers), BONUS_APPROVED (employees), reference_type "bonus_payout".

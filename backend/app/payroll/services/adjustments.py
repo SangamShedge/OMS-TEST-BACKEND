@@ -94,12 +94,29 @@ def _tell_sources(adjustments):
     if loans:
         try:
             from app.loans.services import sync_installments
+            sync_installments(loans)
         except ImportError:
-            return
-        sync_installments(loans)
+            pass
+    bonus = [a for a in adjustments if a.source_type == "BONUS"]
+    if bonus:
+        try:
+            from app.bonus.services import sync_lines
+            sync_lines(bonus)
+        except ImportError:
+            pass
+
+
+def _run_hook(run, event):
+    """Batch 40: bonus accrual is written when a run is finalised and removed when it is reopened."""
+    try:
+        from app.bonus import services as bonus
+    except ImportError:
+        return
+    (bonus.on_run_finalized if event == "finalized" else bonus.on_run_reopened)(run)
 
 
 def on_run_finalized(run):
+    _run_hook(run, "finalized")
     ids = _ids_in_run(run)
     if not ids:
         return
@@ -113,6 +130,7 @@ def on_run_finalized(run):
 
 
 def on_run_reopened(run):
+    _run_hook(run, "reopened")
     changed = []
     for a in PayrollAdjustment.objects.select_for_update().filter(applied_in_record__payroll_run=run, status="APPLIED"):
         a.status, a.applied_in_record, a.applied_via, a.applied_at = "PENDING", None, "", None
@@ -135,11 +153,17 @@ def fnf_lines(employee):
 
 
 def settle_via_fnf(ids, undo=False):
-    qs = PayrollAdjustment.objects.select_for_update().filter(id__in=ids)
-    if undo:
-        qs.filter(status="APPLIED", applied_via="FNF").update(status="PENDING", applied_via="", applied_at=None)
-    else:
-        qs.filter(status="PENDING").update(status="APPLIED", applied_via="FNF", applied_at=timezone.now())
+    changed = []
+    for a in PayrollAdjustment.objects.select_for_update().filter(id__in=ids):
+        if undo and a.status == "APPLIED" and a.applied_via == "FNF":
+            a.status, a.applied_via, a.applied_at = "PENDING", "", None
+        elif not undo and a.status == "PENDING":
+            a.status, a.applied_via, a.applied_at = "APPLIED", "FNF", timezone.now()
+        else:
+            continue
+        a.save(update_fields=["status", "applied_via", "applied_at", "updated_at"])
+        changed.append(a)
+    _tell_sources(changed)          # batch 40: bonus lines paid in the settlement
 
 
 # ---------------- manual lines (API)
@@ -180,7 +204,8 @@ def create_manual(organization, employee, data, user):
     if errors:
         raise AdjustmentError("Validation failed.", errors)
     code = str(data.get("code") or ("ADJ_EARN" if t == "EARNING" else "ADJ_DED")).upper().replace(" ", "_")[:20]
-    if code in {"GROSS", "BASIC", "HRA", "PF", "ESI", "PT", "LWF", "TDS", "LOP", "OT", "ARREARS", "LOAN_EMI", "ADV_REC"}:
+    if code in {"GROSS", "BASIC", "HRA", "PF", "ESI", "PT", "LWF", "TDS", "LOP", "OT", "ARREARS", "LOAN_EMI", "ADV_REC",
+                "BONUS", "BONUS_ACC"}:
         raise AdjustmentError("Validation failed.", {"code": ["This code is used by payroll; choose another."]})
     return PayrollAdjustment.objects.create(
         organization=organization, employee=employee, adjustment_type=t, code=code, name=name[:100],

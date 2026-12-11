@@ -85,6 +85,11 @@ PERMISSIONS = [
     ("loan.approve_final", "Loans & advances", "Final approval of loan / advance requests (2-level workflow)"),
     ("loan.manage", "Loans & advances", "Policies, requests on behalf, payout, skip / prepay / waive"),
 
+    ("bonus.view_all", "Bonus", "See bonus plans, balances and payouts"),
+    ("bonus.approve", "Bonus", "Approve bonus payouts (stage 1)"),
+    ("bonus.approve_final", "Bonus", "Final approval of bonus payouts (2-level workflow)"),
+    ("bonus.manage", "Bonus", "Bonus plans, members, balance adjustments and payouts"),
+
     ("tax.manage", "Income tax", "Tax settings, regimes, worksheets, annual statements and Form 138 export"),
     ("tax.review_proofs", "Income tax", "Review investment declarations and proofs"),
 
@@ -131,6 +136,7 @@ DEFAULT_ACCESS_ROLES = {
             "leave.approve_final", "attendance.approve_final", "worklog.approve_final", "tax.review_proofs",
             "exit.approve", "exit.approve_final", "exit.manage", "fnf.manage", "support.raise",
             "loan.view_all", "loan.approve",
+            "bonus.view_all", "bonus.approve",
         ],
     },
     "HR Executive": {
@@ -165,6 +171,7 @@ DEFAULT_ACCESS_ROLES = {
             "reimbursement.approve_final",
             "tax.manage", "tax.review_proofs", "fnf.manage", "fnf.approve", "support.raise",
             "loan.view_all", "loan.approve_final", "loan.manage",
+            "bonus.view_all", "bonus.approve_final", "bonus.manage",
         ],
     },
 }

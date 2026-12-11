@@ -50,9 +50,12 @@ MODULES = {
     # Batch 39 (money: no reporting-manager rights)
     "LOAN": {"label": "Loan / salary advance", "stage1": ("loan.approve",), "final": "loan.approve_final",
              "scope": None, "final_label": "Finance"},
+    # Batch 40
+    "BONUS": {"label": "Bonus payout", "stage1": ("bonus.approve",), "final": "bonus.approve_final",
+              "scope": None, "final_label": "Finance"},
 }
 REVIEW_MODULES = ("LEAVE", "REIMBURSEMENT", "ATTENDANCE_REQUEST", "SHIFT_SWAP", "WORKLOG", "COMP_OFF",
-                  "OPTIONAL_HOLIDAY", "EXIT", "LOAN")
+                  "OPTIONAL_HOLIDAY", "EXIT", "LOAN", "BONUS")
 MAKER_CHECKER_MODULES = ("PAYROLL_FINALIZE", "PAYOUT")
 
 

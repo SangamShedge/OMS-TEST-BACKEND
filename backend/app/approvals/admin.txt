@@ -147,3 +147,5 @@ attendance settings were first created.
 
 BATCH 39: module LOAN (loans / salary advances): stage 1 loan.approve, final loan.approve_final
   ("Finance"), no team scope; review endpoint loans/review/. No reporting-manager rights.
+BATCH 40: module BONUS (bonus payouts): stage 1 bonus.approve, final bonus.approve_final ("Finance"),
+  review endpoint bonus/payouts/review/. Someone in the payout cannot approve it.

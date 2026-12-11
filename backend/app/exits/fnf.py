@@ -210,6 +210,11 @@ def _adjustment_lines(ex):
         out += loan_lines(ex.employee)
     except ImportError:
         pass
+    try:                                         # batch 40: accrued bonus balance (plans that pay on exit)
+        from app.bonus.services import fnf_lines as bonus_lines
+        out += bonus_lines(ex.employee)
+    except ImportError:
+        pass
     return out
 
 
@@ -401,6 +406,11 @@ def mark_paid(s, user, paid_on, mode, reference):
                                              remarks="Encashed in full & final settlement.")
                     line.details = {**d, "encashed_taken": str(take)}       # batch 33: for unmark_paid
                     line.save(update_fields=["details"])
+    try:                                         # batch 40: bonus balances paid / forfeited
+        from app.bonus.services import settle_exit
+        settle_exit(s, user)
+    except ImportError:
+        pass
     return s
 
 
@@ -444,6 +454,11 @@ def unmark_paid(s, user, reason=""):
                                          remarks="Settlement payout failed; encashed days restored.")
             line.details = {k: v for k, v in d.items() if k != "encashed_taken"}
             line.save(update_fields=["details"])
+    try:                                         # batch 40
+        from app.bonus.services import unsettle_exit
+        unsettle_exit(s)
+    except ImportError:
+        pass
     s.status, s.paid_on, s.paid_by = "APPROVED", None, None
     s.payment_mode, s.payment_reference = "", ""
     s.notes = (s.notes + "\n" if s.notes else "") + f"Payout failed / reversed: {reason}".strip()

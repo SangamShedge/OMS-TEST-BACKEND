@@ -1,0 +1,6 @@
+BONUS (batch 40) — employee app (#E)
+POST /bonus/my/ -> {"accrued": [{plan{id, name, payout_month, accrual_value, accrual_mode},
+                     balance{accrued, paid, forfeited, adjusted, balance, reserved, available},
+                     entries[last 24 ledger entries]}],
+                    "payouts": [{id, title, plan, amount, due_on, status APPROVED|PAID, paid_on}]}
+On the payslip a bonus shows as an earning named after the payout (e.g. "Diwali bonus").
