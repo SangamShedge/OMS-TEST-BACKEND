@@ -278,11 +278,22 @@ PINCODE DIRECTORY (batch 35) — auto-fill addresses from a pincode
 ================================================================================
 Data: India Post "All India Pincode Directory" (data.gov.in), one row per post office, global.
 Load / refresh (replaces all rows, ~25 s for 1.65 lakh rows):
-  python manage.py import_pincodes --offices <current directory .csv/.xlsx> --talukas <old directory with Taluk .xlsx/.csv> [--sync-masters] [--dry-run]
+  python manage.py import_pincodes --offices <current directory .csv/.xlsx> --talukas <old directory with Taluk .xlsx/.csv>
+        [--dry-run] [--report <file.csv>] [--keep-names] [--merge-duplicates]
   - state / district / lat-long come from the current file (blank state or district -> same pincode's value)
   - taluka and head office town come from the old file (same pincode + office name, else the pincode's most common)
-  - --sync-masters adds states / districts missing in the State / District masters (matches other spellings,
-    e.g. Orissa = Odisha; never renames or removes). .xls must be saved as .xlsx or .csv first.
+  - batch 36: every post office points to the State / District / Taluka masters (one row per real place):
+      same name in any case / spacing / old spelling (Orissa = Odisha, Gurgaon = Gurugram) or a close
+      spelling (Kumram ~ Kumuram) -> the existing row, which keeps its id and gets the official name;
+      direction words are never merged (East / West Godavari, Bengaluru Urban / Rural);
+      otherwise the row is created (talukas under their current district; 'Mandal' / 'Taluka' dropped).
+      Inactive matches are re-activated. Every create / rename / close match / duplicate goes to the report
+      (default pincode_import_report.csv). Re-running adds nothing new.
+    --dry-run           does everything, writes the report, rolls back
+    --keep-names        matched rows keep their current spelling
+    --merge-duplicates  rows already duplicated in the masters are merged: links (employees, payroll,
+                        branches, districts, talukas, post offices) move to the kept row, the extra row is deleted
+  .xls must be saved as .xlsx or .csv first.
 
 POST /location_master/pincode/lookup/      #E #A #SU
   {"pincode": "504296"}
@@ -292,20 +303,28 @@ POST /location_master/pincode/lookup/      #E #A #SU
    "state": "Telangana", "state_id": 31,            <- StateMaster id or null
    "district": "Kumuram Bheem Asifabad", "district_id": 611,   <- DistrictMaster id or null
    "districts": [...],                               <- more than one when the pincode spans districts
+   "district_options": [{"id", "name"}],             <- batch 36
    "talukas": ["Sirpur (T)", "Asifabad", ...],       <- most common first
+   "taluka_options": [{"id", "name", "district_id"}],   <- batch 36: TalukaMaster ids
    "cities": ["Mancherial"],                         <- head post office town(s); in metros this is an area
    "localities": ["Bareguda", "Mosam", ...],         <- post office areas (mostly villages), delivery first
    "post_offices": [{"name": "Mosam B.O", "locality": "Mosam", "office_type": "BO", "office_type_label",
-                     "is_delivery": true, "taluka", "head_office", "district"}],
+                     "is_delivery": true, "taluka", "taluka_id", "head_office", "district", "district_id"}],
    "latitude": 19.4, "longitude": 79.5}              <- null when unknown
 
 POST /location_master/pincode/search/      #E #A #SU   type-ahead
   {"search": "5042" | "kothag", "state_id": optional, "limit": 20 (max 50)}   min 3 characters
-  data: [{"pincode", "locality", "taluka", "district", "state"}], "match": "pincode" | "name"
+  data: [{"pincode", "locality", "taluka", "district", "state", "taluka_id", "district_id", "state_id"}],
+  "match": "pincode" | "name"
   digits = pincode prefix; text = area name (starts-with first) or taluka.
 
 POST /location_master/pincode/status/      #SU
   data: {"loaded", "offices", "pincodes", "pincodes_with_taluka", "offices_with_location",
-         "imported_at", "by_state": [{"state", "pincodes"}]}
+         "imported_at", "by_state": [{"state", "state_id", "pincodes"}]}
+
+MASTER CREATE APIs (batch 36)
+  states/create, districts/create, talukas/create refuse a name that already exists in the same parent
+  in any case / spacing (400 with errors.state_name / district_name / taluka_name).
+  districts/create now really takes state_id and talukas/create district_id (both were ignored before).
 
 Address fields on employee / client / vendor / organization stay plain text: the lookup only fills them.

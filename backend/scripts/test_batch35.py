@@ -98,30 +98,31 @@ def run(tmp):
 
     # ---------- import
     try:
-        call_command("import_pincodes", offices=xls, stdout=StringIO())
+        call_command("import_pincodes", offices=xls, report=os.path.join(tmp, "r.csv"), stdout=StringIO())
         check(".xls refused (save as xlsx / csv)", False)
     except CommandError:
         check(".xls refused (save as xlsx / csv)", True)
     before = PincodeOffice.objects.count()
     out = StringIO()
-    call_command("import_pincodes", offices=new_csv, talukas=old_xlsx, dry_run=True, stdout=out)
+    call_command("import_pincodes", offices=new_csv, talukas=old_xlsx, dry_run=True, report=os.path.join(tmp, "r.csv"), stdout=out)
     check("dry run saves nothing, prints the summary", PincodeOffice.objects.count() == before
           and "Post offices: 6 (skipped 1)" in out.getvalue(), out.getvalue())
     out = StringIO()
-    call_command("import_pincodes", offices=new_csv, talukas=old_xlsx, sync_masters=True, stdout=out)
+    call_command("import_pincodes", offices=new_csv, talukas=old_xlsx, report=os.path.join(tmp, "r.csv"), stdout=out)
     rows = {o.office_name: o for o in PincodeOffice.objects.all()}
     check("import replaces everything: 6 offices, bad pincode skipped", PincodeOffice.objects.count() == 6
           and "Bad Pin B.O" not in rows, out.getvalue())
     k = rows["Kothimir B.O"]
     check("names cleaned: locality without B.O, state / district in normal case",
-          k.locality == "Kothimir" and k.state == "Telangana" and k.district == "Kumuram Bheem Asifabad"
-          and k.office_type == "BO", (k.locality, k.state, k.district))
-    check("taluka from the old file matched by office", k.taluka == "Sirpur (T)" and rows["Ainam B.O"].taluka == "Asifabad",
-          (k.taluka, rows["Ainam B.O"].taluka))
+          k.locality == "Kothimir" and k.state.state_name == "Telangana"
+          and k.district.district_name == "Kumuram Bheem Asifabad" and k.office_type == "BO",
+          (k.locality, k.state, k.district))
+    check("taluka from the old file matched by office", k.taluka.taluka_name == "Sirpur (T)"
+          and rows["Ainam B.O"].taluka.taluka_name == "Asifabad", (k.taluka, rows["Ainam B.O"].taluka))
     n = rows["Newplace B.O"]
-    check("office missing in old file: most common taluka of the pincode", n.taluka == "Sirpur (T)", n.taluka)
-    check("blank state / district filled from the same pincode", n.state == "Telangana"
-          and n.district == "Kumuram Bheem Asifabad", (n.state, n.district))
+    check("office missing in old file: most common taluka of the pincode", n.taluka_id == k.taluka_id, n.taluka)
+    check("blank state / district filled from the same pincode", n.state_id == k.state_id
+          and n.district_id == k.district_id, (n.state, n.district))
     check("swapped lat/long fixed, not-delivery kept", float(n.latitude) == 19.3 and float(n.longitude) == 79.4
           and n.is_delivery is False, (n.latitude, n.longitude))
     check("location outside India dropped; NA -> empty", rows["Gopalpur B.O"].latitude is None
@@ -129,7 +130,7 @@ def run(tmp):
     check("head office town: related H.O for others, itself for an H.O",
           k.head_office == "Mancherial" and rows["Mancherial H.O"].head_office == "Mancherial"
           and rows["Mancherial H.O"].office_type == "HO" and rows["Rechini S.O"].office_type == "PO")
-    check("sync masters: Orissa matched as Odisha, Telangana not duplicated; new district added",
+    check("masters: Orissa matched as Odisha, Telangana not duplicated; new district added",
           StateMaster.objects.count() == states_before
           and DistrictMaster.objects.filter(state=tg, district_name="Mancherial").exists()
           and DistrictMaster.objects.filter(state=od, district_name="Puri").exists()

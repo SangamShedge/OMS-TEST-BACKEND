@@ -24,3 +24,5 @@ PINCODE AUTO-FILL (batch 35)
   - found=false: show "Pincode not in our list, please fill the address" and leave fields open.
   Optional type-ahead on the pincode box with pincode/search/ (3+ characters; digits or area name).
   Super admin console: show pincode/status/ (loaded? counts, last import) on the master data page.
+  batch 36: lookup also gives district_options / taluka_options with master ids, so a form that stores
+  ids can select them directly; the same ids appear in districts/list and talukas/list.

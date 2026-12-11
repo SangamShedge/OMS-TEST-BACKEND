@@ -64,6 +64,7 @@ class TalukaMaster(models.Model):
 # =========================================================
 # PINCODE DIRECTORY (batch 35) — one row per post office (India Post / data.gov.in).
 # Loaded with: python manage.py import_pincodes --offices <file> [--talukas <old file>]
+# State / district / taluka point to the masters; the import matches or creates them (no duplicates).
 # Global, read-only for users; drives the pincode lookup that auto-fills addresses.
 # =========================================================
 class PincodeOffice(models.Model):
@@ -77,10 +78,11 @@ class PincodeOffice(models.Model):
     locality = models.CharField(max_length=120, blank=True, default="")   # office name without B.O / S.O / H.O
     office_type = models.CharField(max_length=2, choices=OfficeType.choices, default=OfficeType.BRANCH)
     is_delivery = models.BooleanField(default=True)
-    taluka = models.CharField(max_length=100, blank=True, default="")
+    # batch 36: linked to the masters (one row per real state / district / taluka, official names)
+    state = models.ForeignKey(StateMaster, on_delete=models.SET_NULL, null=True, blank=True, related_name="pincode_offices")
+    district = models.ForeignKey(DistrictMaster, on_delete=models.SET_NULL, null=True, blank=True, related_name="pincode_offices")
+    taluka = models.ForeignKey(TalukaMaster, on_delete=models.SET_NULL, null=True, blank=True, related_name="pincode_offices")
     head_office = models.CharField(max_length=120, blank=True, default="")  # town of the related head post office
-    district = models.CharField(max_length=100, blank=True, default="")
-    state = models.CharField(max_length=100, blank=True, default="")
     division = models.CharField(max_length=80, blank=True, default="")
     region = models.CharField(max_length=80, blank=True, default="")
     circle = models.CharField(max_length=80, blank=True, default="")

@@ -384,10 +384,11 @@ class PincodeStatusAPIView(SuperAdminOnlyMixin, APIView):
     def post(self, request):
         agg = PincodeOffice.objects.aggregate(offices=Count("id"), pincodes=Count("pincode", distinct=True),
                                               imported_at=Max("created_at"))
-        with_taluka = PincodeOffice.objects.exclude(taluka="").values("pincode").distinct().count()
+        with_taluka = PincodeOffice.objects.exclude(taluka=None).values("pincode").distinct().count()
         with_coords = PincodeOffice.objects.filter(latitude__isnull=False).count()
-        by_state = list(PincodeOffice.objects.values("state").annotate(pincodes=Count("pincode", distinct=True))
-                        .order_by("state"))
+        by_state = [{"state": r["state__state_name"] or "", "state_id": r["state_id"], "pincodes": r["pincodes"]}
+                    for r in PincodeOffice.objects.values("state_id", "state__state_name")
+                    .annotate(pincodes=Count("pincode", distinct=True)).order_by("state__state_name")]
         return Response({"status": True, "message": "Pincode directory status.", "data": {
             "loaded": bool(agg["offices"]), "offices": agg["offices"], "pincodes": agg["pincodes"],
             "pincodes_with_taluka": with_taluka, "offices_with_location": with_coords,

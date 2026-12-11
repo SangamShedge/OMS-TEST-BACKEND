@@ -1,7 +1,8 @@
 """
 Load the India Post pincode directory (data.gov.in) into pincode_office. Replaces all rows each run.
 
-    python manage.py import_pincodes --offices <file> [--talukas <file>] [--sync-masters] [--dry-run]
+    python manage.py import_pincodes --offices <file> [--talukas <file>] [--dry-run] [--report <file>]
+                                     [--keep-names] [--merge-duplicates]
 
 --offices  current "All India Pincode Directory" (csv or xlsx): circlename, regionname, divisionname,
            officename, pincode, officetype, delivery, district, statename, latitude, longitude
@@ -9,10 +10,16 @@ Load the India Post pincode directory (data.gov.in) into pincode_office. Replace
            matching post office (same pincode + office name), else the most common taluka of the
            pincode. Its district names are old, so they are used only where the current file has none.
            A file given to --offices that has a Taluk column is used directly.
---sync-masters  also add states / districts missing from the State / District masters (never renames
-           or removes anything).
+State / district / taluka are linked to the masters, with no duplicates (batch 36):
+  same name (any case / spacing / old name like Orissa) or a close spelling -> the existing row, which
+  keeps its id and gets the official name; otherwise a new row. Every change is listed in the report.
+--dry-run           do everything, write the report, then roll back (nothing saved)
+--report <file>     where to write the report (default pincode_import_report.csv)
+--keep-names        do not rename matched master rows to the official spelling
+--merge-duplicates  merge rows already duplicated in the masters (links moved to the kept row)
 .xls (old Excel) is not read: save it as .xlsx or .csv first.
 """
+import argparse
 import csv
 import os
 import re
@@ -22,8 +29,13 @@ from decimal import Decimal
 from django.core.management.base import BaseCommand, CommandError
 from django.db import transaction
 
-from app.location_master.models import DistrictMaster, PincodeOffice, StateMaster
-from app.location_master.pincode import PIN_RE, clean, display_name, key, locality_of, state_index
+from app.location_master.masters import MasterResolver
+from app.location_master.models import PincodeOffice
+from app.location_master.pincode import PIN_RE, clean, display_name, key, locality_of
+
+
+class DryRun(Exception):
+    pass
 
 TYPES = {"BO": "BO", "B.O": "BO", "SO": "PO", "S.O": "PO", "PO": "PO", "P.O": "PO",
          "HO": "HO", "H.O": "HO", "GPO": "HO", "G.P.O": "HO"}
@@ -56,6 +68,16 @@ def get(row, *names):
         if n in row and row[n] not in (None, ""):
             return row[n]
     return ""
+
+
+TALUKA_SUFFIX = re.compile(r"\s*\b(mandal|mandalam|taluka|taluk|tehsil|tahsil|tq|tal|block)\b\.?\s*$", re.I)
+
+
+def taluka_name(value):
+    """'Geesugonda Mandal' -> 'Geesugonda'; 'Haveli Taluka' -> 'Haveli'."""
+    s = display_name(value)
+    t = TALUKA_SUFFIX.sub("", s).strip(" .,-")
+    return t or s
 
 
 def pin_of(row):
@@ -106,8 +128,11 @@ class Command(BaseCommand):
     def add_arguments(self, parser):
         parser.add_argument("--offices", required=True)
         parser.add_argument("--talukas")
-        parser.add_argument("--sync-masters", action="store_true")
         parser.add_argument("--dry-run", action="store_true")
+        parser.add_argument("--keep-names", action="store_true")
+        parser.add_argument("--merge-duplicates", action="store_true")
+        parser.add_argument("--report")
+        parser.add_argument("--sync-masters", action="store_true", help=argparse.SUPPRESS)  # batch 35 flag, now always on
 
     def handle(self, *args, **opt):
         offices, skipped = [], 0
@@ -122,7 +147,7 @@ class Command(BaseCommand):
                 "pincode": pin, "office_name": name[:120], "locality": display_name(locality_of(name))[:120],
                 "office_type": TYPES.get(clean(get(row, "officetype", "office type")).upper(), "BO"),
                 "is_delivery": delivery_of(row),
-                "taluka": display_name(get(row, "taluk", "taluka", "tehsil"))[:100],
+                "taluka": taluka_name(get(row, "taluk", "taluka", "tehsil"))[:100],
                 "head_office": display_name(locality_of(get(row, "relatedheadoffice", "head office")))[:120],
                 "district": display_name(get(row, "district", "districtname"))[:100],
                 "state": display_name(get(row, "statename", "state"))[:100],
@@ -151,7 +176,7 @@ class Command(BaseCommand):
                 if not pin:
                     continue
                 loc = locality_of(get(row, "officename", "office name"))
-                taluk = display_name(get(row, "taluk", "taluka", "tehsil"))
+                taluk = taluka_name(get(row, "taluk", "taluka", "tehsil"))
                 if taluk:
                     old_by_office[(pin, key(loc))] = taluk
                     old_by_pin[pin][taluk] += 1
@@ -208,34 +233,55 @@ class Command(BaseCommand):
         w(f"Pincodes with a taluka: {len(pins_taluka)}/{len(pins)}, with a head office town: {len(pins_head)}, "
           f"offices with lat/long: {with_coords}")
 
+        resolver = MasterResolver(rename=not opt["keep_names"], merge=opt["merge_duplicates"])
+        try:
+            with transaction.atomic():
+                self.save(offices, resolver)
+                for line in resolver.summary():
+                    w(line)
+                if opt["dry_run"]:
+                    raise DryRun()
+        except DryRun:
+            pass
+        path = opt["report"] or "pincode_import_report.csv"
+        if resolver.report:
+            with open(path, "w", newline="", encoding="utf-8") as fh:
+                writer = csv.DictWriter(fh, fieldnames=["action", "level", "name", "existing_name", "id", "parent"])
+                writer.writeheader()
+                writer.writerows(resolver.report)
+            w(f"Master changes listed in {path}")
         if opt["dry_run"]:
-            w("Dry run: nothing saved.")
-            return
+            w("Dry run: nothing saved (masters and pincodes unchanged).")
+        else:
+            w(self.style.SUCCESS("Pincode directory imported."))
 
-        with transaction.atomic():
-            PincodeOffice.objects.all().delete()
-            PincodeOffice.objects.bulk_create((PincodeOffice(**o) for o in offices), batch_size=2000)
-            if opt["sync_masters"]:
-                self.sync_masters(offices)
-        w(self.style.SUCCESS("Pincode directory imported."))
-
-    def sync_masters(self, offices):
-        index = state_index()
-        new_states = new_districts = 0
-        pairs = defaultdict(set)
+    def save(self, offices, resolver):
+        states = resolver.states([o["state"] for o in offices])
+        dist_names = defaultdict(list)
         for o in offices:
-            if o["state"]:
-                pairs[o["state"]].add(o["district"])
-        for st_name, districts in sorted(pairs.items()):
-            st = index.get(key(st_name))
-            if st is None:
-                st = StateMaster.objects.create(state_name=st_name)
-                index[key(st_name)] = st
-                new_states += 1
-            have = {key(d.district_name) for d in DistrictMaster.objects.filter(state=st)}
-            for ds in sorted(d for d in districts if d):
-                if key(ds) not in have:
-                    DistrictMaster.objects.create(state=st, district_name=ds)
-                    have.add(key(ds))
-                    new_districts += 1
-        self.stdout.write(f"Masters: states +{new_states}, districts +{new_districts}")
+            if o["state"] and o["district"]:
+                dist_names[states[o["state"]].id].append(o["district"])
+        state_by_id = {s.id: s for s in states.values()}
+        districts = {}
+        for sid, names in dist_names.items():
+            for name, obj in resolver.districts(state_by_id[sid], names).items():
+                districts[(sid, name)] = obj
+        tal_names, dist_by_id = defaultdict(list), {}
+        for o in offices:
+            st = states.get(o["state"])
+            d = districts.get((st.id, o["district"])) if st else None
+            o["_state"], o["_district"] = st, d
+            if d and o["taluka"]:
+                tal_names[d.id].append(o["taluka"])
+                dist_by_id[d.id] = d
+        talukas = {}
+        for did, names in tal_names.items():
+            for name, obj in resolver.talukas(dist_by_id[did], names).items():
+                talukas[(did, name)] = obj
+        PincodeOffice.objects.all().delete()
+        fields = ("pincode", "office_name", "locality", "office_type", "is_delivery", "head_office",
+                  "division", "region", "circle", "latitude", "longitude")
+        PincodeOffice.objects.bulk_create((PincodeOffice(
+            state=o["_state"], district=o["_district"],
+            taluka=talukas.get((o["_district"].id, o["taluka"])) if o["_district"] and o["taluka"] else None,
+            **{f: o[f] for f in fields}) for o in offices), batch_size=2000)
