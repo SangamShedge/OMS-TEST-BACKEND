@@ -1,14 +1,11 @@
 # ==============================
 # PYTHON CACHE
-# ==============================
 __pycache__/
 *.py[cod]
 *$py.class
 *.pyo
 
-# ==============================
 # VIRTUAL ENVIRONMENTS
-# ==============================
 venv/
 .venv/
 env/
@@ -16,9 +13,7 @@ ENV/
 backend/venv/
 backend/.venv/
 
-# ==============================
 # DJANGO & MIGRATIONS
-# ==============================
 *.log
 local_settings.py
 db.sqlite3
@@ -31,32 +26,22 @@ media/
 # */migrations/*.py
 # !*/migrations/__init__.py
 
-# ==============================
 # ENVIRONMENT VARIABLES
-# ==============================
 .env
 .env.*
 !.env.example
 
-# ==============================
 # FIREBASE CREDENTIALS
-# ==============================
 secrets/
 firebase-service-account.json
 
-# ==============================
 # SQL FILE
-# ==============================
 office_manage_db.sql
 
-# ==============================
 # FRONTEND (Entire Folder)
-# ==============================
 frontend/
 
-# ==============================
 # TESTING / COVERAGE
-# ==============================
 .pytest_cache/
 .coverage
 .coverage.*
@@ -64,36 +49,26 @@ htmlcov/
 .tox/
 .nox/
 
-# ==============================
 # TYPE CHECKING / LINTING
-# ==============================
 .mypy_cache/
 .dmypy.json
 .pyre/
 .ruff_cache/
 
-# ==============================
 # JUPYTER
-# ==============================
 .ipynb_checkpoints/
 
-# ==============================
 # IDE / EDITORS
-# ==============================
 .vscode/
 .idea/
 *.sublime-workspace
 
-# ==============================
 # OS FILES
-# ==============================
 .DS_Store
 Thumbs.db
 desktop.ini
 
-# ==============================
 # BUILD FILES
-# ==============================
 build/
 dist/
 *.egg-info/
@@ -102,8 +77,8 @@ wheels/
 pip-wheel-metadata/
 
 
-# ==============================
 # ARCHIVES / COMPRESSED FILES
-# ==============================
 *.zip
 celerybeat-schedule*
+documents/
+backend/data/outputs/

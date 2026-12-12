@@ -571,3 +571,240 @@ class TalukaUpdateAPIView(SuperAdminOnlyMixin, APIView):
                      old_data=old, new_data=TalukaListSerializer(t).data)
         return Response({"status": True, "message": "Taluka updated successfully.", "data": TalukaListSerializer(t).data,
                          "post_offices_moved": moved})
+
+
+# =========================================================
+# BATCH 43: POST OFFICES (localities) — list / detail / create / update / delete, EXPORT, IMPORT
+# Super admin only. Rules live in admin_ops (same duplicate / parent rules as the master APIs).
+# =========================================================
+from django.conf import settings  # noqa: E402
+from django.http import HttpResponse, StreamingHttpResponse  # noqa: E402
+from rest_framework.parsers import FormParser, MultiPartParser  # noqa: E402
+
+from . import admin_ops, exporter  # noqa: E402
+
+
+def office_row(o):
+    return {
+        "id": o.id, "pincode": o.pincode, "office_name": o.office_name, "locality": o.locality,
+        "office_type": o.office_type, "office_type_label": o.get_office_type_display(), "is_delivery": o.is_delivery,
+        "taluka_id": o.taluka_id, "taluka_name": o.taluka.taluka_name if o.taluka_id else "",
+        "district_id": o.district_id, "district_name": o.district.district_name if o.district_id else "",
+        "state_id": o.state_id, "state_name": o.state.state_name if o.state_id else "",
+        "head_office": o.head_office, "division": o.division, "region": o.region, "circle": o.circle,
+        "latitude": float(o.latitude) if o.latitude is not None else None,
+        "longitude": float(o.longitude) if o.longitude is not None else None,
+        "created_at": o.created_at,
+    }
+
+
+def _int_or_none(v):
+    try:
+        return int(v) if v not in (None, "") else None
+    except (TypeError, ValueError):
+        return "bad"
+
+
+UNLINKED = {"taluka": {"taluka": None}, "district": {"district": None}, "state": {"state": None}}
+
+
+class PincodeOfficeListAPIView(SuperAdminOnlyMixin, APIView):
+    """#SU always paged. {search?, pincode?, state_id?, district_id?, taluka_id?, office_type?, is_delivery?,
+    unlinked? taluka|district|state, page?, page_size? (max 200)}"""
+    permission_classes = [IsAuthenticated]
+
+    def post(self, request):
+        d = request.data
+        qs = PincodeOffice.objects.select_related("state", "district", "taluka")
+        ids = {f: _int_or_none(d.get(f)) for f in ("state_id", "district_id", "taluka_id")}
+        bad = {f: ["Must be a number."] for f, v in ids.items() if v == "bad"}
+        if bad:
+            return _bad("Validation failed.", bad)
+        for f, v in ids.items():
+            if v:
+                qs = qs.filter(**{f: v})
+        pin = str(d.get("pincode") or "").strip()
+        if pin:
+            qs = qs.filter(pincode__startswith=pin)
+        term = " ".join(str(d.get("search") or "").split())
+        if term:
+            qs = qs.filter(Q(office_name__icontains=term) | Q(locality__icontains=term) | Q(head_office__icontains=term)
+                           | Q(taluka__taluka_name__icontains=term) | Q(pincode__startswith=term))
+        ot = str(d.get("office_type") or "").strip().upper()
+        if ot:
+            if ot not in ("HO", "PO", "BO"):
+                return _bad("Validation failed.", {"office_type": ["Use HO, PO or BO."]})
+            qs = qs.filter(office_type=ot)
+        if isinstance(d.get("is_delivery"), bool):
+            qs = qs.filter(is_delivery=d.get("is_delivery"))
+        un = str(d.get("unlinked") or "").strip().lower()
+        if un:
+            if un not in UNLINKED:
+                return _bad("Validation failed.", {"unlinked": ["Use taluka, district or state."]})
+            qs = qs.filter(**UNLINKED[un])
+        try:
+            page = max(int(d.get("page") or 1), 1)
+            size = min(max(int(d.get("page_size") or 50), 1), 200)
+        except (TypeError, ValueError):
+            return _bad("page and page_size must be numbers.")
+        qs = qs.order_by("pincode", "office_name")
+        total = qs.count()
+        rows = [office_row(o) for o in qs[(page - 1) * size: page * size]]
+        return Response({"status": True, "message": "Post offices fetched successfully.", "data": rows,
+                         "pagination": {"page": page, "page_size": size, "total": total,
+                                        "total_pages": (total + size - 1) // size if total else 0}})
+
+
+class PincodeOfficeDetailAPIView(SuperAdminOnlyMixin, APIView):
+    """#SU {id}"""
+    permission_classes = [IsAuthenticated]
+
+    def post(self, request):
+        o = PincodeOffice.objects.select_related("state", "district", "taluka").filter(
+            id=_int_or_none(request.data.get("id")) if _int_or_none(request.data.get("id")) != "bad" else 0).first()
+        if o is None:
+            return _bad("Post office not found.", code=status.HTTP_404_NOT_FOUND)
+        return Response({"status": True, "message": "Post office fetched successfully.", "data": office_row(o)})
+
+
+class PincodeOfficeCreateAPIView(SuperAdminOnlyMixin, APIView):
+    """#SU {pincode, office_name, locality?, office_type? HO|PO|BO (default BO), is_delivery?, taluka_id? |
+    district_id? | state_id?, head_office?, division?, region?, circle?, latitude?, longitude?}"""
+    permission_classes = [IsAuthenticated]
+
+    @transaction.atomic
+    def post(self, request):
+        try:
+            data = admin_ops.office_data_from_request(request.data)
+            o, _, _ = admin_ops.save_office(data)
+        except admin_ops.Invalid as e:
+            return _bad("Validation failed.", e.errors)
+        o = PincodeOffice.objects.select_related("state", "district", "taluka").get(id=o.id)
+        log_activity(request=request, action="CREATE", module="LOCATION", object_type="PincodeOffice", object_id=o.id,
+                     description=f"Post office '{o.office_name}' ({o.pincode}) added.", new_data=office_row(o))
+        return Response({"status": True, "message": "Post office added successfully.", "data": office_row(o)},
+                        status=status.HTTP_201_CREATED)
+
+
+class PincodeOfficeUpdateAPIView(SuperAdminOnlyMixin, APIView):
+    """#SU {id, any create field}. taluka_id sets district + state from the taluka; send taluka_id: null (with
+    district_id / state_id or null) to unlink."""
+    permission_classes = [IsAuthenticated]
+
+    @transaction.atomic
+    def post(self, request):
+        pk = _int_or_none(request.data.get("id"))
+        o = PincodeOffice.objects.select_related("state", "district", "taluka").filter(
+            id=pk if pk != "bad" else 0).first() if pk else None
+        if o is None:
+            return _bad("Post office not found.", code=status.HTTP_404_NOT_FOUND)
+        old = office_row(o)
+        try:
+            data = admin_ops.office_data_from_request(request.data)
+            if not data:
+                return _bad("Nothing to change.")
+            o, changed, _ = admin_ops.save_office(data, o)
+        except admin_ops.Invalid as e:
+            return _bad("Validation failed.", e.errors)
+        o = PincodeOffice.objects.select_related("state", "district", "taluka").get(id=o.id)
+        if changed:
+            log_activity(request=request, action="UPDATE", module="LOCATION", object_type="PincodeOffice",
+                         object_id=o.id, description=f"Post office '{o.office_name}' ({o.pincode}) updated.",
+                         old_data=old, new_data=office_row(o))
+        return Response({"status": True, "message": "Post office updated successfully." if changed else "No changes.",
+                         "data": office_row(o), "changed": changed})
+
+
+class PincodeOfficeDeleteAPIView(SuperAdminOnlyMixin, APIView):
+    """#SU {id}. Nothing links to a post office (addresses store plain text), so it is really deleted."""
+    permission_classes = [IsAuthenticated]
+
+    @transaction.atomic
+    def post(self, request):
+        pk = _int_or_none(request.data.get("id"))
+        o = PincodeOffice.objects.select_related("state", "district", "taluka").filter(
+            id=pk if pk != "bad" else 0).first() if pk else None
+        if o is None:
+            return _bad("Post office not found.", code=status.HTTP_404_NOT_FOUND)
+        old = office_row(o)
+        o.delete()
+        log_activity(request=request, action="DELETE", module="LOCATION", object_type="PincodeOffice", object_id=pk,
+                     description=f"Post office '{old['office_name']}' ({old['pincode']}) deleted.", old_data=old)
+        return Response({"status": True, "message": "Post office deleted successfully."})
+
+
+class LocationExportAPIView(SuperAdminOnlyMixin, APIView):
+    """#SU download. {format? xlsx|csv, parts? [states,districts,talukas,pincodes] (xlsx), part? (csv, default
+    pincodes), state_id?, district_id?, taluka_id?, include_inactive?}
+    xlsx: one workbook; refused when it would hold more than LOCATION_EXPORT_XLSX_MAX_ROWS (50,000) post offices
+    -> filter by state, or use csv (streamed, no limit)."""
+    permission_classes = [IsAuthenticated]
+
+    def post(self, request):
+        d = request.data
+        fmt = str(d.get("format") or "xlsx").lower()
+        if fmt not in ("xlsx", "csv"):
+            return _bad("Validation failed.", {"format": ["Use xlsx or csv."]})
+        ids = {f: _int_or_none(d.get(f)) for f in ("state_id", "district_id", "taluka_id")}
+        bad = {f: ["Must be a number."] for f, v in ids.items() if v == "bad"}
+        if bad:
+            return _bad("Validation failed.", bad)
+        inc = d.get("include_inactive") is True
+        qsets = exporter.querysets(inc, ids["state_id"], ids["district_id"], ids["taluka_id"])
+        scope = "_".join(f"{k[:-3]}{v}" for k, v in ids.items() if v) or "all"
+        name = f"location_master_{scope}_{exporter.stamp()}"
+        if fmt == "csv":
+            part = str(d.get("part") or "pincodes").lower()
+            if part not in exporter.PARTS:
+                return _bad("Validation failed.", {"part": ["Use states, districts, talukas or pincodes."]})
+            resp = StreamingHttpResponse(exporter.stream_csv(part, qsets[part]), content_type="text/csv; charset=utf-8")
+            resp["Content-Disposition"] = f'attachment; filename="{name}_{part}.csv"'
+            log_activity(request=request, action="DOWNLOAD", module="LOCATION", object_type="LocationMaster",
+                         description=f"Location master exported ({part}, {scope}, csv).")
+            return resp
+        parts = d.get("parts") or list(exporter.PARTS)
+        if not isinstance(parts, list) or any(p not in exporter.PARTS for p in parts):
+            return _bad("Validation failed.", {"parts": ["List of states, districts, talukas, pincodes."]})
+        parts = [p for p in exporter.PARTS if p in parts]
+        limit = int(getattr(settings, "LOCATION_EXPORT_XLSX_MAX_ROWS", 50000))
+        if "pincodes" in parts:
+            n = qsets["pincodes"].count()
+            if n > limit:
+                return _bad(f"{n:,} post offices are too many for one Excel download (limit {limit:,}). "
+                            "Pick a state, or download the pincodes as csv.", {"format": ["Use csv or a filter."]})
+        content, counts = exporter.xlsx_bytes(parts, qsets, "active + inactive" if inc else "active only (pincodes: all)")
+        resp = HttpResponse(content, content_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
+        resp["Content-Disposition"] = f'attachment; filename="{name}.xlsx"'
+        log_activity(request=request, action="DOWNLOAD", module="LOCATION", object_type="LocationMaster",
+                     description=f"Location master exported ({', '.join(parts)}, {scope}, xlsx).", new_data=counts)
+        return resp
+
+
+class LocationImportAPIView(SuperAdminOnlyMixin, APIView):
+    """#SU multipart {file: exported .xlsx / .csv, confirm? true}. Without confirm: preview only (nothing saved).
+    With confirm: saved only when the whole file has no error. id filled = update, id blank = add; never deletes.
+    At most LOCATION_IMPORT_MAX_ROWS (5,000) rows per upload."""
+    permission_classes = [IsAuthenticated]
+    parser_classes = [MultiPartParser, FormParser]
+
+    def post(self, request):
+        upload = request.FILES.get("file")
+        if upload is None:
+            return _bad("Validation failed.", {"file": ["Upload the exported .xlsx or .csv file."]})
+        apply = str(request.data.get("confirm") or "").strip().lower() in ("true", "1", "yes")
+        try:
+            report = admin_ops.run_import(upload, apply=apply)
+        except ValueError as e:
+            return _bad(str(e), {"file": [str(e)]})
+        if report["applied"]:
+            log_activity(request=request, action="UPLOAD", module="LOCATION", object_type="LocationMaster",
+                         description=f"Location master import: {report['changes_total']} row(s) changed "
+                                     f"from '{upload.name}'.", new_data={"counts": report["counts"]})
+            return Response({"status": True, "message": f"Import saved: {report['changes_total']} row(s) changed.",
+                             "data": report})
+        if report["errors_total"]:
+            return Response({"status": False, "message": f"{report['errors_total']} row(s) have errors. Fix them and "
+                             "upload again; nothing was saved.", "data": report, "errors": report["errors"]},
+                            status=status.HTTP_400_BAD_REQUEST)
+        return Response({"status": True, "message": f"Preview: {report['changes_total']} row(s) will change. "
+                         "Upload again with confirm: true to save.", "data": report})

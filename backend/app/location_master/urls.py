@@ -5,6 +5,8 @@ from .views import (
     TalukaCreateAPIView, TalukaDeactivateAPIView, TalukaListAPIView,
     PincodeLookupAPIView, PincodeSearchAPIView, PincodeStatusAPIView,
     StateUpdateAPIView, DistrictUpdateAPIView, TalukaUpdateAPIView,
+    PincodeOfficeListAPIView, PincodeOfficeDetailAPIView, PincodeOfficeCreateAPIView,
+    PincodeOfficeUpdateAPIView, PincodeOfficeDeleteAPIView, LocationExportAPIView, LocationImportAPIView,
 )
 
 # ---------------------------------------------------------------------------
@@ -37,4 +39,13 @@ urlpatterns = [
     path('pincode/lookup/', PincodeLookupAPIView.as_view(), name='pincode-lookup'),                    #E #A #SU  auto-fill state / district / taluka / city from a pincode
     path('pincode/search/', PincodeSearchAPIView.as_view(), name='pincode-search'),                    #E #A #SU  type-ahead by pincode prefix or area name
     path('pincode/status/', PincodeStatusAPIView.as_view(), name='pincode-status'),                    #SU  perm: super admin only  is the directory loaded
+
+    # Batch 43: post offices (localities), export, correction import — super admin
+    path('pincode/list/', PincodeOfficeListAPIView.as_view(), name='pincode-office-list'),             #SU  perm: super admin only  paged; filters state / district / taluka / pincode / search / type / unlinked
+    path('pincode/detail/', PincodeOfficeDetailAPIView.as_view(), name='pincode-office-detail'),       #SU  perm: super admin only
+    path('pincode/create/', PincodeOfficeCreateAPIView.as_view(), name='pincode-office-create'),       #SU  perm: super admin only  add a missing village / post office
+    path('pincode/update/', PincodeOfficeUpdateAPIView.as_view(), name='pincode-office-update'),       #SU  perm: super admin only  name / locality / taluka link / lat-long ...
+    path('pincode/delete/', PincodeOfficeDeleteAPIView.as_view(), name='pincode-office-delete'),       #SU  perm: super admin only
+    path('export/', LocationExportAPIView.as_view(), name='location-export'),                          #SU  perm: super admin only  file download xlsx (filtered / <=50k offices) or csv stream
+    path('import/', LocationImportAPIView.as_view(), name='location-import'),                          #SU  perm: super admin only  multipart file; preview, confirm=true saves; never deletes
 ]

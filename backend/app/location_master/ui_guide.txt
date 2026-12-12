@@ -26,3 +26,15 @@ PINCODE AUTO-FILL (batch 35)
   Super admin console: show pincode/status/ (loaded? counts, last import) on the master data page.
   batch 36: lookup also gives district_options / taluka_options with master ids, so a form that stores
   ids can select them directly; the same ids appear in districts/list and talukas/list.
+
+BATCH 43 — super admin console: Post offices page + Export / Import
+  Post offices tab (pincode/list/, always paged): filters state > district > taluka, pincode, search box,
+  office type, delivery, and a "Not linked to a taluka" toggle (unlinked: "taluka") for clean-up.
+  Row click -> edit drawer (pincode/detail/ + pincode/update/): taluka picker sets district / state itself;
+  show "changed" fields in the toast. "Add post office" button -> pincode/create/. Delete asks to confirm.
+  Export button: pick parts + optional state (format xlsx). "Whole India (csv)" option -> format csv,
+  part pincodes. The response is a file: read it as a blob and save with the Content-Disposition name;
+  on 400 the body is the usual JSON (show message, e.g. too many rows for Excel).
+  Import: upload the edited export (multipart file). First call without confirm -> show the preview:
+  counts per sheet, the change list, errors (sheet, row, field, message). "Save" re-sends the same file
+  with confirm=true; disable Save while errors_total > 0. Explain: blank id = new row, nothing is deleted.

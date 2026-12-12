@@ -350,3 +350,51 @@ POST talukas/update/    {taluka_id, taluka_name?, district_id? (move), is_active
   List rows now include is_active; states/list, districts/list, talukas/list accept include_inactive: true
   (super admin only) to find deactivated rows to re-activate.
   Note: import_pincodes renames rows back to the official spelling unless run with --keep-names.
+
+BATCH 43 — POST OFFICES, EXPORT, CORRECTION IMPORT (super admin)
+POST pincode/list/    {search?, pincode? (prefix), state_id?, district_id?, taluka_id?, office_type? HO|PO|BO,
+                       is_delivery?, unlinked? taluka|district|state, page?, page_size? (50, max 200)}
+                      Always paged (1.6 lakh rows). unlinked: taluka = offices with no taluka (clean-up list).
+POST pincode/detail/  {id}
+POST pincode/create/  {pincode, office_name, locality?, office_type? (default BO), is_delivery?,
+                       taluka_id? | district_id? | state_id?, head_office?, division?, region?, circle?,
+                       latitude?, longitude?}
+POST pincode/update/  {id, any create field}  -> data + changed (list of fields)
+POST pincode/delete/  {id}   really deleted (addresses keep plain text; nothing links to a post office)
+  Rules: pincode 6 digits not starting with 0; no two offices with the same name in one pincode (any case /
+  spacing); locality defaults to the office name without B.O / S.O / H.O; the district and state always
+  follow the taluka (taluka_id wins, then district_id, then state_id); taluka_id: null unlinks.
+  office_type also accepts "Sub office" / "SO" / "Branch office" ...; latitude -90..90, longitude -180..180.
+
+POST export/   file download (not the JSON envelope; errors are JSON)
+  {format? xlsx|csv, parts? [states,districts,talukas,pincodes] (xlsx), part? (csv, default pincodes),
+   state_id?, district_id?, taluka_id?, include_inactive?}
+  xlsx: workbook Summary + one sheet per part. Refused (400) when it would hold more than
+  LOCATION_EXPORT_XLSX_MAX_ROWS (default 50,000) post offices: pick a state, or use csv.
+  csv: one table, streamed, no limit (the full 1.65 lakh pincodes).
+
+POST import/   multipart {file: .xlsx / .csv in the export layout, confirm? true}
+  Without confirm: preview, nothing saved. With confirm: saved only when the WHOLE file has no error.
+  Sheets / files are recognised by their header row (Summary and other sheets are skipped); unknown
+  columns (created_at, office_type_label ...) are ignored; only the columns present are changed.
+  id filled -> update that row; id blank -> add a row. Rows are NEVER deleted.
+  Parents: by id, else by name (state by name, district by name inside the state, taluka by name inside
+  the district) so a new district and its new talukas / post offices can come in one file.
+  An id filled in wins over the name next to it (renaming a parent is done on the parent's own sheet).
+  Post offices: blank taluka / district / state columns = not linked (as exported).
+  Moving a taluka to another district (district_id) moves its post offices; moving a district to another
+  state moves its talukas and post offices.
+  data: {applied, rows, counts {part: {created, updated, unchanged, errors}}, changes [first 200:
+         sheet,row,action,id,name,fields], errors [first 200: sheet,row,field,message], changes_total,
+         errors_total}
+  At most LOCATION_IMPORT_MAX_ROWS (default 5,000) rows per upload: send only changed rows, or use the
+  import_pincodes / rebuild_location_master commands for full files.
+  Audit: every create / update / delete, each export (DOWNLOAD) and each saved import (UPLOAD).
+
+COMMAND: export_location_master (read-only)
+  python manage.py export_location_master             -> backend/data/outputs/location_master_YYYYMMDD.xlsx
+  python manage.py export_location_master --out loc.xlsx         -> backend/data/outputs/loc.xlsx
+  python manage.py export_location_master --out D:/exports/loc.xlsx   (absolute path used as given)
+  python manage.py export_location_master --format csv           -> backend/data/outputs/location_master_YYYYMMDD/
+  --only states,districts   --include-inactive   --state-id 21   --district-id 300
+  Same layout as the export API, so the file can be edited and uploaded to import/.
