@@ -82,7 +82,7 @@ BATCH 46 — Employment types, job history, certificates, pre-joining link, scor
        New notifications: JOB_CHANGE, EMPLOYMENT_ENDING, CERTIFICATE_ISSUED, REFERRAL_REWARD_DUE,
                           REFERRAL_REWARD_APPROVED / _REJECTED
        Details: employees/ui_guide.txt, leave/ui_guide.txt, recruitment/ui_guide.txt (batch 46)
-    
+
     2. ADMIN WEBSITE  (#A, #perm)
        CHANGED employees/create|update|list|detail   + employment_type, employment_end_date; list filter employment_type
        NEW     employees/job-change/  (perm employee.update; JSON or multipart with letter)
@@ -97,10 +97,10 @@ BATCH 46 — Employment types, job history, certificates, pre-joining link, scor
        Payroll one-time lines: source REFERRAL
        New notifications: EMPLOYMENT_ENDING, PREBOARDING_SUBMITTED, SCORECARD_SUBMITTED, REFERRAL_REWARD_DUE
        Details: employees/, payroll/, leave/, recruitment/ ui_guide.txt (batch 46)
-    
+
     3. SUPER ADMIN CONSOLE  (#SU)
        No change.
-    
+
     4. PUBLIC / KIOSK  (#PUB, #KIOSK)
        NEW     recruitment/preboarding/<token>/   server web page (form + uploads); nothing to build
 
@@ -197,3 +197,19 @@ BATCH 49 — Payroll variance + accounting export, engagement (polls, surveys, r
 
     4. PUBLIC / KIOSK  (#PUB, #KIOSK)
        No change.
+
+
+FIX 49b — Income tax slabs (backend only)
+
+1. EMPLOYEE APP  (#E, #RM)
+   No change.
+
+2. ADMIN WEBSITE  (#A, #perm)
+   No change. (If tax slabs overlap, payroll / tax screens now show the 400 message
+   "Income tax slabs for 2026-27 (new regime) overlap ..." — display it like any other error.)
+
+3. SUPER ADMIN CONSOLE  (#SU)
+   No change.
+
+4. PUBLIC / KIOSK  (#PUB, #KIOSK)
+   No change.
