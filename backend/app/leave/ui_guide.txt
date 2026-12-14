@@ -58,9 +58,8 @@ BATCH 29
 BATCH 42: leave type form gets "Can apply up to N days back" (backdate_days). Apply screen: date picker min =
   today - backdate_days. Admin: "Apply for employee" (applications/create-for/) on the leave list / employee page.
 
-BATCH 44 (44b): comp-off screen — read summary.mode. COMP_OFF: as before. BOTH: same screen + note
-  "Work on off days is paid with your salary; request comp-off instead if you prefer". EXTRA_PAY: hide the
-  request button, show "Work on off days is paid with your salary automatically". null: hide the screen.
+BATCH 44 (fix 44c): comp-off screen is unchanged from batch 29: summary.enabled false -> hide the request
+  button / screen. It does not depend on payroll extra pay (that shows only on the payslip, line OFF_DAY_PAY).
 
 BATCH 46: leave type form — multi-select "Only for" (employment_types, empty = everyone). Employee apply
   screen: hide types where applies_to_me is false.

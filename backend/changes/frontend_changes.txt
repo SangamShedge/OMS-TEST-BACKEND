@@ -1,25 +1,46 @@
-BATCH 47 — Performance (goals, reviews, suggested score, task ratings)
+FIX 44c — Comp-off and extra pay fully separated
+=================================================
+Comp-off  = leave (employee requests, manager approves, balance credited). Same as batch 29.
+Extra pay = payroll only. Calculated when payroll is generated, saved as payslip line OFF_DAY_PAY.
+            Never requested by the employee. Nothing about it in the leave screens.
 
-1. EMPLOYEE APP  (#E, #RM)
-   NEW     performance/my/reviews/  ·  performance/reviews/detail/ {review_id}  ("can" flags; no score for own review)
-   NEW     performance/goals/save/  ·  performance/goals/delete/
-   NEW     performance/reviews/self/ {review_id, rating 1-5, comments, goals[{goal_id, progress}]}
-   NEW #RM performance/reviews/team/  ·  performance/reviews/manager/ {review_id, rating, comments, goals[{goal_id, achievement}]}
-           (the employee's reporting manager, even without a role)
-   NEW     projects/task/rate/ {task_id, rating 1-5, comment}   project heads; DONE tasks
-   CHANGED projects task list / detail / my-tasks: + rating, on_time (detail: rating_comment, rated_at)
-   New notifications: PERFORMANCE_CYCLE_STARTED, SELF_REVIEW_SUBMITTED, REVIEW_FINALIZED, REVIEW_SENT_BACK, TASK_RATED
-   Details: performance/ui_guide.txt (new app)
+Replace your whole BATCH 44 block in frontend_todo_list.txt with this:
 
-2. ADMIN WEBSITE  (#A, #perm)
-   NEW     performance/settings/  ·  cycles/list|save|activate|close  ·  reviews/list  ·  reviews/finalize
-           ·  reviews/send-back  ·  report/            (all under performance/)
-   New permission codes: performance.manage, performance.view_all, performance.review_team (Access roles screen)
-   New notifications: MANAGER_REVIEW_SUBMITTED
-   Details: performance/admin.txt, performance/ui_guide.txt
+BATCH 44 — Absent threshold, extra pay for off-day work
 
-3. SUPER ADMIN CONSOLE  (#SU)
-   No change.
+    1. EMPLOYEE APP  (#E, #RM)
+       Payslip: new earning line OFF_DAY_PAY "Off-day work pay" (in the normal line_items; just show it)
+       Attendance: a short day can now show ABSENT (company setting)
+       Comp-off screens: NO CHANGE (same as batch 29: summary.enabled false -> hide the request button)
 
-4. PUBLIC / KIOSK  (#PUB, #KIOSK)
-   No change.
+    2. ADMIN WEBSITE  (#A, perm)
+       payroll/settings/  (settings.manage | payroll.generate)
+         + off_day_extra_pay_enabled  switch "Extra pay for work on weekly off / holiday"
+         + off_day_weekly_off_multiplier, off_day_holiday_multiplier  (0.5–5, default 1; show when switch on)
+         + comp_off_enabled  read-only hint
+         "Offset absent days" (weekly_off_work_adjustment_enabled) cannot be on with extra pay or comp-off:
+           disable it with hint "Turn off extra pay / comp-off first"; disable extra pay while Offset is on
+       attendance/settings/  (settings.manage)
+         + absent_threshold_minutes  (0 = off; worked less than this = ABSENT)
+         + payroll_off_day_options  read-only {weekly_off_work_adjustment_enabled, off_day_extra_pay_enabled}
+           comp-off switch disabled only while weekly_off_work_adjustment_enabled is true
+       Payroll record / payslip preview: line OFF_DAY_PAY, calculation_details:
+           days [{date, day_type WEEKLY_OFF|HOLIDAY, days, multiplier, amount}],
+           skipped_for_comp_off [{date, comp_off PENDING|APPROVED}], per_day_rate, explanation
+         warning + requires_review when a comp-off for that day is still PENDING
+       Comp-off review / list: NO CHANGE (same as batch 29)
+
+    3. SUPER ADMIN  (#SU)      No change
+    4. PUBLIC / KIOSK          No change
+    Details: payroll/ui_guide.txt, attendance/ui_guide.txt
+
+
+What 44c changed in responses (only matters if someone already coded batch 44)
+-------------------------------------------------------------------------------
+leave/comp-off/my/        summary: "mode" removed. Back to {enabled, leave_type_id, available_days, expiring_soon}
+leave/comp-off/my/, list/, request/, review/, cancel/
+                          rows: credit_type, paid_amount, paid_on, paid_via removed (back to batch 29 rows)
+leave/comp-off/list/      request key "credit_type" filter removed
+leave/comp-off/request/   with comp-off off: 400 "Comp-off is not enabled in your organization." (as batch 29)
+approvals team inbox      COMP_OFF rows: extra key "credit_type" removed; title always "comp-off: ..."
+Notifications             COMP_OFF_* titles always "Comp-off ..." (never "Extra pay ...")

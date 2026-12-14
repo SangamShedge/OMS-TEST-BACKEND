@@ -220,10 +220,10 @@ def run():
 
     # ================= extra pay only: automatic
     s, body = post(CA, "leave/comp-off/my/")
-    check("summary: mode EXTRA_PAY, comp-off not requestable", s == 200 and body["summary"]["mode"] == "EXTRA_PAY"
+    check("44c: summary as before batch 44 (no mode), comp-off off", s == 200 and "mode" not in body["summary"]
           and body["summary"]["enabled"] is False, body.get("summary"))
     s, body = post(CA, "leave/comp-off/request/", {"work_date": str(today - timedelta(days=1))})
-    check("extra pay only: request refused (paid automatically)", s == 400 and "automatically" in body.get("message", ""),
+    check("comp-off off: request refused (comp-off not enabled)", s == 400 and "not enabled" in body.get("message", ""),
           body)
     with mock.patch(TARGET, side_effect=lambda *x, **k: att(rows)):
         data = compute_payslip_data(a, org, p_start, p_end)
@@ -245,7 +245,7 @@ def run():
     check("payroll settings show comp_off_enabled true", post(CO, "payroll/settings/")[1]["data"]["comp_off_enabled"]
           is True)
     s, body = post(CA, "leave/comp-off/my/")
-    check("summary: mode BOTH, comp-off requestable", body["summary"]["mode"] == "BOTH"
+    check("44c: comp-off on -> enabled true, no mode key", "mode" not in body["summary"]
           and body["summary"]["enabled"] is True, body.get("summary"))
     c_ok = CompOffRequest.objects.create(organization=org, employee=a, work_date=w1, day_type="WEEKLY_OFF",
                                          days=D("1"), status="APPROVED")
@@ -280,7 +280,8 @@ def run():
           body)
     with mock.patch("app.calendar_app.services.get_calendar_day", side_effect=fake):
         s, body = post(CB, "leave/comp-off/request/", {"work_date": str(d3)})
-    check("both: comp-off requested (credit_type LEAVE)", s == 201 and body["data"]["credit_type"] == "LEAVE"
+    check("both: comp-off requested; row has no credit_type / paid_* keys (44c)", s == 201
+          and not ({"credit_type", "paid_amount", "paid_on", "paid_via"} & set(body["data"]))
           and body.get("message") == "Comp-off requested.", body)
     oc = mock.patch("django.db.transaction.on_commit", side_effect=lambda fn, *x, **k: fn())
     oc.start()

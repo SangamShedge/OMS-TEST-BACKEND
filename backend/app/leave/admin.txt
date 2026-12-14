@@ -920,13 +920,12 @@ POST applications/create-for/   #A perm: leave.approve, employee inside the call
   never into a finalised payroll; balance / overlap / check-in rules as normal; goes to normal review.
   Notifies the approvers (LEAVE_APPLICATION_SUBMITTED, not the caller) and the employee (LEAVE_APPLIED_ON_BEHALF).
 
-BATCH 44 (44b) — comp-off and payroll extra pay
-  Requests are always comp-off (credit_type LEAVE). paid_* keys stay in rows (always empty now).
-  my/ summary.mode: COMP_OFF (comp-off only), EXTRA_PAY (pay only: comp-off requests refused, work is
-  paid automatically), BOTH (paid automatically unless the employee asks comp-off for that day), null.
-  summary.enabled = comp-off can be requested (COMP_OFF or BOTH).
-  BOTH: a request is refused for a day inside a finalised payroll (already paid). Approved comp-off days
-  are not paid; pending ones hold payroll for review; rejected ones are paid.
+BATCH 44 (fix 44c) — comp-off and payroll extra pay are separate
+  Comp-off (attendance comp_off_enabled) = leave request, as in batch 29; responses as before batch 44
+  (no mode / credit_type / paid_* keys). Extra pay (payroll off_day_extra_pay_enabled) = calculated by
+  payroll when it is generated, payslip line OFF_DAY_PAY; never requested, nothing stored in leave.
+  Both on: payroll does not pay a day with an approved comp-off; a pending one makes the payroll record
+  "needs review"; rejected = paid. A comp-off for a day inside a finalised payroll is refused (already paid).
 
 BATCH 46: leave types have employment_types (list of FULL_TIME / PART_TIME / CONTRACT / INTERN / CONSULTANT;
   empty = everyone). Others cannot apply for it, get no balance from balances/initialize/ or on conversion.

@@ -10,11 +10,11 @@ expiry:   expires_on = credited_on + comp_off_expiry_days. Unused days expire
           oldest credit first (COMP_OFF_EXPIRY transaction), lazily on the lists
           and with `python manage.py expire_comp_offs`.
 
-Batch 44b — with payroll extra pay (PayrollSettings.off_day_extra_pay_enabled):
-  extra pay only  -> no request: payroll pays off-day work automatically (comp-off requests refused).
-  both on         -> payroll pays by default; the employee may ask a comp-off for a day instead (then that
-                     day is not paid). Only until the payroll covering that day is finalised.
-  Requests are always comp-off (credit_type LEAVE); credit_type PAY rows are no longer created.
+Payroll extra pay (PayrollSettings.off_day_extra_pay_enabled) is separate: calculated by payroll from
+attendance when payroll is generated (line OFF_DAY_PAY), never requested and never stored here. Comp-off
+does not depend on it. Two links only, both to avoid paying one day twice:
+  - payroll skips a day that has a PENDING / APPROVED comp-off (app/payroll/services/off_day_pay.py);
+  - with extra pay on, a comp-off is refused for a day inside a finalised payroll (already paid).
 """
 from datetime import timedelta
 from decimal import Decimal
@@ -58,11 +58,8 @@ def request_comp_off(organization, employee, work_date, reason):
     from app.calendar_app.services import get_calendar_day
 
     st = _settings(organization)
-    mode = off_day_mode(organization, st)
-    if mode is None:
+    if not st.comp_off_enabled:
         raise CompOffError("Comp-off is not enabled in your organization.")
-    if mode == "EXTRA_PAY":
-        raise CompOffError("Work on an off day is paid with your salary automatically; no request is needed.")
     today = timezone.localdate()
     if work_date >= today:
         raise CompOffError("Validation failed.", {"work_date": ["Request comp-off after the day is over."]})
@@ -73,7 +70,7 @@ def request_comp_off(organization, employee, work_date, reason):
     day = get_calendar_day(organization=organization, target_date=work_date, shift=shift, employee=employee)
     if day["day_type"] not in ("WEEKLY_OFF", "HOLIDAY"):
         raise CompOffError("Validation failed.", {"work_date": ["That day was not a weekly off or holiday for you."]})
-    if mode == "BOTH":
+    if extra_pay_enabled(organization):
         from .services import payroll_closed_period
         if payroll_closed_period(employee, work_date, work_date):
             raise CompOffError("Validation failed.", {"work_date": [
@@ -87,19 +84,13 @@ def request_comp_off(organization, employee, work_date, reason):
     return CompOffRequest.objects.create(
         organization=organization, employee=employee, work_date=work_date, day_type=day["day_type"],
         days=Decimal("1") if rec.status == "PRESENT" else Decimal("0.5"), reason=(reason or "").strip(),
-        credit_type="LEAVE",
     )
 
 
-def off_day_mode(organization, st=None):
-    """Batch 44b: COMP_OFF, EXTRA_PAY, BOTH or None."""
-    st = st or _settings(organization)
+def extra_pay_enabled(organization):
+    """Payroll pays off-day work automatically (PayrollSettings.off_day_extra_pay_enabled)."""
     from app.payroll.models import PayrollSettings
-    ps = PayrollSettings.objects.filter(organization=organization).first()
-    pay = bool(ps and getattr(ps, "off_day_extra_pay_enabled", False))
-    if st.comp_off_enabled:
-        return "BOTH" if pay else "COMP_OFF"
-    return "EXTRA_PAY" if pay else None
+    return PayrollSettings.objects.filter(organization=organization, off_day_extra_pay_enabled=True).exists()
 
 
 @transaction.atomic
@@ -114,10 +105,6 @@ def finalize_review(organization, req, approve, note, user):
     req.reviewed_by, req.reviewed_at, req.review_note = user, now, (note or "").strip()
     if not approve:
         req.status = "REJECTED"
-        req.save()
-        return req
-    if req.credit_type == "PAY":                 # batch 44: paid by the next payroll run / F&F, nothing credited
-        req.status, req.credited_on = "APPROVED", timezone.localdate()
         req.save()
         return req
     st = _settings(organization)
@@ -176,11 +163,8 @@ def summary(organization, employee):
     soon = CompOffRequest.objects.filter(organization=organization, employee=employee, status="APPROVED",
                                          expiry_processed=False, expires_on__gte=today,
                                          expires_on__lte=today + timedelta(days=15)).order_by("expires_on")
-    mode = off_day_mode(organization)
     return {
-        # batch 44b: enabled = comp-off can be requested; mode COMP_OFF / EXTRA_PAY / BOTH / null
-        "enabled": mode in ("COMP_OFF", "BOTH"),
-        "mode": mode,
+        "enabled": _settings(organization).comp_off_enabled,
         "leave_type_id": lt.id if lt else None,
         "available_days": str(available),
         "expiring_soon": [{"request_id": r.id, "days": str(r.days), "expires_on": r.expires_on} for r in soon],

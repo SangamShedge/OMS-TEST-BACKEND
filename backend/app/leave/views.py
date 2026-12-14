@@ -1193,10 +1193,6 @@ def _comp_off_row(req, organization=None):
         "reviewed_by_name": (req.reviewed_by.get_full_name() or req.reviewed_by.username) if req.reviewed_by else None,
         "reviewed_at": req.reviewed_at, "review_note": req.review_note,
         "credited_on": req.credited_on, "expires_on": req.expires_on, "expired_days": str(req.expired_days),
-        # batch 44: LEAVE = comp-off, PAY = extra pay (paid_* filled once paid in payroll / F&F)
-        "credit_type": req.credit_type,
-        "paid_amount": str(req.paid_amount) if req.paid_amount is not None else None,
-        "paid_on": req.paid_on, "paid_via": req.paid_via or None,
         "approval": describe_for(req.organization, "COMP_OFF", req.id, pending=req.status == "PENDING"),
         "created_at": req.created_at,
     }
@@ -1234,14 +1230,11 @@ class CompOffRequestAPIView(CompOffBaseAPIView):
         users = get_approver_users(organization, employee, "leave.approve", team_code="leave.view_team",
                                    all_code="leave.view_all")
         if users:
-            what = "extra pay" if req.credit_type == "PAY" else "comp-off"
             transaction.on_commit(lambda: notify(
-                users=users, event_code="COMP_OFF_REQUESTED",
-                title="Extra pay request" if req.credit_type == "PAY" else "Comp-off request",
-                body=f"{employee.employee_code} asks {what} ({req.days} day) for work on {req.work_date}.",
+                users=users, event_code="COMP_OFF_REQUESTED", title="Comp-off request",
+                body=f"{employee.employee_code} asks comp-off ({req.days} day) for work on {req.work_date}.",
                 reference_type="comp_off_request", reference_id=req.id, priority="NORMAL"))
-        return self.success("Extra pay requested." if req.credit_type == "PAY" else "Comp-off requested.",
-                            _comp_off_row(req), status.HTTP_201_CREATED)
+        return self.success("Comp-off requested.", _comp_off_row(req), status.HTTP_201_CREATED)
 
 
 class MyCompOffListAPIView(CompOffBaseAPIView):
@@ -1307,8 +1300,6 @@ class CompOffListAPIView(CompOffBaseAPIView):
             qs = qs.filter(status=request.data.get("status"))
         if request.data.get("employee_id"):
             qs = qs.filter(employee_id=request.data.get("employee_id"))
-        if request.data.get("credit_type") in ("LEAVE", "PAY"):          # batch 44
-            qs = qs.filter(credit_type=request.data.get("credit_type"))
         from common.pagination import PaginationError, paginate
         try:
             rows, pagination = paginate(request, qs)
@@ -1360,24 +1351,17 @@ class CompOffReviewAPIView(CompOffBaseAPIView):
             transaction.set_rollback(True)
             return self.failure(str(exc))
         gate.close()
-        pay = req.credit_type == "PAY"
         if req.employee.user_id:
-            what = "Extra pay" if pay else "Comp-off"
             if approve:
-                body = (f"Extra pay for {req.days} day of work on {req.work_date} approved; it is paid with your "
-                        f"next salary." if pay else
-                        f"{req.days} day comp-off credited for {req.work_date}; use it by {req.expires_on}.")
+                body = f"{req.days} day comp-off credited for {req.work_date}; use it by {req.expires_on}."
             else:
-                body = f"{what} for {req.work_date} was rejected. {note}"
+                body = f"Comp-off for {req.work_date} was rejected. {note}"
             transaction.on_commit(lambda: notify(
                 users=req.employee.user, event_code="COMP_OFF_APPROVED" if approve else "COMP_OFF_REJECTED",
-                title=f"{what} approved" if approve else f"{what} rejected", body=body,
+                title="Comp-off approved" if approve else "Comp-off rejected", body=body,
                 reference_type="comp_off_request", reference_id=req.id))
-        if approve:
-            msg = "Extra pay approved; paid in the next payroll run." if pay else "Comp-off approved and credited."
-        else:
-            msg = "Extra pay rejected." if pay else "Comp-off rejected."
-        return self.success(msg, _comp_off_row(req))
+        return self.success("Comp-off approved and credited." if approve else "Comp-off rejected.",
+                            _comp_off_row(req))
 
 
 # =========================================================

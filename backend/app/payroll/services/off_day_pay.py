@@ -10,8 +10,8 @@ Amount per day = days x per-day rate (same salary_basis as absence deductions) x
 the salary). One taxable earning line OFF_DAY_PAY; not added to the PF / ESI wage base (like overtime).
 Part of the normal salary calculation, so it is in full & final salary for the last period too.
 
-Comp-off at the same time (attendance comp_off_enabled, "BOTH"): the employee may take a comp-off for a day
-instead of the pay. A day with a PENDING or APPROVED comp-off request is not paid; a PENDING one makes the
+Comp-off is a separate leave feature (attendance comp_off_enabled) and does not depend on this switch. When
+both are on, a day the employee took as comp-off is not paid here (one benefit per day). A day with a PENDING or APPROVED comp-off request is not paid; a PENDING one makes the
 payroll record "needs review" (decide it before finalising). A REJECTED one is paid.
 """
 from decimal import ROUND_HALF_UP, Decimal
