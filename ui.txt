@@ -1,4 +1,28 @@
-  flutter_map: ^7.0.2
-  latlong2: ^0.9.1
+PowerShell (in C:\Flutter\my-office-hrms):
 
-  
+cd C:\Flutter\my-office-hrms
+
+git checkout mobile-remake
+Expand-Archive "$HOME\Downloads\my-office-hrms-mobile-round2.zip" -DestinationPath "$env:TEMP\hrms-update" -Force
+Remove-Item -Recurse -Force lib, test
+Copy-Item -Recurse "$env:TEMP\hrms-update\lib", "$env:TEMP\hrms-update\test" .
+Copy-Item "$env:TEMP\hrms-update\ROUND2.md" .
+Remove-Item -Recurse -Force "$env:TEMP\hrms-update"
+flutter pub get
+flutter analyze
+git add -A
+git commit -m "Date locks on correction, missed day and comp off forms"
+git push origin mobile-remake
+Git Bash (same steps):
+
+cd /c/Flutter/my-office-hrms
+
+git checkout mobile-remake
+rm -rf /tmp/hrms-update && unzip -q ~/Downloads/my-office-hrms-mobile-round2.zip -d /tmp/hrms-update
+rm -rf lib test
+cp -r /tmp/hrms-update/lib /tmp/hrms-update/test /tmp/hrms-update/ROUND2.md .
+rm -rf /tmp/hrms-update
+flutter pub get && flutter analyze
+git add -A
+git commit -m "Date locks on correction, missed day and comp off forms"
+git push origin mobile-remake
