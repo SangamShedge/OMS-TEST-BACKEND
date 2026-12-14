@@ -260,3 +260,27 @@ BATCH 38 — applicant address matches the employee address
   address, pincode, state (name), district copy across; employee taluka = applicant taluka, or the
   applicant city when taluka is empty. Forms: pincode first -> location_master/pincode/lookup/ fills
   state_id, district, taluka / city (see location_master/admin.txt).
+
+BATCH 46
+PRE-JOINING LINK
+  applicant/preboarding/send/ {applicant_id}  perm onboarding.complete | applicant.update: emails the
+  candidate a personal link (SELECTED, not converted; resend = same link). Response: link, sent_at,
+  submitted_at. The candidate opens recruitment/preboarding/<token>/ (#PUB web page, no login): personal,
+  address, emergency, PAN / UAN / bank / UPI, documents (same types as employees). Saved on the applicant
+  (onboarding_data for IDs / bank), copied to the employee on conversion. HR told (PREBOARDING_SUBMITTED).
+  The link closes when the applicant is converted, rejected or withdrawn.
+  onboarding_data may also carry employment_type and employment_end_date (copied on conversion).
+INTERVIEW SCORECARDS
+  interview-criteria/list/ (#E #A), interview-criteria/save/ {criterion_id?, name, description?, sort?,
+  is_active?} (applicant.update). interviews/scorecard/ {interview_id, scores [{criterion, rating 1-5,
+  comment?}], recommendation STRONG_YES|YES|MAYBE|NO|STRONG_NO, result?, feedback?} by the interviewer or
+  applicant.update; rating = average. interviews/my/ (#E) interviews I take (pending by default).
+  Applicant detail interviews[] have scores, recommendation, scorecard_submitted_at.
+REFERRAL REWARDS
+  referrals/settings/ {enabled?, reward_amount?, eligible_after_days? (90)} (change: settings.manage).
+  When an applicant with source REFERRAL + referred_by becomes an employee: reward WAITING until
+  joining + eligible_after_days; then DUE (still employed; HR + referrer told) or CANCELLED (left).
+  referrals/list/ (applicant.view), referrals/review/ {reward_id, approve, amount?, note?} (applicant.update,
+  not the referrer): approve = one-time payroll earning "Referral reward" for the referrer -> APPROVED,
+  PAID when that payroll / F&F is paid. referrals/my/ (#E).
+  Daily: python manage.py referral_rewards_check; task app.recruitment.tasks.referral_rewards_check_task.

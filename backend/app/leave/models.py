@@ -39,6 +39,9 @@ class LeaveType(models.Model):
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
 
+    # Batch 46: only these employment types get this leave (empty = everyone), e.g. ["FULL_TIME", "CONTRACT"].
+    employment_types = models.JSONField(default=list, blank=True)
+
     class Meta:
         db_table = "leave_types"
         ordering = ["name"]

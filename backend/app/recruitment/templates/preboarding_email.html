@@ -1,0 +1,14 @@
+{% extends "email/base.html" %}
+{% comment %}Batch 46: pre-joining link. Context: applicant, company_name, company_email, link_url, joining_date{% endcomment %}
+{% block title %}Before you join{% endblock %}
+{% block preheader %}Please share your details and documents before your joining date.{% endblock %}
+{% block heading %}Welcome aboard, {{ applicant.first_name }}!{% endblock %}
+{% block subheading %}A few details from you will make your first day smooth.{% endblock %}
+{% block content %}
+<p style="margin:0 0 16px;">Dear {{ applicant.first_name }}, please open the link below to fill in your address, bank and ID
+details and upload your documents{% if joining_date %} before you join on <strong>{{ joining_date|date:"d M Y" }}</strong>{% endif %}.</p>
+{% include "email/_button.html" with url=link_url label="Fill my joining details" %}
+{% include "email/_notice.html" with title="Keep it private" text="This link is personal. Please do not forward it. You can open it again to add more documents until you join." tone="info" %}
+<p style="margin:0;">Regards,<br><strong style="color:#173b67;">{{ company_name }}</strong></p>
+{% endblock %}
+{% block footer_note %}{% if company_email %}Questions? Write to {{ company_email }}.{% else %}This is an automated email. Please do not reply to it.{% endif %}{% endblock %}

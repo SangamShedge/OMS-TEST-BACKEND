@@ -377,7 +377,7 @@ def _build_payslip(
     esi_eligible_earned = ZERO
 
     if is_full and statutory_settings is not None:
-        validate_employee_for_payroll(employee, statutory_settings)
+        validate_employee_for_payroll(employee, statutory_settings, structure)
 
         pf_eligible_full = ZERO
         esi_eligible_full = ZERO
@@ -411,6 +411,17 @@ def _build_payslip(
             period_end,
             period_end.month,
         )
+
+        # ---- Batch 46: statutory switched off on the salary structure ----
+        if not getattr(structure, "apply_pf", True):
+            pf_result = {"pf_employee": ZERO, "pf_employer": ZERO, "eps": ZERO, "edli": ZERO}
+            vpf_amount = ZERO
+        if not getattr(structure, "apply_esi", True):
+            esi_result = {"esi_employee": ZERO, "esi_employer": ZERO}
+        if not getattr(structure, "apply_lwf", True):
+            lwf_result = {"lwf_employee": ZERO, "lwf_employer": ZERO}
+        if not getattr(structure, "apply_pt", True):
+            pt_amount = ZERO
 
     # ---- Line items ----
     line_items = []

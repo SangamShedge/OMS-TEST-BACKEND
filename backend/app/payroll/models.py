@@ -260,6 +260,13 @@ class SalaryStructure(models.Model):
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
 
+    # Batch 46: statutory deductions for people paid on this structure (e.g. an intern stipend may switch
+    # them off). Confirm with your CA; nothing is assumed by type.
+    apply_pf = models.BooleanField(default=True)
+    apply_esi = models.BooleanField(default=True)
+    apply_pt = models.BooleanField(default=True)
+    apply_lwf = models.BooleanField(default=True)
+
     class Meta:
         db_table = "salary_structures"
         ordering = ["name"]
@@ -685,7 +692,8 @@ class PayrollAdjustment(models.Model):
     """
     TYPE_CHOICES = [("EARNING", "Earning"), ("DEDUCTION", "Deduction")]
     STATUS_CHOICES = [("PENDING", "Pending"), ("APPLIED", "Applied"), ("CANCELLED", "Cancelled")]
-    SOURCE_CHOICES = [("MANUAL", "Manual"), ("LOAN", "Loan / advance"), ("BONUS", "Bonus")]
+    SOURCE_CHOICES = [("MANUAL", "Manual"), ("LOAN", "Loan / advance"), ("BONUS", "Bonus"),
+                      ("REFERRAL", "Referral reward")]                       # batch 46
 
     organization = models.ForeignKey("accounts.Organization", on_delete=models.CASCADE, related_name="payroll_adjustments")
     employee = models.ForeignKey("employees.Employee", on_delete=models.PROTECT, related_name="payroll_adjustments")

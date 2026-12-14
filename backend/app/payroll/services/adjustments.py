@@ -104,6 +104,10 @@ def _tell_sources(adjustments):
             sync_lines(bonus)
         except ImportError:
             pass
+    referral = [a for a in adjustments if a.source_type == "REFERRAL"]       # batch 46
+    if referral:
+        from app.recruitment.referrals import sync_from_adjustments
+        sync_from_adjustments(referral)
 
 
 def _run_hook(run, event):
@@ -205,7 +209,7 @@ def create_manual(organization, employee, data, user):
         raise AdjustmentError("Validation failed.", errors)
     code = str(data.get("code") or ("ADJ_EARN" if t == "EARNING" else "ADJ_DED")).upper().replace(" ", "_")[:20]
     if code in {"GROSS", "BASIC", "HRA", "PF", "ESI", "PT", "LWF", "TDS", "LOP", "OT", "ARREARS", "LOAN_EMI", "ADV_REC",
-                "BONUS", "BONUS_ACC"}:
+                "BONUS", "BONUS_ACC", "REFERRAL", "OFF_DAY_PAY"}:
         raise AdjustmentError("Validation failed.", {"code": ["This code is used by payroll; choose another."]})
     return PayrollAdjustment.objects.create(
         organization=organization, employee=employee, adjustment_type=t, code=code, name=name[:100],

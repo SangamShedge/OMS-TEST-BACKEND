@@ -517,6 +517,10 @@ class EmployeeListAPIView(APIView):
         # ORDERING
         # -------------------------------------------------
 
+        # Batch 46: employment type filter
+        if request.data.get("employment_type"):
+            employees = employees.filter(employment_type=str(request.data.get("employment_type")).upper())
+
         employees = employees.order_by("-created_at")
 
         # Batch 29: optional pagination (only when "page" is sent).
@@ -677,6 +681,10 @@ class EmployeeUpdateAPIView(APIView):
                 status=status.HTTP_404_NOT_FOUND,
             )
 
+        # Batch 46: job history snapshot (designation / department / branch / manager / type / end date)
+        from .lifecycle import snapshot as _job_snapshot
+        job_before = _job_snapshot(employee)
+
         # -------------------------------------------------
         # OLD DATA FOR AUDIT
         # -------------------------------------------------
@@ -834,6 +842,11 @@ class EmployeeUpdateAPIView(APIView):
             org_changes,
             text_sent={f for f in ("department", "designation") if f in request.data},
         )
+
+        # Batch 46: one history row when a job field changed
+        from .lifecycle import record_update as _job_record
+        employee.refresh_from_db()
+        _job_record(job_before, employee, request.user)
 
         # -------------------------------------------------
         # SYNCHRONIZE LINKED USER
@@ -2502,4 +2515,149 @@ class DocumentExpiringAPIView(_B45):
         resp = self.ok("Expiring documents fetched successfully.", data)
         if pagination:
             resp.data["pagination"] = pagination
+        return resp
+
+
+# =========================================================
+# BATCH 46: EMPLOYMENT TYPE, JOB HISTORY (PROMOTION / TRANSFER / CONVERSION), END DATES, CERTIFICATES
+# =========================================================
+from . import lifecycle as _lc  # noqa: E402
+
+
+class JobChangeAPIView(_B45):
+    """#A {employee_id, event_type? PROMOTION|TRANSFER|ROLE_CHANGE|MANAGER_CHANGE|TYPE_CHANGE|CONVERSION|OTHER,
+    effective_date?, designation_id?, department_id?, branch_id?, reports_to_id?, employment_type?,
+    employment_end_date?, note?, letter? (file)} perm employee.update. Applied now, one history row."""
+    required_perms = ("employee.update",)
+    parser_classes = [JSONParser, MultiPartParser, FormParser]
+
+    @transaction.atomic
+    def post(self, request):
+        organization, err = self.org(request)
+        if err:
+            return err
+        employee = Employee.objects.filter(id=request.data.get("employee_id") or 0, organization=organization,
+                                           is_active=True).select_related("user").first()
+        if employee is None:
+            return self.fail("Employee not found.", http_status=status.HTTP_404_NOT_FOUND)
+        letter = request.FILES.get("letter")
+        data = {k: request.data.get(k) for k in request.data.keys() if k != "letter"}
+        try:
+            employee, event = _lc.job_change(
+                employee, data, request.user,
+                letter=upload_to_s3(file=letter, folder="employees/letters") if letter else None)
+        except _lc.LifecycleError as exc:
+            return self.fail(str(exc), exc.errors)
+        self.audit(request, "UPDATE", "Employee", employee.id,
+                   f"{event.get_event_type_display()} for {employee.employee_code}.", new=event.changes)
+        if employee.user_id:
+            _tell([employee.user], "JOB_CHANGE", event.get_event_type_display(),
+                  "Your job details were updated: " + ", ".join(
+                      f"{_lc.LABELS.get(f, f)} {c.get('new') or '-'}" for f, c in event.changes.items()) + ".",
+                  "employee", employee.id)
+        return self.ok("Saved.", {"employee_id": employee.id, "employment_type": employee.employment_type,
+                                  "employment_end_date": employee.employment_end_date,
+                                  "event": _lc.event_row(event)})
+
+
+class JobHistoryAPIView(_B45):
+    """#A {employee_id} in my employee scope."""
+
+    def post(self, request):
+        organization, err = self.org(request)
+        if err:
+            return err
+        scope, err = self.scope(request, organization)
+        if err:
+            return err
+        employee = Employee.objects.filter(id=request.data.get("employee_id") or 0,
+                                           organization=organization).first()
+        if employee is None or not scope.allows(employee.id):
+            return self.fail("Employee not found.", http_status=status.HTTP_404_NOT_FOUND)
+        return self.ok("History fetched successfully.", _lc.history(employee))
+
+
+class MyJobHistoryAPIView(_B45):
+    """#E my job history."""
+
+    def post(self, request):
+        organization, err = self.org(request)
+        if err:
+            return err
+        employee, err = self.me(request, organization)
+        if err:
+            return err
+        return self.ok("Your history fetched successfully.", _lc.history(employee))
+
+
+class EndingSoonAPIView(_B45):
+    """#A {within_days? (30, max 365), employment_type?} interns / contract staff whose end date is near or past."""
+    required_perms = ("employee.update", "employee.view_all", "employee.view_team")
+
+    def post(self, request):
+        organization, err = self.org(request)
+        if err:
+            return err
+        scope, err = self.scope(request, organization)
+        if err:
+            return err
+        try:
+            days = max(0, min(int(request.data.get("within_days") or 30), 365))
+        except (TypeError, ValueError):
+            return self.fail("Validation failed.", {"within_days": ["A number of days."]})
+        today = _tz.localdate()
+        qs = Employee.objects.filter(organization=organization, is_active=True, employment_status="ACTIVE",
+                                     employment_end_date__isnull=False,
+                                     employment_end_date__lte=today + timedelta(days=days))
+        if request.data.get("employment_type"):
+            qs = qs.filter(employment_type=str(request.data.get("employment_type")).upper())
+        qs = scope.filter(qs, "id").order_by("employment_end_date", "id")
+        return self.ok("Ending soon.", [{**_emp_brief(e), "employment_type": e.employment_type,
+                                         "employment_end_date": e.employment_end_date,
+                                         "days_left": (e.employment_end_date - today).days} for e in qs])
+
+
+class CertificateAPIView(_B45):
+    """#A {employee_id, kind INTERNSHIP|EXPERIENCE, from_date?, to_date?, issue_date?, save? (true)} perm
+    employee.update -> the PDF (file response). save: also kept in the employee's documents (type CERTIFICATE)."""
+    required_perms = ("employee.update",)
+
+    def post(self, request):
+        from django.core.files.base import ContentFile
+        from django.http import HttpResponse
+        organization, err = self.org(request)
+        if err:
+            return err
+        employee = Employee.objects.filter(id=request.data.get("employee_id") or 0, organization=organization) \
+            .select_related("designation_ref", "department_ref", "organization").first()
+        if employee is None:
+            return self.fail("Employee not found.", http_status=status.HTTP_404_NOT_FOUND)
+        kind = str(request.data.get("kind") or "").upper()
+        errors = {}
+        if kind not in _lc.CERT_KINDS:
+            errors["kind"] = ["Use INTERNSHIP or EXPERIENCE."]
+        elif kind == "INTERNSHIP" and not _lc.was_intern(employee):
+            errors["kind"] = ["This employee was never an intern."]
+        dates = {f: _parse_date(request.data.get(f), f, errors) for f in ("from_date", "to_date", "issue_date")}
+        if dates["from_date"] and dates["to_date"] and dates["to_date"] < dates["from_date"]:
+            errors["to_date"] = ["Cannot be before from_date."]
+        if errors:
+            return self.fail("Validation failed.", errors)
+        ctx = _lc.certificate_context(employee, kind, dates["from_date"], dates["to_date"], dates["issue_date"])
+        pdf = _lc.render_certificate(ctx)
+        name = _lc.certificate_filename(employee, kind)
+        if request.data.get("save", True) is not False:
+            with transaction.atomic():
+                path = upload_to_s3(file=ContentFile(pdf, name=name), folder="employees/documents")
+                doc = EmployeeDocument.objects.create(
+                    employee=employee, title=ctx["title"], file=path, uploaded_by=request.user,
+                    document_type="CERTIFICATE",
+                    description=f"Issued {ctx['issue_date']:%d %b %Y}, ref {ctx['reference']}")
+            self.audit(request, "CREATE", "EmployeeDocument", doc.id,
+                       f"{ctx['title']} issued to {employee.employee_code}.")
+            if employee.user_id:
+                _tell([employee.user], "CERTIFICATE_ISSUED", ctx["title"],
+                      f"Your {ctx['title'].lower()} is in My documents.", "employee_document", doc.id)
+        resp = HttpResponse(pdf, content_type="application/pdf")
+        resp["Content-Disposition"] = f'attachment; filename="{name}"'
         return resp

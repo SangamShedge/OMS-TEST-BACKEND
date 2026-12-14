@@ -85,6 +85,14 @@ def annual_allocation_for(employee, leave_type, leave_year):
     return days, f" Pro-rated: joined {joined}, {months}/12 months."
 
 
+def leave_type_applies(leave_type, employee):
+    """Batch 46: LeaveType.employment_types empty = everyone; comp-off always applies."""
+    types = getattr(leave_type, "employment_types", None) or []
+    if not types or getattr(leave_type, "code", "") == "COMP_OFF":
+        return True
+    return getattr(employee, "employment_type", "FULL_TIME") in types
+
+
 @transaction.atomic
 def get_or_create_leave_balance(
     employee,
@@ -163,6 +171,8 @@ def initialize_leave_balances(
     # Now iterate over the lists safely
     for employee in employees:
         for leave_type in leave_types:
+            if not leave_type_applies(leave_type, employee):      # batch 46
+                continue
             _, created = get_or_create_leave_balance(
                 employee=employee,
                 leave_type=leave_type,
@@ -455,6 +465,11 @@ def create_leave_application(
 
     if not leave_type.is_active:
         raise ValueError("This leave type is inactive.")
+
+    # Batch 46: leave types limited to some employment types.
+    if not leave_type_applies(leave_type, employee):
+        raise ValueError(f"{leave_type.name} is not available for {employee.get_employment_type_display().lower()} "
+                         f"employees.")
 
     if end_date < start_date:
         raise ValueError("End date cannot be before start date.")

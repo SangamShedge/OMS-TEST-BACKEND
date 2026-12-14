@@ -23,6 +23,7 @@ class LeaveTypeSerializer(serializers.ModelSerializer):
             "max_carry_forward_days",
             "prorate_for_joiners",
             "backdate_days",            # batch 42
+            "employment_types",         # batch 46: [] = everyone
             "is_paid",
             "is_active",
             "created_at",
@@ -34,6 +35,16 @@ class LeaveTypeSerializer(serializers.ModelSerializer):
             "created_at",
             "updated_at",
         ]
+
+    def validate_employment_types(self, value):
+        # Batch 46: list of Employee.EMPLOYMENT_TYPE_CHOICES codes; empty = everyone.
+        from app.employees.models import Employee
+        codes = {c for c, _l in Employee.EMPLOYMENT_TYPE_CHOICES}
+        if value in (None, ""):
+            return []
+        if not isinstance(value, list) or any(v not in codes for v in value):
+            raise serializers.ValidationError("A list of: " + ", ".join(sorted(codes)) + " (empty = everyone).")
+        return sorted(set(value))
 
 
 class EmployeeLeaveBalanceSerializer(serializers.ModelSerializer):

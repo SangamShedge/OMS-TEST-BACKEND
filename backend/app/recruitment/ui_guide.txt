@@ -63,3 +63,18 @@ RULES TO SHOW IN UI
 BATCH 38 — applicant address
   Same address block as the employee form: Pincode first (location_master/pincode/lookup/ fills State,
   District, City / Taluka suggestions), then Address, City, District, Taluka. All editable.
+
+BATCH 46
+ADMIN WEBSITE
+  Applicant (selected): "Send joining link" button; show sent_at / submitted_at; documents from the link
+  appear in the applicant's documents. Onboarding form: employment type + end date (onboarding_data).
+  Settings: interview criteria list (add / rename / reorder / deactivate); referral programme (enabled,
+  amount, days).
+  Interview row: scorecard view (criteria ratings, recommendation). Referral rewards page: list + approve
+  (amount editable) / reject.
+EMPLOYEE APP
+  "My interviews" (interviews/my/) -> scorecard form (criteria from interview-criteria/list/, 1-5 stars,
+  comment, recommendation, result). "My referrals" (referrals/my/): programme info + people referred +
+  reward status.
+PUBLIC
+  recruitment/preboarding/<token>/ is a server page (no frontend work).

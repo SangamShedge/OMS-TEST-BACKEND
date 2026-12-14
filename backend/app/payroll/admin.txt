@@ -2609,3 +2609,9 @@ settings/  off_day_extra_pay_enabled (bool), off_day_weekly_off_multiplier, off_
   Comp-off also on: a day with a PENDING or APPROVED comp-off request is not paid (skipped_for_comp_off);
   a PENDING one adds a warning and "needs review" — decide it, then generate again. REJECTED = paid.
   Comp-off cannot be requested for a day inside a finalised payroll (already paid).
+
+BATCH 46: salary structures have apply_pf, apply_esi, apply_pt, apply_lwf (default true; in structures
+  create / update / detail). Off = that deduction (and employer share) is not calculated for people on the
+  structure, and their UAN / ESI number / work state is not required — e.g. an intern stipend. Confirm the
+  treatment with your CA. Calculator / offer preview use the same switches.
+  One-time lines with source REFERRAL (code REFERRAL) come from approved referral rewards.

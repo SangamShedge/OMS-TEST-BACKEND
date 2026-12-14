@@ -174,7 +174,8 @@ class ApplicantInterviewSerializer(serializers.ModelSerializer):
 
     class Meta:
         model = ApplicantInterview
-        fields = ["id", "round_name", "scheduled_at", "mode", "interviewer", "result", "rating", "feedback", "updated_at"]
+        fields = ["id", "round_name", "scheduled_at", "mode", "interviewer", "result", "rating", "feedback", "updated_at",
+                  "scores", "recommendation", "scorecard_submitted_at"]           # batch 46 scorecard
 
     def get_interviewer(self, obj):
         return _emp_ref(obj.interviewer)

@@ -190,9 +190,19 @@ class LeaveTypeListAPIView(LeaveBaseAPIView):
             many=True,
         )
 
+        # Batch 46: applies_to_me for the caller's employee profile (None without one).
+        from .services import leave_type_applies
+        me = self.get_employee(request, organization)
+        by_id = {lt.id: lt for lt in queryset}
+        data = []
+        for row in serializer.data:
+            row = dict(row)
+            row["applies_to_me"] = leave_type_applies(by_id[row["id"]], me) if me else None
+            data.append(row)
+
         return self.success(
             "Leave types fetched successfully.",
-            serializer.data,
+            data,
         )
 
 

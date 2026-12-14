@@ -927,3 +927,7 @@ BATCH 44 (44b) — comp-off and payroll extra pay
   summary.enabled = comp-off can be requested (COMP_OFF or BOTH).
   BOTH: a request is refused for a day inside a finalised payroll (already paid). Approved comp-off days
   are not paid; pending ones hold payroll for review; rejected ones are paid.
+
+BATCH 46: leave types have employment_types (list of FULL_TIME / PART_TIME / CONTRACT / INTERN / CONSULTANT;
+  empty = everyone). Others cannot apply for it, get no balance from balances/initialize/ or on conversion.
+  types/list/ adds applies_to_me (null when the caller has no employee profile). Comp-off always applies.

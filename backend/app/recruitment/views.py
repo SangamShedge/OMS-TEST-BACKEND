@@ -655,3 +655,368 @@ class OfferLetterPublicPDFView(View):
         response = HttpResponse(render_offer_letter_pdf(offer), content_type="application/pdf")
         response["Content-Disposition"] = f'inline; filename="{offer_letter_filename(offer)}"'
         return response
+
+
+# =========================================================
+# BATCH 46: PRE-JOINING LINK, INTERVIEW SCORECARDS, REFERRAL REWARDS
+# =========================================================
+from django.db import transaction as _tx  # noqa: E402
+from django.utils import timezone as _tz  # noqa: E402
+
+from app.communications.notification_service import notify as _notify  # noqa: E402
+
+from . import preboarding as _pb  # noqa: E402
+from . import referrals as _rf  # noqa: E402
+from .models import ApplicantInterview, InterviewCriterion, ReferralReward  # noqa: E402
+
+
+def _tell(users, event, title, body, ref_type, ref_id):
+    users = [u for u in (users or []) if u]
+    if users:
+        _tx.on_commit(lambda: _notify(users=users, event_code=event, title=title, body=body,
+                                      reference_type=ref_type, reference_id=ref_id))
+
+
+class PreboardingSendAPIView(ApplicantBaseAPIView):
+    """#A {applicant_id}: email the candidate a personal pre-joining link (SELECTED, not converted). Resend = same
+    link. perm onboarding.complete | applicant.update."""
+    required_perms = ("onboarding.complete", "applicant.update")
+
+    def post(self, request):
+        organization, err = get_user_organization(request)
+        if err:
+            return err
+        applicant = Applicant.objects.filter(id=request.data.get("applicant_id") or 0, organization=organization,
+                                             is_active=True).select_related("organization").first()
+        if applicant is None:
+            return self.fail("Applicant not found.", http_status=status.HTTP_404_NOT_FOUND)
+        try:
+            url = _pb.send(applicant, request.build_absolute_uri("/").rstrip("/"), request.user)
+        except _pb.PreboardingError as exc:
+            return self.fail(str(exc), exc.errors or None)
+        except Exception as exc:                         # email server problems
+            return self.fail(f"The email could not be sent: {exc}")
+        log_activity(request=request, action="OTHER", module="RECRUITMENT", object_type="Applicant",
+                     object_id=applicant.id, description=f"Pre-joining link sent to {applicant.applicant_code}.")
+        return self.ok("Pre-joining link sent.", {"applicant_id": applicant.id, "link": url,
+                                                  "sent_at": applicant.preboarding_sent_at,
+                                                  "submitted_at": applicant.preboarding_submitted_at})
+
+
+class PreboardingPublicView(View):
+    """#PUB browser page: GET the form, POST (multipart) saves. The token in the emailed link is the key."""
+    template_name = "preboarding_form.html"
+
+    @staticmethod
+    def _applicant(token):
+        return Applicant.objects.select_related("organization").filter(preboarding_token=token).first()
+
+    def get(self, request, token):
+        a = self._applicant(token)
+        if a is None:
+            return render(request, self.template_name, {"state": "CLOSED"}, status=404)
+        return render(request, self.template_name, _pb.page_context(a), status=200 if _pb.is_open(a) else 410)
+
+    def post(self, request, token):
+        a = self._applicant(token)
+        if a is None or not _pb.is_open(a):
+            return render(request, self.template_name, _pb.page_context(a) if a else {"state": "CLOSED"}, status=410)
+        try:
+            with _tx.atomic():
+                n = _pb.save(a, request.POST, request.FILES)
+        except _pb.PreboardingError as exc:
+            return render(request, self.template_name,
+                          _pb.page_context(a, error=str(exc), errors=exc.errors, values=request.POST), status=400)
+        users = [u for u in ([a.assigned_to.user] if a.assigned_to_id and a.assigned_to.user_id else [])]
+        if not users:
+            from app.approvals.engine import _users_with_code
+            users = list(_users_with_code(a.organization, "onboarding.complete"))
+        _notify(users=users, event_code="PREBOARDING_SUBMITTED", title="Joining details received",
+                body=f"{a.first_name} {a.last_name} ({a.applicant_code}) sent joining details"
+                     + (f" and {n} document(s)." if n else "."),
+                reference_type="applicant", reference_id=a.id)
+        return render(request, self.template_name, _pb.page_context(Applicant.objects.get(pk=a.pk), just_done=True))
+
+
+# ---------------------------------------------------------------- interview scorecards
+def _criterion_row(c):
+    return {"id": c.id, "name": c.name, "description": c.description, "sort": c.sort, "is_active": c.is_active}
+
+
+class CriteriaListAPIView(ApplicantBaseAPIView):
+    """#A #E criteria interviewers rate (active ones; include_inactive for applicant.update)."""
+
+    def post(self, request):
+        organization, err = get_user_organization(request)
+        if err:
+            return err
+        qs = InterviewCriterion.objects.filter(organization=organization)
+        if not (request.data.get("include_inactive") is True and has_perm(request, organization, "applicant.update")):
+            qs = qs.filter(is_active=True)
+        return self.ok("Criteria fetched successfully.", [_criterion_row(c) for c in qs])
+
+
+class CriteriaSaveAPIView(ApplicantBaseAPIView):
+    """#A {criterion_id? (update), name, description?, sort?, is_active?} perm applicant.update."""
+    required_perms = ("applicant.update",)
+
+    def post(self, request):
+        organization, err = get_user_organization(request)
+        if err:
+            return err
+        d = request.data
+        c = None
+        if d.get("criterion_id"):
+            c = InterviewCriterion.objects.filter(id=d.get("criterion_id"), organization=organization).first()
+            if c is None:
+                return self.fail("Criterion not found.", http_status=status.HTTP_404_NOT_FOUND)
+        name = " ".join(str(d.get("name") or (c.name if c else "")).split())
+        if not name or len(name) > 100:
+            return self.fail("Validation failed.", {"name": ["1 to 100 characters."]})
+        dup = InterviewCriterion.objects.filter(organization=organization, name__iexact=name)
+        if c:
+            dup = dup.exclude(id=c.id)
+        if dup.exists():
+            return self.fail("Validation failed.", {"name": ["Already exists."]})
+        c = c or InterviewCriterion(organization=organization)
+        c.name = name
+        if "description" in d:
+            c.description = str(d.get("description") or "")[:255]
+        if "sort" in d:
+            try:
+                c.sort = max(0, int(d.get("sort") or 0))
+            except (TypeError, ValueError):
+                return self.fail("Validation failed.", {"sort": ["A number."]})
+        if "is_active" in d:
+            if not isinstance(d.get("is_active"), bool):
+                return self.fail("Validation failed.", {"is_active": ["true or false."]})
+            c.is_active = d.get("is_active")
+        created = c.pk is None
+        c.save()
+        return self.ok("Criterion saved.", _criterion_row(c), http_status=status.HTTP_201_CREATED if created else 200)
+
+
+class ScorecardSubmitAPIView(ApplicantBaseAPIView):
+    """#E #A {interview_id, scores: [{criterion, rating 1-5, comment?}], recommendation, result?, feedback?}.
+    The interviewer of that interview, or someone with applicant.update. Overall rating = average (rounded)."""
+
+    @_tx.atomic
+    def post(self, request):
+        organization, err = get_user_organization(request)
+        if err:
+            return err
+        iv = ApplicantInterview.objects.select_related("applicant", "interviewer").filter(
+            id=request.data.get("interview_id") or 0, applicant__organization=organization).first()
+        if iv is None:
+            return self.fail("Interview not found.", http_status=status.HTTP_404_NOT_FOUND)
+        me = get_user_employee(request.user, organization)
+        is_interviewer = me is not None and iv.interviewer_id == me.id
+        if not (is_interviewer or has_perm(request, organization, "applicant.update")):
+            return self.fail("Only the interviewer or HR can fill this scorecard.", http_status=status.HTTP_403_FORBIDDEN)
+        if iv.result == "CANCELLED":
+            return self.fail("This interview was cancelled.")
+        scores = self.json_field(request.data, "scores", []) or []
+        rec = str(request.data.get("recommendation") or "").upper()
+        errors = {}
+        valid_rec = {c for c, _l in ApplicantInterview.RECOMMENDATION_CHOICES}
+        if rec not in valid_rec:
+            errors["recommendation"] = ["Use " + ", ".join(sorted(valid_rec)) + "."]
+        active = {c.name.lower(): c.name for c in InterviewCriterion.objects.filter(organization=organization,
+                                                                                    is_active=True)}
+        clean, seen = [], set()
+        if not isinstance(scores, list) or not scores:
+            errors["scores"] = ["Rate at least one criterion."]
+        else:
+            for i, row in enumerate(scores):
+                name = " ".join(str((row or {}).get("criterion") or "").split())
+                try:
+                    rating = int((row or {}).get("rating"))
+                except (TypeError, ValueError):
+                    rating = 0
+                if not name or not (1 <= rating <= 5):
+                    errors[f"scores[{i}]"] = ["criterion and rating 1-5 are needed."]
+                    continue
+                if active and name.lower() not in active:
+                    errors[f"scores[{i}]"] = [f"Unknown criterion '{name}'."]
+                    continue
+                key = name.lower()
+                if key in seen:
+                    errors[f"scores[{i}]"] = ["Rated twice."]
+                    continue
+                seen.add(key)
+                clean.append({"criterion": active.get(key, name), "rating": rating,
+                              "comment": str((row or {}).get("comment") or "")[:1000]})
+        result = request.data.get("result")
+        if result not in (None, ""):
+            ok_results = {c for c, _l in ApplicantInterview.RESULT_CHOICES} - {"CANCELLED", "SCHEDULED"}
+            if result not in ok_results:
+                errors["result"] = ["Use " + ", ".join(sorted(ok_results)) + "."]
+        if errors:
+            return self.fail("Validation failed.", errors)
+        iv.scores = clean
+        iv.recommendation = rec
+        iv.rating = max(1, min(5, round(sum(x["rating"] for x in clean) / len(clean))))
+        if result:
+            iv.result = result
+        if "feedback" in request.data:
+            iv.feedback = str(request.data.get("feedback") or "")[:5000]
+        iv.scorecard_submitted_at = _tz.now()
+        iv.updated_by = request.user
+        iv.save()
+        log_activity(request=request, action="UPDATE", module="RECRUITMENT", object_type="ApplicantInterview",
+                     object_id=iv.id, description=f"Scorecard for {iv.applicant.applicant_code} ({iv.round_name}).")
+        if is_interviewer and iv.applicant.assigned_to_id and iv.applicant.assigned_to.user_id \
+                and iv.applicant.assigned_to.user_id != request.user.id:
+            _tell([iv.applicant.assigned_to.user], "SCORECARD_SUBMITTED", "Interview scorecard",
+                  f"{iv.round_name} for {iv.applicant.first_name} {iv.applicant.last_name}: "
+                  f"{iv.get_recommendation_display()} ({iv.rating}/5).", "applicant", iv.applicant_id)
+        return self.ok("Scorecard saved.", ApplicantInterviewSerializer(iv).data)
+
+
+class MyInterviewsAPIView(ApplicantBaseAPIView):
+    """#E interviews where I am the interviewer {pending_only? (true)}."""
+
+    def post(self, request):
+        organization, err = get_user_organization(request)
+        if err:
+            return err
+        me = get_user_employee(request.user, organization)
+        if me is None:
+            return self.fail("No active employee profile is linked to this user.", http_status=404)
+        qs = ApplicantInterview.objects.filter(interviewer=me, applicant__organization=organization,
+                                               applicant__is_active=True).exclude(result="CANCELLED") \
+            .select_related("applicant", "interviewer").order_by("scheduled_at", "id")
+        if request.data.get("pending_only", True) is not False:
+            qs = qs.filter(scorecard_submitted_at__isnull=True)
+        rows = []
+        for iv in qs[:200]:
+            row = ApplicantInterviewSerializer(iv).data
+            row["applicant"] = {"id": iv.applicant_id, "applicant_code": iv.applicant.applicant_code,
+                                "name": f"{iv.applicant.first_name} {iv.applicant.last_name}",
+                                "position": iv.applicant.position_title or (
+                                    iv.applicant.designation.name if iv.applicant.designation_id else None)}
+            rows.append(row)
+        return self.ok("Your interviews fetched successfully.", rows)
+
+
+# ---------------------------------------------------------------- referral rewards
+class ReferralSettingsAPIView(ApplicantBaseAPIView):
+    """#A get: {} ; set: {enabled?, reward_amount?, eligible_after_days?} perm settings.manage (read: applicant.view)."""
+
+    def post(self, request):
+        from decimal import Decimal, InvalidOperation
+        organization, err = get_user_organization(request)
+        if err:
+            return err
+        st = _rf.get_settings(organization)
+        keys = {"enabled", "reward_amount", "eligible_after_days"} & set(request.data.keys())
+        if keys:
+            if not has_perm(request, organization, "settings.manage"):
+                return self.fail("You do not have permission to change referral settings.", http_status=403)
+            errors = {}
+            if "enabled" in keys:
+                if not isinstance(request.data.get("enabled"), bool):
+                    errors["enabled"] = ["true or false."]
+                else:
+                    st.enabled = request.data.get("enabled")
+            if "reward_amount" in keys:
+                try:
+                    amt = Decimal(str(request.data.get("reward_amount"))).quantize(Decimal("0.01"))
+                    if amt < 0:
+                        raise InvalidOperation
+                    st.reward_amount = amt
+                except (InvalidOperation, ValueError):
+                    errors["reward_amount"] = ["An amount, 0 or more."]
+            if "eligible_after_days" in keys:
+                try:
+                    st.eligible_after_days = max(0, min(int(request.data.get("eligible_after_days")), 730))
+                except (TypeError, ValueError):
+                    errors["eligible_after_days"] = ["A number of days (0-730)."]
+            if errors:
+                return self.fail("Validation failed.", errors)
+            st.updated_by = request.user
+            st.save()
+        elif not has_any_perm(request, organization, ("applicant.view", "settings.manage")):
+            return self.fail("You do not have permission.", http_status=403)
+        return self.ok("Referral settings.", {"enabled": st.enabled, "reward_amount": str(st.reward_amount),
+                                              "eligible_after_days": st.eligible_after_days})
+
+
+class ReferralListAPIView(ApplicantBaseAPIView):
+    """#A {status?, referrer_id?, page?} perm applicant.view."""
+    required_perms = ("applicant.view",)
+
+    def post(self, request):
+        from common.pagination import PaginationError, paginate
+        organization, err = get_user_organization(request)
+        if err:
+            return err
+        _rf.check_eligibility(organization)
+        qs = ReferralReward.objects.filter(organization=organization).select_related(
+            "referrer", "referred_employee", "applicant", "reviewed_by")
+        if request.data.get("status"):
+            qs = qs.filter(status=request.data.get("status"))
+        if request.data.get("referrer_id"):
+            qs = qs.filter(referrer_id=request.data.get("referrer_id"))
+        try:
+            rows, pagination = paginate(request, qs)
+        except PaginationError as exc:
+            return self.fail(str(exc))
+        resp = self.ok("Referral rewards fetched successfully.", [_rf.row(r) for r in rows])
+        if pagination:
+            resp.data["pagination"] = pagination
+        return resp
+
+
+class ReferralReviewAPIView(ApplicantBaseAPIView):
+    """#A {reward_id, approve, amount?, note?} perm applicant.update; a DUE reward only. Approve -> one-time
+    payroll earning for the referrer (paid with the next salary)."""
+    required_perms = ("applicant.update",)
+
+    def post(self, request):
+        organization, err = get_user_organization(request)
+        if err:
+            return err
+        approve = request.data.get("approve")
+        if not isinstance(approve, bool):
+            return self.fail("approve must be true or false.")
+        r = ReferralReward.objects.filter(id=request.data.get("reward_id") or 0, organization=organization) \
+            .select_related("referrer", "referrer__user", "applicant").first()
+        if r is None:
+            return self.fail("Reward not found.", http_status=status.HTTP_404_NOT_FOUND)
+        me = get_user_employee(request.user, organization)
+        if me is not None and me.id == r.referrer_id:
+            return self.fail("You cannot review your own referral reward.", http_status=403)
+        try:
+            r = _rf.review(r, approve, request.user, request.data.get("note") or "", request.data.get("amount"))
+        except _rf.ReferralError as exc:
+            return self.fail(str(exc), exc.errors)
+        log_activity(request=request, action="UPDATE", module="RECRUITMENT", object_type="ReferralReward",
+                     object_id=r.id, description=f"Referral reward {r.id} {'approved' if approve else 'rejected'}.")
+        if r.referrer.user_id:
+            _tell([r.referrer.user], "REFERRAL_REWARD_APPROVED" if approve else "REFERRAL_REWARD_REJECTED",
+                  "Referral reward approved" if approve else "Referral reward not approved",
+                  f"Rs. {r.amount} will be paid with your next salary." if approve else (r.note or "Please ask HR."),
+                  "referral_reward", r.id)
+        return self.ok("Approved; added to the referrer's next payroll." if approve else "Rejected.", _rf.row(r))
+
+
+class MyReferralsAPIView(ApplicantBaseAPIView):
+    """#E people I referred and my rewards."""
+
+    def post(self, request):
+        organization, err = get_user_organization(request)
+        if err:
+            return err
+        me = get_user_employee(request.user, organization)
+        if me is None:
+            return self.fail("No active employee profile is linked to this user.", http_status=404)
+        st = _rf.get_settings(organization)
+        apps = Applicant.objects.filter(organization=organization, referred_by=me).order_by("-applied_on", "-id")[:100]
+        rewards = {r.applicant_id: r for r in ReferralReward.objects.filter(referrer=me)}
+        rows = [{"applicant_id": a.id, "name": f"{a.first_name} {a.last_name}", "applied_on": a.applied_on,
+                 "stage": a.stage, "status": a.status,
+                 "reward": _rf.row(rewards[a.id]) if a.id in rewards else None} for a in apps]
+        return self.ok("Your referrals fetched successfully.",
+                       {"program": {"enabled": st.enabled, "reward_amount": str(st.reward_amount),
+                                    "eligible_after_days": st.eligible_after_days}, "referrals": rows})

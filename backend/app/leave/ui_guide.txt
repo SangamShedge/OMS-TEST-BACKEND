@@ -61,3 +61,6 @@ BATCH 42: leave type form gets "Can apply up to N days back" (backdate_days). Ap
 BATCH 44 (44b): comp-off screen — read summary.mode. COMP_OFF: as before. BOTH: same screen + note
   "Work on off days is paid with your salary; request comp-off instead if you prefer". EXTRA_PAY: hide the
   request button, show "Work on off days is paid with your salary automatically". null: hide the screen.
+
+BATCH 46: leave type form — multi-select "Only for" (employment_types, empty = everyone). Employee apply
+  screen: hide types where applies_to_me is false.

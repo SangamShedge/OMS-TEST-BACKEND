@@ -101,6 +101,10 @@ class Applicant(models.Model):
 
     employee = models.OneToOneField("employees.Employee", on_delete=models.SET_NULL, null=True, blank=True, related_name="source_applicant")
     converted_at = models.DateTimeField(null=True, blank=True)
+    # Batch 46: pre-joining link (candidate fills details and uploads documents before joining).
+    preboarding_token = models.CharField(max_length=64, unique=True, null=True, blank=True)
+    preboarding_sent_at = models.DateTimeField(null=True, blank=True)
+    preboarding_submitted_at = models.DateTimeField(null=True, blank=True)
 
     is_active = models.BooleanField(default=True, db_index=True)
     created_by = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, blank=True, related_name="applicants_created")
@@ -159,6 +163,12 @@ class ApplicantInterview(models.Model):
     result = models.CharField(max_length=20, choices=RESULT_CHOICES, default="SCHEDULED")
     rating = models.PositiveSmallIntegerField(null=True, blank=True)   # 1-5
     feedback = models.TextField(blank=True, null=True)
+    # Batch 46: scorecard — [{"criterion", "rating" 1-5, "comment"}], overall recommendation.
+    RECOMMENDATION_CHOICES = [("STRONG_YES", "Strong yes"), ("YES", "Yes"), ("MAYBE", "Maybe"), ("NO", "No"),
+                              ("STRONG_NO", "Strong no")]
+    scores = models.JSONField(default=list, blank=True)
+    recommendation = models.CharField(max_length=12, choices=RECOMMENDATION_CHOICES, blank=True, default="")
+    scorecard_submitted_at = models.DateTimeField(null=True, blank=True)
     created_by = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, blank=True, related_name="+")
     updated_by = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, blank=True, related_name="+")
     created_at = models.DateTimeField(auto_now_add=True)
@@ -289,3 +299,69 @@ class ApplicantCheck(models.Model):
         constraints = [
             models.UniqueConstraint(fields=["applicant", "stage", "key"], name="unique_applicant_check"),
         ]
+
+
+class InterviewCriterion(models.Model):
+    """Batch 46: what interviewers rate (1-5) on a scorecard, per organization (e.g. Communication)."""
+    organization = models.ForeignKey("accounts.Organization", on_delete=models.CASCADE,
+                                     related_name="interview_criteria")
+    name = models.CharField(max_length=100)
+    description = models.CharField(max_length=255, blank=True, default="")
+    sort = models.PositiveSmallIntegerField(default=0)
+    is_active = models.BooleanField(default=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        db_table = "recruitment_interview_criteria"
+        ordering = ["sort", "id"]
+        constraints = [models.UniqueConstraint(fields=["organization", "name"], name="uniq_interview_criterion")]
+
+    def __str__(self):
+        return self.name
+
+
+class ReferralSettings(models.Model):
+    """Batch 46: employee referral reward, per organization."""
+    organization = models.OneToOneField("accounts.Organization", on_delete=models.CASCADE,
+                                        related_name="referral_settings")
+    enabled = models.BooleanField(default=False)
+    reward_amount = models.DecimalField(max_digits=12, decimal_places=2, default=0)
+    # The referred person must still be working this many days after joining.
+    eligible_after_days = models.PositiveIntegerField(default=90)
+    updated_by = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, blank=True,
+                                   related_name="+")
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        db_table = "recruitment_referral_settings"
+
+
+class ReferralReward(models.Model):
+    """
+    Batch 46: created when a referred applicant becomes an employee.
+    WAITING -> (still employed on eligible_on) DUE -> HR approves -> APPROVED (one-time payroll earning
+    for the referrer) -> PAID when that payroll is finalised. CANCELLED / REJECTED never pay.
+    """
+    STATUS_CHOICES = [("WAITING", "Waiting for eligibility"), ("DUE", "Due"), ("APPROVED", "Approved"),
+                      ("PAID", "Paid"), ("REJECTED", "Rejected"), ("CANCELLED", "Cancelled")]
+    organization = models.ForeignKey("accounts.Organization", on_delete=models.CASCADE,
+                                     related_name="referral_rewards")
+    referrer = models.ForeignKey("employees.Employee", on_delete=models.CASCADE, related_name="referral_rewards")
+    applicant = models.OneToOneField(Applicant, on_delete=models.CASCADE, related_name="referral_reward")
+    referred_employee = models.ForeignKey("employees.Employee", on_delete=models.SET_NULL, null=True, blank=True,
+                                          related_name="+")
+    amount = models.DecimalField(max_digits=12, decimal_places=2)
+    eligible_on = models.DateField()
+    status = models.CharField(max_length=10, choices=STATUS_CHOICES, default="WAITING", db_index=True)
+    adjustment = models.ForeignKey("payroll.PayrollAdjustment", on_delete=models.SET_NULL, null=True, blank=True,
+                                   related_name="+")
+    note = models.CharField(max_length=255, blank=True, default="")
+    reviewed_by = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, blank=True,
+                                    related_name="+")
+    reviewed_at = models.DateTimeField(null=True, blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        db_table = "recruitment_referral_rewards"
+        ordering = ["-created_at", "-id"]

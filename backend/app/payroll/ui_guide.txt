@@ -116,3 +116,5 @@ BATCH 44 (44b) — Payroll settings: two separate switches (no 3-choice control)
   When Extra pay is on show the two multipliers (weekly off, paid holiday; 1 = one extra day's pay).
   Payslip / payroll review: line OFF_DAY_PAY; calculation_details.days lists date, days, multiplier,
   amount; skipped_for_comp_off lists days taken as comp-off. Pending comp-off shows as a warning.
+
+BATCH 46: salary structure form — four switches "Apply PF / ESI / PT / LWF" (default on).

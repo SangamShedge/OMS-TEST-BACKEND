@@ -1,34 +1,34 @@
-FIX 44b — Extra pay for off-day work is automatic (replaces the batch 44 extra-pay notes)
+BATCH 46 — Employment types, job history, certificates, pre-joining link, scorecards, referral rewards
 
 1. EMPLOYEE APP  (#E, #RM)
-   CHANGED leave/comp-off/my/      summary: + mode (COMP_OFF | EXTRA_PAY | BOTH | null);
-                                   enabled = comp-off can be requested (COMP_OFF or BOTH)
-                                   EXTRA_PAY: hide the request button, show "paid with your salary automatically"
-                                   BOTH: request allowed + note "paid with salary; ask comp-off instead if you prefer"
-                                   rows: + credit_type (always LEAVE), paid_amount / paid_on / paid_via (always empty)
-   CHANGED leave/comp-off/request/ EXTRA_PAY -> 400 "paid automatically"; BOTH -> 400 for a day inside a
-                                   finalised payroll
-   Payslip: new earning line OFF_DAY_PAY ("Off-day work pay")
-   Attendance: short days can now show ABSENT (company setting)
-   Details: leave/ui_guide.txt, attendance/ui_guide.txt (batch 44)
+   CHANGED employees/my-profile/          + employment_type, employment_end_date
+   NEW     employees/my-history/          joined / promotion / transfer / conversion timeline
+   CHANGED leave/types/list/              + employment_types, applies_to_me (hide types where false)
+   NEW     recruitment/interviews/my/     interviews I take (pending scorecards)
+   NEW     recruitment/interview-criteria/list/
+   NEW     recruitment/interviews/scorecard/  {interview_id, scores[{criterion, rating 1-5, comment}], recommendation, result?, feedback?}
+   NEW     recruitment/referrals/my/      programme + people I referred + reward status
+   New notifications: JOB_CHANGE, EMPLOYMENT_ENDING, CERTIFICATE_ISSUED, REFERRAL_REWARD_DUE,
+                      REFERRAL_REWARD_APPROVED / _REJECTED
+   Details: employees/ui_guide.txt, leave/ui_guide.txt, recruitment/ui_guide.txt (batch 46)
 
 2. ADMIN WEBSITE  (#A, #perm)
-   CHANGED attendance/settings/    + absent_threshold_minutes (0 = off, below half-day threshold)
-                                   + payroll_off_day_options {weekly_off_work_adjustment_enabled,
-                                     off_day_extra_pay_enabled} read-only -> disable comp-off switch ONLY
-                                     while weekly_off_work_adjustment_enabled is true
-   CHANGED payroll/settings/       + off_day_extra_pay_enabled, off_day_weekly_off_multiplier,
-                                     off_day_holiday_multiplier (0.5-5, default 1), comp_off_enabled read-only
-                                   Two separate switches (NOT a 3-choice control):
-                                     "Offset absent days" — disabled while extra pay or comp-off is on
-                                     "Extra pay for off-day work" (+ 2 multipliers) — disabled while offset is on
-                                   Comp-off (attendance) + extra pay may both be on
-   Payroll run / payslip: line OFF_DAY_PAY (details: days[], skipped_for_comp_off[]); a pending comp-off
-                                   for an off day shows as a warning (needs review)
-   Details: payroll/ui_guide.txt, attendance/ui_guide.txt, leave/ui_guide.txt (batch 44)
+   CHANGED employees/create|update|list|detail   + employment_type, employment_end_date; list filter employment_type
+   NEW     employees/job-change/  (perm employee.update; JSON or multipart with letter)
+   NEW     employees/history/  ·  employees/ending-soon/
+   NEW     employees/certificate/          returns a PDF file (INTERNSHIP / EXPERIENCE)
+   CHANGED leave/types/create|update      + employment_types (list; empty = everyone)
+   CHANGED payroll/structures/create|update|detail   + apply_pf, apply_esi, apply_pt, apply_lwf
+   NEW     recruitment/applicant/preboarding/send/ {applicant_id}
+   NEW     recruitment/interview-criteria/save/
+   CHANGED recruitment applicant detail: interviews[] + scores, recommendation, scorecard_submitted_at
+   NEW     recruitment/referrals/settings/ · referrals/list/ · referrals/review/
+   Payroll one-time lines: source REFERRAL
+   New notifications: EMPLOYMENT_ENDING, PREBOARDING_SUBMITTED, SCORECARD_SUBMITTED, REFERRAL_REWARD_DUE
+   Details: employees/, payroll/, leave/, recruitment/ ui_guide.txt (batch 46)
 
 3. SUPER ADMIN CONSOLE  (#SU)
    No change.
 
 4. PUBLIC / KIOSK  (#PUB, #KIOSK)
-   No change.
+   NEW     recruitment/preboarding/<token>/   server web page (form + uploads); nothing to build

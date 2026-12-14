@@ -613,3 +613,20 @@ DOCUMENTS
   Reminders: python manage.py document_expiry_reminders [--days 30] [--dry-run]; daily Celery task
   app.employees.tasks.document_expiry_reminder_task (employee + employee.update holders, once per expiry date).
   Applicant documents keep their type when the applicant is converted.
+
+BATCH 46 — EMPLOYMENT TYPE, JOB HISTORY, END DATES, CERTIFICATES
+  Employee fields employment_type (FULL_TIME default, PART_TIME, CONTRACT, INTERN, CONSULTANT) and
+  employment_end_date (internship / contract end; not before joining). In create / update / list / detail /
+  my-profile; list/ accepts employment_type.
+  History: every change of designation, department, branch, reporting manager, employment type or end date
+  through update/ adds a row; job-change/ applies several at once with a chosen event_type (PROMOTION,
+  TRANSFER, ROLE_CHANGE, MANAGER_CHANGE, TYPE_CHANGE, CONVERSION, OTHER), effective_date, note and an
+  optional letter file; the employee is told (JOB_CHANGE). Intern / contract -> full / part time = CONVERSION
+  and the end date is cleared. history/ {employee_id} (#A scope), my-history/ (#E); a JOINED row is shown
+  from the joining date. Converted applicants get a JOINED row.
+  ending-soon/ {within_days (30), employment_type?}: people whose end date is near or past (days_left).
+  Reminders (EMPLOYMENT_ENDING, HR + the person, once per end date):
+    python manage.py employment_end_reminders [--days 30] [--dry-run]; task employment_end_reminder_task.
+  certificate/ {employee_id, kind INTERNSHIP|EXPERIENCE, from_date?, to_date?, issue_date?, save? (true)}
+  returns the PDF (branded); saved as a CERTIFICATE document unless save=false (employee told).
+  INTERNSHIP only for someone who is / was an intern. New document types CERTIFICATE and LETTER.

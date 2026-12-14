@@ -268,9 +268,17 @@ CELERY_BEAT_SCHEDULE = {
         "task": "app.audit.tasks.purge_audit_logs_task",
         "schedule": crontab(hour=3, minute=10),
     },
-        "employee-document-expiry-reminders": {
+    "employee-document-expiry-reminders": {
         "task": "app.employees.tasks.document_expiry_reminder_task",
         "schedule": crontab(hour=9, minute=5),
+    },
+    "employment-end-reminders": {
+        "task": "app.employees.tasks.employment_end_reminder_task",
+        "schedule": crontab(hour=9, minute=15),
+    },
+    "referral-rewards-check": {
+        "task": "app.recruitment.tasks.referral_rewards_check_task",
+        "schedule": crontab(hour=9, minute=25),
     },
 }
 

@@ -204,7 +204,7 @@ def compute_cycle_period(cycle_start_day, reference=None):
 # EMPLOYEE REQUIRED-FIELD VALIDATION (FULL mode only)
 # =========================================================
 
-def validate_employee_for_payroll(employee, statutory_settings):
+def validate_employee_for_payroll(employee, statutory_settings, structure=None):
     """
     Raise ValueError if the employee is missing fields required by the
     organization's enabled statutory schemes. Only called in FULL mode.
@@ -226,7 +226,12 @@ def validate_employee_for_payroll(employee, statutory_settings):
     if statutory_settings is None:
         return
 
-    if statutory_settings.is_pf_applicable:
+    # Batch 46: a structure can switch PF / ESI / PT off (e.g. an intern stipend); then those IDs are not needed.
+    pf_on = statutory_settings.is_pf_applicable and getattr(structure, "apply_pf", True)
+    esi_on = statutory_settings.is_esi_applicable and getattr(structure, "apply_esi", True)
+    pt_on = statutory_settings.is_pt_applicable and getattr(structure, "apply_pt", True)
+
+    if pf_on:
         if not employee.pf_uan:
             raise ValueError(
                 f"Employee {code}: PF UAN is required because PF is "
@@ -238,14 +243,14 @@ def validate_employee_for_payroll(employee, statutory_settings):
                 f"enabled. Update the employee profile."
             )
 
-    if statutory_settings.is_esi_applicable:
+    if esi_on:
         if not employee.esi_ip_number:
             raise ValueError(
                 f"Employee {code}: ESI IP number is required because ESI "
                 f"is enabled. Update the employee profile."
             )
 
-    if statutory_settings.is_pt_applicable:
+    if pt_on:
         # Allow org default pt_state as a fallback when the employee's
         # work_state is not set.
         if not employee.work_state_id and not statutory_settings.pt_state_id:

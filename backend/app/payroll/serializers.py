@@ -497,6 +497,10 @@ class SalaryStructureSerializer(serializers.ModelSerializer):
             "code",
             "description",
             "is_active",
+            "apply_pf",                 # batch 46: statutory per structure (stipend)
+            "apply_esi",
+            "apply_pt",
+            "apply_lwf",
             "components",
             "total_gross",
             "created_by",

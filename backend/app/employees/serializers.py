@@ -151,6 +151,8 @@ class EmployeeCreateSerializer(serializers.ModelSerializer):
             "department",
             "joining_date",
             "employment_status",
+            "employment_type",
+            "employment_end_date",
             "probation_end_date",
             "resignation_date",
             "emergency_contact_name",
@@ -192,6 +194,16 @@ def _start_probation_if_set(employee, old_end, user=None):
 # EMPLOYEE LIST SERIALIZER
 # =========================================================
 
+    def validate(self, attrs):
+        # Batch 46: an end date (internship / contract) cannot be before the joining date.
+        attrs = super().validate(attrs)
+        inst = getattr(self, "instance", None)
+        end = attrs.get("employment_end_date", getattr(inst, "employment_end_date", None))
+        joined = attrs.get("joining_date", getattr(inst, "joining_date", None))
+        if end and joined and end < joined:
+            raise serializers.ValidationError({"employment_end_date": ["Cannot be before the joining date."]})
+        return attrs
+
     def validate_vpf_percentage(self, value):
         if value is None:
             return 0
@@ -232,6 +244,8 @@ class EmployeeListSerializer(_EmployeeMaskMixin, EmployeeOrgLinksMixin, serializ
             'department',
             'joining_date',
             'employment_status',
+            'employment_type',
+            'employment_end_date',
             'resignation_date',
             'emergency_contact_name',
             'emergency_contact_number',
@@ -302,6 +316,8 @@ class EmployeeDetailSerializer(_EmployeeMaskMixin, EmployeeOrgLinksMixin, serial
             'department',
             'joining_date',
             'employment_status',
+            'employment_type',
+            'employment_end_date',
             'resignation_date',
             'emergency_contact_name',
             'emergency_contact_number',
@@ -373,6 +389,8 @@ class EmployeeUpdateSerializer(IgnoreMaskedInputMixin, serializers.ModelSerializ
             'department',
             'joining_date',
             'employment_status',
+            'employment_type',
+            'employment_end_date',
             'resignation_date',
             'emergency_contact_name',
             'emergency_contact_number',
@@ -400,6 +418,16 @@ class EmployeeUpdateSerializer(IgnoreMaskedInputMixin, serializers.ModelSerializ
 # =========================================================
 # EMPLOYEE SELF-SERVICE PROFILE SERIALIZER
 # =========================================================
+
+    def validate(self, attrs):
+        # Batch 46: an end date (internship / contract) cannot be before the joining date.
+        attrs = super().validate(attrs)
+        inst = getattr(self, "instance", None)
+        end = attrs.get("employment_end_date", getattr(inst, "employment_end_date", None))
+        joined = attrs.get("joining_date", getattr(inst, "joining_date", None))
+        if end and joined and end < joined:
+            raise serializers.ValidationError({"employment_end_date": ["Cannot be before the joining date."]})
+        return attrs
 
     def validate_vpf_percentage(self, value):
         if value is None:
@@ -459,6 +487,8 @@ class MyEmployeeProfileSerializer(EmployeeOrgLinksMixin, serializers.ModelSerial
             "department",
             "joining_date",
             "employment_status",
+            "employment_type",
+            "employment_end_date",
             "probation_end_date",
             "resignation_date",
             "emergency_contact_name",

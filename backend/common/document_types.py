@@ -12,6 +12,9 @@ DOCUMENT_TYPE_CHOICES = [
     ("PHOTO", "Photo"),
     ("OFFER_LETTER", "Signed offer letter"),
     ("OTHER", "Other"),
+    # Batch 46
+    ("CERTIFICATE", "Certificate (internship / experience)"),
+    ("LETTER", "Letter (promotion / transfer / confirmation)"),
 ]
 DOCUMENT_TYPE_CODES = {code for code, _label in DOCUMENT_TYPE_CHOICES}
 DOCUMENT_TYPE_LABELS = dict(DOCUMENT_TYPE_CHOICES)

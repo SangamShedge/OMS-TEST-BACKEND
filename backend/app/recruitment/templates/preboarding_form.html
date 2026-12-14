@@ -1,0 +1,83 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Joining details{% if company_name %} — {{ company_name }}{% endif %}</title>
+<style>
+  body { font-family: Arial, Helvetica, sans-serif; background: #f4f6f9; color: #1f2937; margin: 0; }
+  .wrap { max-width: 720px; margin: 24px auto; background: #fff; border-radius: 12px; padding: 24px 28px;
+          box-shadow: 0 1px 3px rgba(0,0,0,.08); }
+  .logo { max-height: 48px; } h1 { font-size: 20px; margin: 12px 0 4px; color: #173b67; }
+  .muted { color: #64748b; font-size: 13px; } h2 { font-size: 15px; margin: 24px 0 8px; color: #173b67; }
+  .grid { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+  @media (max-width: 600px) { .grid { grid-template-columns: 1fr; } }
+  label { display: block; font-size: 12px; color: #475569; margin-bottom: 4px; }
+  input, select, textarea { width: 100%; box-sizing: border-box; padding: 9px 10px; border: 1px solid #cbd5e1;
+          border-radius: 6px; font-size: 14px; }
+  textarea { min-height: 60px; } .full { grid-column: 1 / -1; }
+  .btn { background: #173b67; color: #fff; border: 0; border-radius: 6px; padding: 12px 20px; font-size: 15px;
+         cursor: pointer; margin-top: 20px; }
+  .ok { background: #ecfdf5; border: 1px solid #a7f3d0; color: #065f46; padding: 10px 14px; border-radius: 6px; }
+  .err { background: #fef2f2; border: 1px solid #fecaca; color: #991b1b; padding: 10px 14px; border-radius: 6px; }
+  .doc-row { display: grid; grid-template-columns: 1fr 1.4fr; gap: 10px; margin-bottom: 8px; }
+  ul { margin: 6px 0 0 18px; padding: 0; font-size: 13px; }
+</style>
+</head>
+<body>
+<div class="wrap">
+{% if logo_data %}<img class="logo" src="data:{{ logo_mime }};base64,{{ logo_data }}" alt="Logo">{% endif %}
+{% if state == "CLOSED" %}
+  <h1>This link is no longer active</h1>
+  <p class="muted">Please contact HR{% if company_email %} at {{ company_email }}{% endif %} if you still need to share details.</p>
+{% else %}
+  <h1>Joining details</h1>
+  <p class="muted">{{ applicant.first_name }} {{ applicant.last_name }} · {{ company_name }}{% if applicant.joining_date %} · joining on {{ applicant.joining_date|date:"d M Y" }}{% endif %}</p>
+  {% if just_done %}<p class="ok">Thank you! Your details were saved. You can come back to this link to add more documents.</p>{% endif %}
+  {% if error %}<p class="err">{{ error }}</p>{% endif %}
+  {% if errors %}<div class="err">Please correct: <ul>{% for k, v in errors.items %}<li>{{ k }}: {{ v|join:", " }}</li>{% endfor %}</ul></div>{% endif %}
+  <form method="post" enctype="multipart/form-data">
+    {% csrf_token %}
+    <h2>Personal</h2>
+    <div class="grid">
+      <div><label>Date of birth</label><input type="date" name="date_of_birth" value="{{ values.date_of_birth|default:'' }}"></div>
+      <div><label>Gender</label><select name="gender"><option value="">—</option>
+        {% for c, l in genders %}<option value="{{ c }}" {% if values.gender == c %}selected{% endif %}>{{ l }}</option>{% endfor %}</select></div>
+      <div><label>Alternate mobile</label><input name="alternate_mobile" value="{{ values.alternate_mobile|default:'' }}"></div>
+    </div>
+    <h2>Address</h2>
+    <div class="grid">
+      <div class="full"><label>Address</label><textarea name="address">{{ values.address|default:'' }}</textarea></div>
+      <div><label>Pincode</label><input name="pincode" value="{{ values.pincode|default:'' }}"></div>
+      <div><label>City / village</label><input name="city" value="{{ values.city|default:'' }}"></div>
+      <div><label>Taluka</label><input name="taluka" value="{{ values.taluka|default:'' }}"></div>
+      <div><label>District</label><input name="district" value="{{ values.district|default:'' }}"></div>
+    </div>
+    <h2>Emergency contact</h2>
+    <div class="grid">
+      <div><label>Name</label><input name="emergency_contact_name" value="{{ values.emergency_contact_name|default:'' }}"></div>
+      <div><label>Number</label><input name="emergency_contact_number" value="{{ values.emergency_contact_number|default:'' }}"></div>
+      <div><label>Relation</label><input name="emergency_contact_relation" value="{{ values.emergency_contact_relation|default:'' }}"></div>
+    </div>
+    <h2>IDs and bank</h2>
+    <div class="grid">
+      <div><label>PAN</label><input name="pan_number" value="{{ values.pan_number|default:'' }}"></div>
+      <div><label>PF UAN (if any)</label><input name="pf_uan" value="{{ values.pf_uan|default:'' }}"></div>
+      <div><label>Bank account number</label><input name="bank_account_number" value="{{ values.bank_account_number|default:'' }}"></div>
+      <div><label>IFSC</label><input name="bank_ifsc" value="{{ values.bank_ifsc|default:'' }}"></div>
+      <div><label>Bank name</label><input name="bank_name" value="{{ values.bank_name|default:'' }}"></div>
+      <div><label>UPI ID</label><input name="upi_id" value="{{ values.upi_id|default:'' }}"></div>
+    </div>
+    <h2>Documents</h2>
+    <p class="muted">PDF or photo, up to 10 MB each.{% if uploaded %} Already received: {{ uploaded|join:", " }}.{% endif %}</p>
+    {% for i in doc_slots %}
+    <div class="doc-row">
+      <select name="document_types">{% for c, l in doc_types %}<option value="{{ c }}">{{ l }}</option>{% endfor %}</select>
+      <input type="file" name="documents" accept=".pdf,.jpg,.jpeg,.png">
+    </div>
+    {% endfor %}
+    <button class="btn" type="submit">Save my details</button>
+  </form>
+{% endif %}
+</div>
+</body>
+</html>

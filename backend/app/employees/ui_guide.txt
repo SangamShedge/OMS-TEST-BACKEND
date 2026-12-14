@@ -89,3 +89,14 @@ ADMIN WEBSITE
   Also in approvals team inbox / approvals inbox (module PROFILE_CHANGE).
   "Expiring documents" page or dashboard card: document/expiring/.
   Approval workflows screen: new module PROFILE_CHANGE (1 or 2 levels).
+
+BATCH 46
+ADMIN WEBSITE
+  Employee form: "Employment type" select + "End date" (show for Intern / Contract / Consultant).
+  Employee page: "Job change" dialog (job-change/): event type, effective date, new designation /
+  department / branch / manager / type / end date, note, letter upload. "History" tab (history/).
+  "Certificate" button: kind Internship / Experience, dates; response is a PDF file (blob download).
+  "Ending soon" page or dashboard card (ending-soon/) for interns / contracts.
+  Employee list: employment type filter + column.
+EMPLOYEE APP
+  Profile: employment type badge, end date for interns. "My history" timeline (my-history/).

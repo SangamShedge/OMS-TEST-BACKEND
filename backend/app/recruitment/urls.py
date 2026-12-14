@@ -21,6 +21,11 @@ from .views import (
 #   perm: <code>  enforced permission code (organization owner always passes;
 #                 others need an access role that has the code)
 # ---------------------------------------------------------------------------
+from .views import (  # batch 46
+    PreboardingSendAPIView, PreboardingPublicView, CriteriaListAPIView, CriteriaSaveAPIView, ScorecardSubmitAPIView,
+    MyInterviewsAPIView, ReferralSettingsAPIView, ReferralListAPIView, ReferralReviewAPIView, MyReferralsAPIView,
+)
+
 urlpatterns = [
     path("applicant/create/", ApplicantCreateAPIView.as_view(), name="applicant-create"),                                               #A  perm: applicant.create
     path("applicant/list/", ApplicantListAPIView.as_view(), name="applicant-list"),                                                     #A  perm: applicant.view  (view-only users: assigned / interviewer)
@@ -35,4 +40,16 @@ urlpatterns = [
     # Candidate pages (browser, no login; the token in the emailed link is the key)
     path("offer/<str:token>/", OfferResponsePublicView.as_view(), name="offer-response"),                                               #PUB  GET page / POST accept or decline (final)
     path("offer/<str:token>/letter/", OfferLetterPublicPDFView.as_view(), name="offer-letter-public"),                                  #PUB  GET offer letter PDF
+
+    # Batch 46: pre-joining link, interview scorecards, referral rewards
+    path("applicant/preboarding/send/", PreboardingSendAPIView.as_view(), name="applicant-preboarding-send"),  #A  perm: onboarding.complete | applicant.update  email the pre-joining link (SELECTED, not converted)
+    path("preboarding/<str:token>/", PreboardingPublicView.as_view(), name="preboarding-public"),  #PUB  GET form / POST multipart (details + documents)
+    path("interview-criteria/list/", CriteriaListAPIView.as_view(), name="interview-criteria-list"),  #E #A  include_inactive needs applicant.update
+    path("interview-criteria/save/", CriteriaSaveAPIView.as_view(), name="interview-criteria-save"),  #A  perm: applicant.update  create / update
+    path("interviews/scorecard/", ScorecardSubmitAPIView.as_view(), name="interview-scorecard"),  #E #A  the interviewer, or perm applicant.update
+    path("interviews/my/", MyInterviewsAPIView.as_view(), name="interviews-my"),  #E  interviews I take (pending scorecards by default)
+    path("referrals/settings/", ReferralSettingsAPIView.as_view(), name="referral-settings"),  #A  read: applicant.view; change: settings.manage
+    path("referrals/list/", ReferralListAPIView.as_view(), name="referral-list"),  #A  perm: applicant.view
+    path("referrals/review/", ReferralReviewAPIView.as_view(), name="referral-review"),  #A  perm: applicant.update  DUE -> payroll earning for the referrer
+    path("referrals/my/", MyReferralsAPIView.as_view(), name="referrals-my"),  #E
 ]

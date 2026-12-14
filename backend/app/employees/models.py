@@ -97,6 +97,18 @@ class Employee(models.Model):
     department = models.CharField(max_length=100, blank=True, null=True)
     joining_date = models.DateField(blank=True, null=True)
     employment_status = models.CharField(max_length=20, choices=STATUS_CHOICES, default="ACTIVE", db_index=True)
+    # Batch 46: kind of engagement; interns / contract staff / consultants have an end date.
+    EMPLOYMENT_TYPE_CHOICES = [
+        ("FULL_TIME", "Full time"),
+        ("PART_TIME", "Part time"),
+        ("CONTRACT", "Contract"),
+        ("INTERN", "Intern"),
+        ("CONSULTANT", "Consultant"),
+    ]
+    employment_type = models.CharField(max_length=20, choices=EMPLOYMENT_TYPE_CHOICES, default="FULL_TIME",
+                                       db_index=True)
+    employment_end_date = models.DateField(blank=True, null=True)        # internship / contract end
+    end_reminder_sent_for = models.DateField(blank=True, null=True)      # end date last reminded about
     resignation_date = models.DateField(blank=True, null=True)
 
     # ---- Probation (batch 29) ----
@@ -254,3 +266,40 @@ class ProfileChangeRequest(models.Model):
 
     def __str__(self):
         return f"Profile change {self.employee_id} ({self.status})"
+
+
+class EmploymentEvent(models.Model):
+    """
+    Batch 46: history of an employee's job — joined, promotion, transfer, designation / department / branch /
+    manager change, employment type change (e.g. intern -> full time), confirmation.
+    changes = {field: {"old": label, "new": label}}.
+    """
+    EVENT_CHOICES = [
+        ("JOINED", "Joined"),
+        ("PROMOTION", "Promotion"),
+        ("TRANSFER", "Transfer"),
+        ("ROLE_CHANGE", "Designation / department change"),
+        ("MANAGER_CHANGE", "Reporting manager change"),
+        ("TYPE_CHANGE", "Employment type change"),
+        ("CONVERSION", "Intern / contract converted"),
+        ("OTHER", "Other"),
+    ]
+    organization = models.ForeignKey("accounts.Organization", on_delete=models.CASCADE,
+                                     related_name="employment_events")
+    employee = models.ForeignKey(Employee, on_delete=models.CASCADE, related_name="employment_events")
+    event_type = models.CharField(max_length=20, choices=EVENT_CHOICES, db_index=True)
+    effective_date = models.DateField()
+    changes = models.JSONField(default=dict, blank=True)
+    note = models.TextField(blank=True)
+    letter = models.FileField(upload_to="employees/letters/", null=True, blank=True)
+    created_by = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, blank=True,
+                                   related_name="+")
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        db_table = "employee_employment_events"
+        ordering = ["-effective_date", "-id"]
+        indexes = [models.Index(fields=["organization", "employee"], name="empevent_org_emp_idx")]
+
+    def __str__(self):
+        return f"{self.employee_id} {self.event_type} {self.effective_date}"

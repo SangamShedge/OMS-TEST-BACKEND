@@ -18,6 +18,9 @@ from .views import (
     DepartmentListAPIView, DepartmentCreateAPIView, DepartmentUpdateAPIView, DepartmentDeactivateAPIView,
     DesignationListAPIView, DesignationCreateAPIView, DesignationUpdateAPIView, DesignationDeactivateAPIView,
 )
+from .views import (  # batch 46
+    JobChangeAPIView, JobHistoryAPIView, MyJobHistoryAPIView, EndingSoonAPIView, CertificateAPIView,
+)
 from .views import (  # batch 45
     MyPhotoSetAPIView, EmployeePhotoResetAPIView, ChangeFieldsAPIView, ChangeCreateAPIView, MyChangeListAPIView,
     MyChangeCancelAPIView, ChangeListAPIView, ChangeReviewAPIView, DocumentTypesAPIView,
@@ -87,4 +90,11 @@ urlpatterns = [
     path("document/expiring/", DocumentExpiringAPIView.as_view(), name="employee-document-expiring"),  #A  perm: employee.update | view_all | view_team + scope
     path("my-documents/", MyDocumentListAPIView.as_view(), name="employee-my-documents"),  #E
     path("my-documents/acknowledge/", MyDocumentAcknowledgeAPIView.as_view(), name="employee-my-documents-ack"),  #E
+
+    # Batch 46: employment type, job history, end dates, certificates
+    path("job-change/", JobChangeAPIView.as_view(), name="employee-job-change"),  #A  perm: employee.update  promotion / transfer / role / manager / type (intern -> full time); one history row
+    path("history/", JobHistoryAPIView.as_view(), name="employee-history"),  #A  scope employee.view_team|view_all
+    path("my-history/", MyJobHistoryAPIView.as_view(), name="employee-my-history"),  #E
+    path("ending-soon/", EndingSoonAPIView.as_view(), name="employee-ending-soon"),  #A  perm: employee.update | view_all | view_team  interns / contracts by end date
+    path("certificate/", CertificateAPIView.as_view(), name="employee-certificate"),  #A  perm: employee.update  INTERNSHIP / EXPERIENCE PDF (file); saved to documents
 ]

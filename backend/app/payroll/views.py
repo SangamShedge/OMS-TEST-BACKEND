@@ -665,7 +665,8 @@ class SalaryStructureCreateAPIView(PayrollBaseAPIView):
 
         header_data = {
             k: v for k, v in request.data.items()
-            if k in {"name", "code", "description", "is_active"}
+            if k in {"name", "code", "description", "is_active",
+                     "apply_pf", "apply_esi", "apply_pt", "apply_lwf"}          # batch 46
         }
 
         struct_serializer = SalaryStructureSerializer(
@@ -800,7 +801,8 @@ class SalaryStructureUpdateAPIView(PayrollBaseAPIView):
         # ---- STEP 1: validate header (NO SAVE) ----
         header_data = {
             k: v for k, v in request.data.items()
-            if k in {"name", "code", "description", "is_active"}
+            if k in {"name", "code", "description", "is_active",
+                     "apply_pf", "apply_esi", "apply_pt", "apply_lwf"}          # batch 46
         }
 
         serializer = SalaryStructureSerializer(

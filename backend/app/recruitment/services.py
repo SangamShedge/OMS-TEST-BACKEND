@@ -57,6 +57,7 @@ ONBOARDING_DATA_FIELDS = (
     "tax_regime", "bank_account_number", "bank_ifsc", "bank_name", "bank_branch",
     "upi_id", "emergency_contact_name", "emergency_contact_number",
     "emergency_contact_relation", "attendance_location_exempt",
+    "employment_type", "employment_end_date",                  # batch 46
 )
 
 OPEN_OFFER_STATUSES = ("DRAFT", "SENT")
@@ -564,6 +565,15 @@ def convert_applicant(applicant, user, create_user=True):
     for field in ONBOARDING_DATA_FIELDS:
         if data.get(field) not in (None, ""):
             setattr(employee, field, data[field])
+    # Batch 46: employment type / end date from the onboarding data
+    if employee.employment_type not in {c for c, _l in Employee.EMPLOYMENT_TYPE_CHOICES}:
+        raise ValueError("onboarding_data.employment_type must be FULL_TIME, PART_TIME, CONTRACT, INTERN or CONSULTANT.")
+    if isinstance(employee.employment_end_date, str):
+        from datetime import date as _d
+        try:
+            employee.employment_end_date = _d.fromisoformat(employee.employment_end_date)
+        except ValueError:
+            raise ValueError("onboarding_data.employment_end_date must be YYYY-MM-DD.")
     employee.save()
     employee.employee_code = f"EMP-{employee.id:06d}"
     employee.save(update_fields=["employee_code"])
@@ -608,8 +618,10 @@ def convert_applicant(applicant, user, create_user=True):
 
     # ---- Leave balances for the joining year ----
     leave_year = applicant.joining_date.year
+    from app.leave.services import leave_type_applies
     for leave_type in LeaveType.objects.filter(organization=organization, is_active=True):
-        get_or_create_leave_balance(employee, leave_type, leave_year, created_by=user)
+        if leave_type_applies(leave_type, employee):          # batch 46
+            get_or_create_leave_balance(employee, leave_type, leave_year, created_by=user)
 
     from_stage = applicant.stage
     applicant.stage = "COMPLETED"
@@ -618,6 +630,14 @@ def convert_applicant(applicant, user, create_user=True):
     applicant.updated_by = user
     applicant.save(update_fields=["stage", "employee", "converted_at", "updated_by", "updated_at"])
     _history(applicant, "CONVERTED", user, f"Employee {employee.employee_code}", from_stage, applicant.status)
+
+    # ---- Batch 46: job history + referral reward ----
+    from app.employees.lifecycle import record_event
+    record_event(employee, "JOINED", applicant.joining_date,
+                 {"employment_type": {"old": None, "new": employee.get_employment_type_display()}},
+                 f"Joined from applicant {applicant.applicant_code}.", user)
+    from .referrals import create_for_conversion
+    create_for_conversion(applicant, employee)
 
     return {"applicant": applicant, "employee": employee, "salary_assignment": assignment, "user": account}
 
