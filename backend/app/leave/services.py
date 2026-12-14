@@ -433,9 +433,6 @@ def earliest_start_date(leave_type, today=None):
 #     return application
 
 
-from django.db import transaction
-
-
 @transaction.atomic
 def create_leave_application(
     employee,
