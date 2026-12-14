@@ -14,8 +14,10 @@ Rules (per calendar day, first match wins):
                            (an unpaid holiday is a working day too)
 
 Notes:
-  * Attendance on a weekly off / paid holiday earns nothing extra; it is only
-    recorded in `sources["worked_on_off_days"]` for the audit trail.
+  * Attendance on a weekly off / paid holiday earns nothing extra by itself; it is
+    recorded in `sources` (worked_on_weekly_off_days / worked_on_paid_holiday_days).
+    Batch 44b: PayrollSettings.off_day_extra_pay_enabled pays it automatically
+    (computation, line OFF_DAY_PAY; no request, no approval).
   * Exception (PayrollSettings.weekly_off_work_adjustment_enabled): work on a
     WEEKLY OFF (PRESENT = 1, HALF_DAY = 0.5) offsets ABSENT days of the same
     period, never more than those absent days. Only records with status
@@ -133,11 +135,13 @@ def classify_period(
         "no_shift_days_with_record": ZERO,
         "worked_on_off_days": ZERO,
         "worked_on_weekly_off_days": ZERO,
+        "worked_on_paid_holiday_days": ZERO,      # batch 44b: PRESENT = 1, HALF_DAY = 0.5 (extra pay)
         "held_for_review_days": ZERO,
         "not_evaluated_days": ZERO,
     }
 
     overtime_minutes = 0
+    off_day_work = []       # batch 44b: [{"date", "day_type", "days"}] worked weekly offs / paid holidays
     late_minutes = 0    # PRESENT days only (a late half day is already a half day)
     warnings = []   # anything here sets requires_review
     notes = []      # informational only
@@ -202,7 +206,12 @@ def classify_period(
             sources["paid_holiday_days"] += ONE
             if worked:
                 sources["worked_on_off_days"] += ONE
-                notes.append(f"{current}: worked on a paid holiday (no extra pay).")
+                sources["worked_on_paid_holiday_days"] += (
+                    ONE if rec.status == "PRESENT" else Decimal("0.5")
+                )
+                off_day_work.append({"date": current, "day_type": "HOLIDAY",
+                                     "days": ONE if rec.status == "PRESENT" else Decimal("0.5")})
+                notes.append(f"{current}: worked on a paid holiday.")
             current += timedelta(days=1)
             continue
 
@@ -214,7 +223,9 @@ def classify_period(
                 sources["worked_on_weekly_off_days"] += (
                     ONE if rec.status == "PRESENT" else Decimal("0.5")
                 )
-                notes.append(f"{current}: worked on a weekly off (no extra pay).")
+                off_day_work.append({"date": current, "day_type": "WEEKLY_OFF",
+                                     "days": ONE if rec.status == "PRESENT" else Decimal("0.5")})
+                notes.append(f"{current}: worked on a weekly off.")
             current += timedelta(days=1)
             continue
 
@@ -356,6 +367,7 @@ def classify_period(
         "requires_review": requires_review,
         "sources": sources,
         "weekly_off_adjustment": weekly_off_adjustment,
+        "off_day_work": off_day_work,
     }
 
 

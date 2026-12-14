@@ -1,7 +1,7 @@
 """
 Batch 44 checks: absent threshold (status rule, settings validation, recalculate command) and off-day work
-extra pay (one-of-three switches, claims as credit_type PAY, approval, payroll line, finalise / reopen,
-claims after the period, full & final line + settle / unsettle, comp-off still LEAVE).
+extra pay (44b: automatic from attendance, multipliers, half days; comp-off + extra pay together with
+comp-off days skipped / pending ones flagged; offset alone; comp-off refused after the payroll is final).
 Attendance is mocked for payroll. Everything is rolled back.
 
     python manage.py shell -c "exec(open('scripts/test_batch44.py').read())"
@@ -175,7 +175,7 @@ def run():
     except Exception as exc:
         check("recalc: --to before --from refused", "before" in str(exc), str(exc))
 
-    # ================= one-of-three switches
+    # ================= switches (44b: comp-off + extra pay together allowed; offset alone)
     PayrollSettings.objects.filter(organization=org).delete()
     PayrollSettings.objects.create(organization=org, cycle_start_day=1, payslip_mode="SIMPLE",
                                    salary_basis="FIXED_30")
@@ -184,147 +184,132 @@ def run():
     check("payroll: offset + extra pay together refused", s == 400 and "off_day_extra_pay_enabled"
           in body.get("errors", {}), body)
     s, body = post(CO, "payroll/settings/", {"weekly_off_work_adjustment_enabled": True})
+    s, body = post(CO, "attendance/settings/", {"comp_off_enabled": True})
+    check("attendance: comp-off refused while offset is on", s == 400, body)
     s, body = post(CO, "payroll/settings/", {"weekly_off_work_adjustment_enabled": False,
                                              "off_day_extra_pay_enabled": True,
                                              "off_day_holiday_multiplier": "2.00"})
-    check("payroll: switch offset -> extra pay in one call", s == 200 and body["data"]["off_day_extra_pay_enabled"]
+    check("payroll: offset -> extra pay in one call", s == 200 and body["data"]["off_day_extra_pay_enabled"]
           is True and body["data"]["weekly_off_work_adjustment_enabled"] is False
-          and body["data"]["comp_off_enabled"] is False and body["data"]["off_day_holiday_multiplier"] == "2.00", body)
+          and body["data"]["off_day_holiday_multiplier"] == "2.00", body)
     s, body = post(CO, "payroll/settings/", {"off_day_weekly_off_multiplier": "9"})
     check("payroll: multiplier range 0.5-5", s == 400, body)
-    s, body = post(CO, "attendance/settings/", {"comp_off_enabled": True})
-    check("attendance: comp-off refused while extra pay is on", s == 400 and "comp_off_enabled"
-          in body.get("errors", {}), body)
-    s, body = post(CO, "attendance/settings/")
-    check("attendance: payroll options show extra pay on",
-          body["data"]["payroll_off_day_options"]["off_day_extra_pay_enabled"] is True, body)
+    s, body = post(CO, "payroll/settings/", {"weekly_off_work_adjustment_enabled": True})
+    check("payroll: offset refused while extra pay is on", s == 400, body)
 
-    # ================= salary for payroll
+    # ================= salary
     basic = SalaryComponent.objects.create(organization=org, name="Basic", code="BASIC", component_type="EARNING",
                                            calculation_type="FIXED", component_role="BASIC")
     st = SalaryStructure.objects.create(organization=org, name="Flat", code="FLAT")
     SalaryStructureComponent.objects.create(salary_structure=st, salary_component=basic, amount=D("30000"))
     EmployeeSalaryAssignment.objects.create(organization=org, employee=a, salary_structure=st,
                                             effective_from=date(2024, 1, 1))
-
-    # ================= claims (credit_type PAY)
-    wday = today - timedelta(days=2)
-    hday = today - timedelta(days=4)
-    uday = today - timedelta(days=5)
-    CalendarHoliday.objects.create(organization=org, name="Paid day", date=hday, is_active=True)
-    CalendarHoliday.objects.create(organization=org, name="Unpaid day", date=uday, is_active=True, pay_type="UNPAID")
-    for d, stt in ((wday, "PRESENT"), (hday, "HALF_DAY"), (uday, "PRESENT")):
-        AttendanceRecord.objects.update_or_create(organization=org, employee=a, work_date=d,
-                                                  defaults={"status": stt})
-    from app.calendar_app import services as cal
-    real = cal.get_calendar_day
-
-    def fake_day(**kw):
-        if kw.get("target_date") == wday:
-            return {"date": wday, "day_type": "WEEKLY_OFF", "is_working_day": False, "pay_type": None}
-        return real(**kw)
-
-    with mock.patch("app.calendar_app.services.get_calendar_day", side_effect=fake_day):
-        s, body = post(CA, "leave/comp-off/request/", {"work_date": str(wday), "reason": "Release"})
-        c1 = body.get("data") or {}
-        check("claim on a weekly off -> credit_type PAY", s == 201 and c1.get("credit_type") == "PAY"
-              and body.get("message") == "Extra pay requested." and D(c1.get("days", "0")) == 1, body)
-        s, body = post(CA, "leave/comp-off/request/", {"work_date": str(hday)})
-        c2 = body.get("data") or {}
-        check("claim on a paid holiday (half day)", s == 201 and D(c2.get("days", "0")) == D("0.5")
-              and c2.get("day_type") == "HOLIDAY", body)
-        s, body = post(CA, "leave/comp-off/request/", {"work_date": str(uday)})
-        check("unpaid holiday refused for extra pay", s == 400 and "unpaid" in str(body.get("errors")), body)
-    s, body = post(CA, "leave/comp-off/my/")
-    check("summary: mode EXTRA_PAY, enabled", s == 200 and body["summary"]["mode"] == "EXTRA_PAY"
-          and body["summary"]["enabled"] is True, body.get("summary"))
-    s, body = post(CH, "leave/comp-off/list/", {"credit_type": "PAY"})
-    check("list filter credit_type", s == 200 and {r["id"] for r in body["data"]} == {c1["id"], c2["id"]}, body)
-    oc = mock.patch("django.db.transaction.on_commit", side_effect=lambda fn, *x, **k: fn())
-    oc.start()
-    try:
-        s, body = post(CH, "leave/comp-off/review/", {"request_id": c1["id"], "approve": True})
-        check("approve: no leave credited", s == 200 and body["data"]["status"] == "APPROVED"
-              and "next payroll" in body.get("message", "")
-              and not EmployeeLeaveBalance.objects.filter(employee=a, leave_type__code="COMP_OFF").exists(), body)
-        from app.communications.models import Notification
-        nt = Notification.objects.filter(recipient=a.user, event_code="COMP_OFF_APPROVED").order_by("-id").first()
-        check("employee told it is paid with salary", nt is not None and "salary" in nt.body, nt and nt.body)
-        post(CH, "leave/comp-off/review/", {"request_id": c2["id"], "approve": True})
-    finally:
-        oc.stop()
-
-    # ================= payroll
+    ps = PayrollSettings.objects.get(organization=org)
     p_start = today.replace(day=1)
     p_end = (p_start.replace(day=28) + timedelta(days=4)).replace(day=1) - timedelta(days=1)
-    with mock.patch(TARGET, side_effect=lambda *x, **k: attendance((p_end - p_start).days + 1)):
+    w1, w2, h1 = p_start + timedelta(days=2), p_start + timedelta(days=9), p_start + timedelta(days=4)
+
+    def att(rows):
+        x = attendance((p_end - p_start).days + 1)
+        x["off_day_work"] = rows
+        return x
+
+    rows = [{"date": w1, "day_type": "WEEKLY_OFF", "days": D("1")},
+            {"date": h1, "day_type": "HOLIDAY", "days": D("0.5")},
+            {"date": w2, "day_type": "WEEKLY_OFF", "days": D("1")}]
+
+    # ================= extra pay only: automatic
+    s, body = post(CA, "leave/comp-off/my/")
+    check("summary: mode EXTRA_PAY, comp-off not requestable", s == 200 and body["summary"]["mode"] == "EXTRA_PAY"
+          and body["summary"]["enabled"] is False, body.get("summary"))
+    s, body = post(CA, "leave/comp-off/request/", {"work_date": str(today - timedelta(days=1))})
+    check("extra pay only: request refused (paid automatically)", s == 400 and "automatically" in body.get("message", ""),
+          body)
+    with mock.patch(TARGET, side_effect=lambda *x, **k: att(rows)):
         data = compute_payslip_data(a, org, p_start, p_end)
     li = line(data["line_items"], "OFF_DAY_PAY")
-    # FIXED_30: 30000 / 30 = 1000 a day. weekly off 1 x 1000 x 1 + holiday 0.5 x 1000 x 2 = 2000
-    check("payroll: OFF_DAY_PAY = 1 x 1000 x 1 + 0.5 x 1000 x 2", li is not None and li["amount"] == D("2000.00"),
-          li)
-    check("payroll: line details list both claims", li and set(li["calculation_details"]["claim_ids"])
-          == {c1["id"], c2["id"]}, li)
-    check("payroll: gross includes it", data["gross_earnings"] == D("32000.00"), data["gross_earnings"])
-    ps = PayrollSettings.objects.get(organization=org)
-    amt_before, _ = off_day_pay.build(a, ps, D("1000"), min(wday, hday) - timedelta(days=1))
-    amt_one, det_one = off_day_pay.build(a, ps, D("1000"), hday)
-    check("claims after the period end wait for a later run", amt_before == 0 and amt_one == D("1000.00")
-          and det_one["claim_ids"] == [c2["id"]], (amt_before, amt_one))
-    with mock.patch(TARGET, side_effect=lambda *x, **k: attendance((p_end - p_start).days + 1)):
-        r = PayrollRun.objects.create(organization=org, period_start=p_start, period_end=p_end)
-        generate_payroll(r)
-        finalize_payroll(r)
-    x1 = CompOffRequest.objects.get(id=c1["id"])
-    x2 = CompOffRequest.objects.get(id=c2["id"])
-    check("finalise: claims paid (amount, record, via PAYROLL)", x1.paid_on and x1.paid_via == "PAYROLL"
-          and x1.paid_amount == D("1000.00") and x2.paid_amount == D("1000.00") and x2.paid_multiplier == D("2.00")
-          and x1.paid_record_id is not None, (x1.paid_amount, x2.paid_amount, x1.paid_via))
-    s, body = post(CA, "leave/comp-off/my/")
-    row = next((x for x in body["data"] if x["id"] == c1["id"]), {})
-    check("my list: paid_amount / paid_on / paid_via", row.get("paid_amount") == "1000.00" and row.get("paid_via")
-          == "PAYROLL" and D(body["summary"]["extra_pay_paid_amount"]) == D("2000.00"), row)
-    with mock.patch(TARGET, side_effect=lambda *x, **k: attendance((p_end - p_start).days + 1)):
-        data2 = compute_payslip_data(a, org, p_start, p_end)
-    check("paid claims not paid again", line(data2["line_items"], "OFF_DAY_PAY") is None)
-    off_day_pay.on_run_reopened(r)
-    x1.refresh_from_db()
-    check("reopen: claim back to unpaid", x1.paid_on is None and x1.paid_record_id is None and x1.paid_amount is None)
-
-    # ================= full & final helpers
-    lines = off_day_pay.fnf_line(a, org, today, D("1000"))
-    check("F&F line: same amount", len(lines) == 1 and lines[0]["amount"] == D("2000.00")
-          and lines[0]["code"] == "OFF_DAY_PAY", lines)
-    off_day_pay.settle_fnf(lines[0]["details"], today)
-    x1.refresh_from_db()
-    check("F&F paid: claims settled via FNF", x1.paid_via == "FNF" and x1.paid_amount == D("1000.00"))
-    off_day_pay.unsettle_fnf(lines[0]["details"])
-    x1.refresh_from_db()
-    check("F&F unmark: back to unpaid", x1.paid_on is None and x1.paid_via == "")
-
-    # ================= comp-off mode still credits leave
+    # FIXED_30: 1000 a day. weekly offs 2 x 1000 x 1 + holiday half day 0.5 x 1000 x 2 = 3000
+    check("automatic: 2 weekly offs x1 + half holiday x2 = 3000", li is not None and li["amount"] == D("3000.00"), li)
+    check("automatic: gross includes it", data["gross_earnings"] == D("33000.00"), data["gross_earnings"])
+    check("automatic: per-day details", li and len(li["calculation_details"]["days"]) == 3
+          and li["calculation_details"]["days"][1]["multiplier"] == "2.00", li)
     PayrollSettings.objects.filter(organization=org).update(off_day_extra_pay_enabled=False)
+    with mock.patch(TARGET, side_effect=lambda *x, **k: att(rows)):
+        data = compute_payslip_data(a, org, p_start, p_end)
+    check("switch off: no extra pay", line(data["line_items"], "OFF_DAY_PAY") is None)
+    PayrollSettings.objects.filter(organization=org).update(off_day_extra_pay_enabled=True)
+
+    # ================= both on: employee may take comp-off for a day instead
     s, body = post(CO, "attendance/settings/", {"comp_off_enabled": True})
-    check("comp-off can be turned on once extra pay is off", s == 200, body)
-    s, body = post(CO, "payroll/settings/", {"off_day_extra_pay_enabled": True})
-    check("payroll: extra pay refused while comp-off is on", s == 400 and "Comp-off" in str(body.get("errors")), body)
+    check("comp-off + extra pay together allowed", s == 200, body)
     check("payroll settings show comp_off_enabled true", post(CO, "payroll/settings/")[1]["data"]["comp_off_enabled"]
           is True)
+    s, body = post(CA, "leave/comp-off/my/")
+    check("summary: mode BOTH, comp-off requestable", body["summary"]["mode"] == "BOTH"
+          and body["summary"]["enabled"] is True, body.get("summary"))
+    c_ok = CompOffRequest.objects.create(organization=org, employee=a, work_date=w1, day_type="WEEKLY_OFF",
+                                         days=D("1"), status="APPROVED")
+    c_pend = CompOffRequest.objects.create(organization=org, employee=a, work_date=w2, day_type="WEEKLY_OFF",
+                                           days=D("1"), status="PENDING")
+    CompOffRequest.objects.create(organization=org, employee=a, work_date=h1, day_type="HOLIDAY",
+                                  days=D("0.5"), status="REJECTED")
+    with mock.patch(TARGET, side_effect=lambda *x, **k: att(rows)):
+        data = compute_payslip_data(a, org, p_start, p_end)
+    li = line(data["line_items"], "OFF_DAY_PAY")
+    check("both: approved + pending comp-off days not paid, rejected one paid (1000)",
+          li is not None and li["amount"] == D("1000.00")
+          and len(li["calculation_details"]["skipped_for_comp_off"]) == 2, li)
+    check("both: pending comp-off -> needs review with a warning", data["requires_review"] is True
+          and any("pending" in w for w in data["breakdown"]["warnings"]), data["breakdown"]["warnings"])
+    c_pend.status = "REJECTED"
+    c_pend.save()
+    with mock.patch(TARGET, side_effect=lambda *x, **k: att(rows)):
+        data = compute_payslip_data(a, org, p_start, p_end)
+    check("both: once rejected the day is paid (2000)", line(data["line_items"], "OFF_DAY_PAY")["amount"]
+          == D("2000.00"), line(data["line_items"], "OFF_DAY_PAY"))
+
+    # request in BOTH mode, refused once that day's payroll is finalised
     d3 = today - timedelta(days=6)
     AttendanceRecord.objects.update_or_create(organization=org, employee=b, work_date=d3,
                                               defaults={"status": "PRESENT"})
-    with mock.patch("app.calendar_app.services.get_calendar_day",
-                    side_effect=lambda **kw: {"date": d3, "day_type": "WEEKLY_OFF", "is_working_day": False}):
+    fake = lambda **kw: {"date": d3, "day_type": "WEEKLY_OFF", "is_working_day": False}
+    with mock.patch("app.calendar_app.services.get_calendar_day", side_effect=fake), \
+            mock.patch("app.leave.services.payroll_closed_period", return_value=object()):
         s, body = post(CB, "leave/comp-off/request/", {"work_date": str(d3)})
-    check("comp-off mode: credit_type LEAVE", s == 201 and body["data"]["credit_type"] == "LEAVE"
+    check("both: comp-off refused for a day in a finalised payroll", s == 400 and "finalised" in str(body.get("errors")),
+          body)
+    with mock.patch("app.calendar_app.services.get_calendar_day", side_effect=fake):
+        s, body = post(CB, "leave/comp-off/request/", {"work_date": str(d3)})
+    check("both: comp-off requested (credit_type LEAVE)", s == 201 and body["data"]["credit_type"] == "LEAVE"
           and body.get("message") == "Comp-off requested.", body)
-    s, body = post(CH, "leave/comp-off/review/", {"request_id": body["data"]["id"], "approve": True})
+    oc = mock.patch("django.db.transaction.on_commit", side_effect=lambda fn, *x, **k: fn())
+    oc.start()
+    try:
+        s, body = post(CH, "leave/comp-off/review/", {"request_id": body["data"]["id"], "approve": True})
+    finally:
+        oc.stop()
     bal = EmployeeLeaveBalance.objects.filter(employee=b, leave_type__code="COMP_OFF").first()
-    check("comp-off mode: leave credited as before", s == 200 and bal and bal.available == 1, body)
+    check("both: comp-off approved -> leave credited", s == 200 and bal and bal.available == 1, body)
+
+    # ================= real classifier counts half days on weekly offs / paid holidays
+    from app.payroll.services.attendance import classify_period
+    days = {w1: {"day_type": "WEEKLY_OFF"}, h1: {"day_type": "HOLIDAY", "pay_type": "PAID"}}
+    recs = {w1: mock.Mock(status="HALF_DAY", overtime_minutes=0, late_minutes=0),
+            h1: mock.Mock(status="PRESENT", overtime_minutes=0, late_minutes=0)}
+    try:
+        res = classify_period(w1, h1, day_info=lambda d: days.get(d, {"day_type": "WORKING_DAY"}),
+                              records=recs, leave_map={}, missing_action="REVIEW", today=h1 + timedelta(days=1))
+        got = {r["date"]: (r["day_type"], r["days"]) for r in res.get("off_day_work", [])}
+        check("classifier: half weekly off 0.5, paid holiday 1", got.get(w1) == ("WEEKLY_OFF", D("0.5"))
+              and got.get(h1) == ("HOLIDAY", D("1")), got)
+    except TypeError as exc:
+        check("classifier signature", False, str(exc))
+
+    # ================= nothing on
+    PayrollSettings.objects.filter(organization=org).update(off_day_extra_pay_enabled=False)
     AttendanceSettings.objects.filter(organization=org).update(comp_off_enabled=False)
     s, body = post(CB, "leave/comp-off/request/", {"work_date": str(d3)})
     check("nothing enabled -> request refused", s == 400 and "not enabled" in body.get("message", ""), body)
-
 
 try:
     with transaction.atomic():

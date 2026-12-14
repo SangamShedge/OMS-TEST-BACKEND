@@ -648,6 +648,13 @@ def compute_payslip_data(employee, organization, period_start, period_end, inclu
         )
         overtime_amount = q2(paid_overtime_hours * overtime_rate_per_hour)
 
+    # ---- Batch 44b: automatic extra pay for work on a weekly off / paid holiday ----
+    from .off_day_pay import line as _off_day_line
+    off_day_line, off_day_warnings = _off_day_line(settings, attendance, per_day_rate, employee)
+    if off_day_warnings:
+        warnings = list(warnings) + off_day_warnings
+        requires_review = True
+
     # ---- Statutory (FULL mode only) ----
     statutory_settings = CompanyStatutorySettings.objects.filter(
         organization=organization
@@ -739,6 +746,9 @@ def compute_payslip_data(employee, organization, period_start, period_end, inclu
                     **late_ot_details,
                 },
             })
+
+        if off_day_line:
+            line_items.append(off_day_line)
 
         if lop_amount > ZERO:
             line_items.append({
@@ -856,6 +866,9 @@ def compute_payslip_data(employee, organization, period_start, period_end, inclu
                 },
             })
 
+        if off_day_line:
+            line_items.append(off_day_line)
+
         if lop_amount > ZERO:
             line_items.append({
                 "component_code": "LOP",
@@ -882,11 +895,6 @@ def compute_payslip_data(employee, organization, period_start, period_end, inclu
     if include_adjustments:
         from .arrears import payroll_arrear_lines
         line_items.extend(payroll_arrear_lines(employee))
-
-    # ---- Batch 44: extra pay for approved work on a weekly off / paid holiday (taxable earning) ----
-    if include_adjustments:
-        from .off_day_pay import payroll_lines as _off_day_lines
-        line_items.extend(_off_day_lines(employee, settings, per_day_rate, period_end))
 
     # ---- Batch 39: one-time lines (taxable earnings before TDS; the rest after it) ----
     adj_other, adj_deductions = [], []

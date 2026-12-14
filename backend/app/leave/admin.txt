@@ -920,10 +920,10 @@ POST applications/create-for/   #A perm: leave.approve, employee inside the call
   never into a finalised payroll; balance / overlap / check-in rules as normal; goes to normal review.
   Notifies the approvers (LEAVE_APPLICATION_SUBMITTED, not the caller) and the employee (LEAVE_APPLIED_ON_BEHALF).
 
-BATCH 44 — comp-off requests are also off-day EXTRA PAY claims
-  Request rows gain credit_type (LEAVE = comp-off, PAY = extra pay), paid_amount, paid_on, paid_via.
-  The type comes from the setting that is on when the employee asks: attendance comp_off_enabled -> LEAVE,
-  payroll off_day_extra_pay_enabled -> PAY. Approving a PAY claim credits no leave; payroll pays it.
-  comp-off/list/ accepts credit_type. Unpaid holidays cannot be claimed as extra pay.
-  my/ summary: enabled (either on), mode COMP_OFF | EXTRA_PAY | null, extra_pay_pending_days,
-  extra_pay_paid_amount. Same request window (comp_off_request_window_days) and approval flow (COMP_OFF).
+BATCH 44 (44b) — comp-off and payroll extra pay
+  Requests are always comp-off (credit_type LEAVE). paid_* keys stay in rows (always empty now).
+  my/ summary.mode: COMP_OFF (comp-off only), EXTRA_PAY (pay only: comp-off requests refused, work is
+  paid automatically), BOTH (paid automatically unless the employee asks comp-off for that day), null.
+  summary.enabled = comp-off can be requested (COMP_OFF or BOTH).
+  BOTH: a request is refused for a day inside a finalised payroll (already paid). Approved comp-off days
+  are not paid; pending ones hold payroll for review; rejected ones are paid.

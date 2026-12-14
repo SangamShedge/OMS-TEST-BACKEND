@@ -85,7 +85,8 @@ class AttendanceSettingsSerializer(serializers.ModelSerializer):
         ]
 
     def get_payroll_off_day_options(self, obj):
-        """Batch 44 (read-only): what payroll settings have on, so the comp-off switch can be shown disabled."""
+        """Batch 44 (read-only): what payroll settings have on. The comp-off switch is disabled only while
+        weekly_off_work_adjustment_enabled is on (extra pay may be on together with comp-off)."""
         from app.payroll.models import PayrollSettings
         ps = PayrollSettings.objects.filter(organization=obj.organization).first() if obj and obj.organization_id \
             else None
@@ -102,10 +103,7 @@ class AttendanceSettingsSerializer(serializers.ModelSerializer):
                 raise serializers.ValidationError({"comp_off_enabled": [
                     "Payroll already credits weekly-off work against absences "
                     "(weekly_off_work_adjustment_enabled). Turn that off first: one day is credited one way only."]})
-            if ps and getattr(ps, "off_day_extra_pay_enabled", False):
-                raise serializers.ValidationError({"comp_off_enabled": [
-                    "Payroll pays extra for off-day work (off_day_extra_pay_enabled). Turn that off first: "
-                    "one day is credited one way only."]})
+            # Batch 44b: comp-off and payroll extra pay may both be on (the employee chooses per day).
         # Batch 44: absent threshold below the half-day threshold (0 = off).
         absent = attrs.get("absent_threshold_minutes", getattr(self.instance, "absent_threshold_minutes", 0) or 0)
         half = attrs.get("half_day_threshold_minutes", getattr(self.instance, "half_day_threshold_minutes", 240))

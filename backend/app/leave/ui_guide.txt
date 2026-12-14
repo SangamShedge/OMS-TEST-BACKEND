@@ -58,7 +58,6 @@ BATCH 29
 BATCH 42: leave type form gets "Can apply up to N days back" (backdate_days). Apply screen: date picker min =
   today - backdate_days. Admin: "Apply for employee" (applications/create-for/) on the leave list / employee page.
 
-BATCH 44: comp-off screen — read summary.mode. COMP_OFF: as before. EXTRA_PAY: title "Extra pay for off-day
-  work", show extra_pay_pending_days / extra_pay_paid_amount, rows show paid_amount + paid_on when paid.
-  null: hide the screen. Request / cancel / review endpoints are the same. Admin list: credit_type filter
-  and column ("Comp-off" / "Extra pay").
+BATCH 44 (44b): comp-off screen — read summary.mode. COMP_OFF: as before. BOTH: same screen + note
+  "Work on off days is paid with your salary; request comp-off instead if you prefer". EXTRA_PAY: hide the
+  request button, show "Work on off days is paid with your salary automatically". null: hide the screen.

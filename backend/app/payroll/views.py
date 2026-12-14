@@ -2718,9 +2718,6 @@ class PayrollRunReopenAPIView(PayrollBaseAPIView):
         # Batch 39: one-time lines this run had applied go back to pending.
         from .services.adjustments import on_run_reopened as _adjustments_reopened
         _adjustments_reopened(run)
-        # Batch 44: off-day work claims this run had paid go back to unpaid.
-        from .services.off_day_pay import on_run_reopened as _off_day_reopened
-        _off_day_reopened(run)
         run.finalized_by = None
         run.finalized_at = None
         run.save(update_fields=["status", "finalized_by", "finalized_at", "updated_at"])

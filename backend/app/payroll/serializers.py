@@ -114,13 +114,9 @@ class PayrollSettingsSerializer(serializers.ModelSerializer):
         pay = attrs.get("off_day_extra_pay_enabled", getattr(inst, "off_day_extra_pay_enabled", False))
         if adj and pay:
             raise serializers.ValidationError({"off_day_extra_pay_enabled": [
-                "Offset absent days (weekly_off_work_adjustment_enabled) is on. Only one of the two can be on."]})
-        if attrs.get("off_day_extra_pay_enabled") and inst is not None:
-            from app.attendance.models import AttendanceSettings
-            if AttendanceSettings.objects.filter(organization=inst.organization, comp_off_enabled=True).exists():
-                raise serializers.ValidationError({"off_day_extra_pay_enabled": [
-                    "Comp-off is turned on in attendance settings. Turn it off first: "
-                    "one day is credited one way only."]})
+                "Offset absent days (weekly_off_work_adjustment_enabled) is on. Turn it off first: it cannot be "
+                "combined with extra pay."]})
+        # Batch 44b: extra pay may be on together with comp-off (the employee chooses comp-off or pay per day).
         for f in ("off_day_weekly_off_multiplier", "off_day_holiday_multiplier"):
             if f in attrs and not (Decimal("0.5") <= attrs[f] <= Decimal("5")):
                 raise serializers.ValidationError({f: ["Between 0.5 and 5."]})

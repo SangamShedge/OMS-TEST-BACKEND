@@ -956,7 +956,8 @@ settings/  new key absent_threshold_minutes (default 0 = off).
   below half_day_threshold_minutes (or late / early half-day rules) -> HALF_DAY; else PRESENT.
   Must be below half_day_threshold_minutes (both can be sent in one call); at most 1440.
   New response key payroll_off_day_options {weekly_off_work_adjustment_enabled, off_day_extra_pay_enabled}
-  (read-only, from payroll settings): comp_off_enabled is refused while either is on.
+  (read-only, from payroll settings): comp_off_enabled is refused while weekly_off_work_adjustment_enabled
+  is on (44b: comp-off and payroll extra pay may both be on).
 Command (after changing thresholds; status set by an approved correction and days in a finalised payroll
 are kept):
   python manage.py recalculate_attendance_status --org <id> --from YYYY-MM-DD --to YYYY-MM-DD [--employee CODE] [--dry-run]

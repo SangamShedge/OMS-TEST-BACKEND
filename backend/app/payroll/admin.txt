@@ -2597,14 +2597,15 @@ POST adjustments/cancel/  {adjustment_id}  pending MANUAL lines (loan lines chan
 BATCH 40: bonus payouts create one-time lines with source_type BONUS (code BONUS, taxable). Finalising a run
   also writes bonus accruals (bonus app); reopening removes them. Codes BONUS / BONUS_ACC are reserved.
 
-BATCH 44 — EXTRA PAY FOR WORK ON AN OFF DAY
-settings/  new keys off_day_extra_pay_enabled (bool), off_day_weekly_off_multiplier,
-  off_day_holiday_multiplier (0.5-5, default 1.00); read-only comp_off_enabled (from attendance settings).
-  Only one of comp-off (attendance), weekly_off_work_adjustment_enabled, off_day_extra_pay_enabled can be on;
-  switching offset <-> extra pay works in one call.
-  Employee asks through leave/comp-off/request/ (same request, credit_type PAY), approved through the
-  COMP_OFF approval flow. Weekly off or PAID holiday only.
-  Payslip line OFF_DAY_PAY (earning, taxable) = days x per-day rate (salary_basis) x multiplier, for approved,
-  unpaid claims dated up to the period end (late approvals are paid next run). Finalise marks them paid
-  (paid_amount, paid_on, paid_via PAYROLL); reopen puts them back. Not added to the PF / ESI wage base.
-  Full & final: line OFF_DAY_PAY for claims still unpaid; settled when the settlement is marked paid.
+BATCH 44 (44b) — EXTRA PAY FOR WORK ON AN OFF DAY (automatic)
+settings/  off_day_extra_pay_enabled (bool), off_day_weekly_off_multiplier, off_day_holiday_multiplier
+  (0.5-5, default 1.00 = one extra day's pay on top of the salary); read-only comp_off_enabled.
+  Combinations: extra pay + comp-off (attendance) allowed together; weekly_off_work_adjustment_enabled
+  (offset) only on its own (refused while extra pay or comp-off is on).
+  Extra pay on: payroll pays every day worked on a weekly off or PAID holiday in the period, from attendance
+  (PRESENT = 1, HALF_DAY = 0.5). No request, no approval. Unpaid holiday = normal working day.
+  Line OFF_DAY_PAY (earning, taxable) = days x per-day rate (salary_basis) x multiplier; details list each
+  day. Not added to the PF / ESI wage base. In F&F through the last period's salary.
+  Comp-off also on: a day with a PENDING or APPROVED comp-off request is not paid (skipped_for_comp_off);
+  a PENDING one adds a warning and "needs review" — decide it, then generate again. REJECTED = paid.
+  Comp-off cannot be requested for a day inside a finalised payroll (already paid).

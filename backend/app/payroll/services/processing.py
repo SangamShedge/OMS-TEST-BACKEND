@@ -382,9 +382,6 @@ def finalize_payroll(payroll_run, finalized_by=None):
     # Batch 39: one-time lines (loan EMIs ...) applied by this run.
     from .adjustments import on_run_finalized as _adjustments_finalized
     _adjustments_finalized(payroll_run)
-    # Batch 44: off-day work claims paid by this run.
-    from .off_day_pay import on_run_finalized as _off_day_finalized
-    _off_day_finalized(payroll_run)
 
     audit_log(
         user=finalized_by,

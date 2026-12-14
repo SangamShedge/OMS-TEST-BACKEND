@@ -113,5 +113,6 @@ BATCH 29
 BATCH 44 — Attendance settings
   New number field "Minimum work for a half day (minutes)" -> absent_threshold_minutes, 0 = off. Help text:
   "Less work than this counts as absent." Validate below the half-day threshold.
-  Comp-off switch: disable it with the hint "Turn off 'Offset absent days' / 'Extra pay' in Payroll settings
-  first" when payroll_off_day_options has either true.
+  Comp-off switch (44b): disable it only while payroll_off_day_options.weekly_off_work_adjustment_enabled is
+  true (hint "Turn off 'Offset absent days' in Payroll settings first"). Comp-off and payroll extra pay may
+  both be on.
