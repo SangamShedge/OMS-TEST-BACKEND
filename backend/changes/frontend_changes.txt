@@ -1,30 +1,33 @@
-BATCH 48 — Storage management (super admin), punch reminders
+BATCH 49 — Payroll variance + accounting export, engagement (polls, surveys, recognition)
 
-1. EMPLOYEE APP  (#E, #RM)
-   New notifications: PUNCH_IN_REMINDER   "Did you forget to punch in?"   (30 min after shift start)
-                      PUNCH_OUT_REMINDER  "Did you forget to punch out?"  (30 min after shift end;
-                                           reference_type attendance_record)
-                      -> on tap open the punch screen
-   Files removed by the storage policy: the record stays, its file / url is null
-     (e.g. old chat attachment: title kept, file null) -> show "File removed (storage policy)"
-   Details: attendance/ui_guide.txt, storage_manager/ui_guide.txt (batch 48)
+1. EMPLOYEE APP  (#E, #RM)   — new app, all under engagement/
+   NEW     my/surveys/              surveys / polls meant for me (answered, can_see_results)
+   NEW     surveys/detail/          {survey_id} questions, my answers, results when allowed
+   NEW     surveys/submit/          {survey_id, answers [{question_id, choices | rating | text}]}  once
+   NEW     recognition/badges/      enabled, monthly limit, left this month, badges
+   NEW     recognition/give/        {to_employee_id, badge, message, is_public}
+   NEW     recognition/feed/        public kudos, newest first (page / page_size)
+   NEW     recognition/like/        {recognition_id} toggle
+   NEW     recognition/my/          received / given
+   NEW     recognition/leaderboard/ {month? YYYY-MM}
+   New notifications: SURVEY_PUBLISHED (reference_type survey), RECOGNITION_RECEIVED (reference_type recognition)
+   Details: engagement/employee.txt, engagement/ui_guide.txt
 
 2. ADMIN WEBSITE  (#A, #perm)
-   CHANGED attendance/settings/   + punch_reminders_enabled (switch, default on; no minutes field)
-                                    label "Remind employees to punch in / out"
-   Files removed by the storage policy: same rule as above (url null -> "File removed (storage policy)")
-   Details: attendance/ui_guide.txt (batch 48)
+   NEW     payroll/reports/variance/     {run_id, compare_run_id?, threshold_percent?, only_changes?, format json|xlsx}
+                                         perm payroll.view_all | payroll.generate | payroll.finalize
+   NEW     payroll/accounting/journal/   {run_id, group_by none|department|branch, format json|xlsx|csv|tally}
+                                         perm payroll.view_all | payroll.finalize
+   NEW     payroll/accounting/settings/  ledger names, component ledgers, voucher prefix
+                                         perm payroll.finalize | settings.manage
+   NEW     engagement/settings/ · surveys/list|save|publish|close|delete|results · recognition/list|hide|report
+                                         perm engagement.manage (new code, HR Manager role)
+   Access roles screen: new group "Engagement" with engagement.manage
+   Employees using the website: the employee endpoints above work there too
+   Details: payroll/admin.txt + ui_guide.txt (batch 49), engagement/admin.txt + ui_guide.txt
 
-3. SUPER ADMIN CONSOLE  (#SU)  — new menu "Storage" (all under storage/)
-   NEW     su/usage/               totals, by category, by company, orphans, history (trend)
-   NEW     su/usage/refresh/       start a scan (background); poll su/usage/ while "running" is set
-   NEW     su/policies/            {} get | {policies: [{category, enabled, retention_days | keep_last}]} save
-   NEW     su/cleanup/preview/     {category, older_than_days? | keep_last?, organization_id?} -> files, size
-   NEW     su/cleanup/run/         same + confirm: true (background) -> log row
-   NEW     su/orphans/             orphan files from the last scan
-   NEW     su/orphans/delete/      {confirm: true} (background) -> log row
-   NEW     su/logs/                cleanup history (filters, optional page / page_size)
-   Details: storage_manager/admin.txt, storage_manager/ui_guide.txt
+3. SUPER ADMIN CONSOLE  (#SU)
+   No change.
 
 4. PUBLIC / KIOSK  (#PUB, #KIOSK)
    No change.

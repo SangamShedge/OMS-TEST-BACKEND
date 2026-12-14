@@ -726,3 +726,24 @@ class PayrollAdjustment(models.Model):
 
     def __str__(self):
         return f"{self.employee_id} {self.code} {self.amount} ({self.status})"
+
+
+class PayrollAccountingSettings(models.Model):
+    """Batch 49: ledger names for the accounting (journal) export of a payroll run. Empty = defaults
+    (services/accounting.py DEFAULT_LEDGERS). component_ledgers maps a line code (OT, BONUS, LOAN ...) to its own
+    ledger; codes not listed go to the salary expense (earnings) or other deductions ledger."""
+
+    organization = models.OneToOneField("accounts.Organization", on_delete=models.CASCADE,
+                                        related_name="payroll_accounting_settings")
+    ledgers = models.JSONField(default=dict, blank=True)
+    component_ledgers = models.JSONField(default=dict, blank=True)
+    voucher_prefix = models.CharField(max_length=20, default="PAY")
+    updated_by = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, blank=True,
+                                   related_name="+")
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        db_table = "payroll_accounting_settings"
+
+    def __str__(self):
+        return f"Accounting settings {self.organization_id}"

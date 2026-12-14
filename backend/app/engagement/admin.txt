@@ -1,0 +1,45 @@
+ENGAGEMENT (batch 49) — polls, surveys, recognition
+Base: /engagement/   All POST, JSON, envelope {status, message, data, errors?}.
+HR code: engagement.manage (in the HR Manager default role; existing companies: run
+  python manage.py seed_org_access --update-defaults). The organization owner has every code.
+
+SETTINGS
+POST settings/   {} = get | {recognition_enabled, recognition_monthly_limit (0 = no limit, max 1000)}
+  -> {recognition_enabled, recognition_monthly_limit, badges [{badge, label}], updated_at}
+
+POLLS AND SURVEYS (same endpoints; kind POLL = exactly one SINGLE / MULTI / YES_NO question)
+POST surveys/save/      create (no survey_id) / update
+  {survey_id?, kind POLL|SURVEY, title, description, is_anonymous, audience_type ALL|DEPARTMENTS|BRANCHES,
+   audience_ids [department / branch ids], results_visibility NEVER|AFTER_SUBMIT|AFTER_CLOSE,
+   closes_at (YYYY-MM-DD = end of that day, or ISO date-time; future),
+   questions [{text, qtype SINGLE|MULTI|YES_NO|RATING|TEXT, options [..] (SINGLE / MULTI: 2-20), required}]}
+  Questions, audience, kind and anonymity are locked once published (title, description, closes_at,
+  results_visibility can still change). Returns the survey + questions [{id, order, text, qtype, options,
+  required}] (YES_NO options are ["Yes", "No"]).
+POST surveys/list/      {kind?, status? DRAFT|ACTIVE|CLOSED, page?, page_size?}
+  rows: {id, kind, title, description, status, is_anonymous, results_visibility, closes_at, published_at,
+         closed_at, question_count, audience_type, audience_ids, responses, created_at}
+POST surveys/publish/   {survey_id}  DRAFT -> ACTIVE; everyone in the audience gets SURVEY_PUBLISHED.
+POST surveys/close/     {survey_id}  ACTIVE -> CLOSED (also automatic at closes_at).
+POST surveys/delete/    {survey_id}  drafts only.
+POST surveys/results/   {survey_id, format json|xlsx}
+  -> {survey_id, title, kind, status, is_anonymous, responses, audience, response_rate,
+      questions [{question_id, text, qtype, answered,
+                  options [{index, option, count, percent}]            SINGLE / MULTI / YES_NO
+                  average, distribution [{rating, count}]              RATING
+                  texts [{text, employee?}]}]                          TEXT (employee only when not anonymous)
+      by_department [{department, responses}]   (anonymous: only groups of 3 or more)
+      respondents [{employee, submitted_at}]    (not anonymous only)}
+  Anonymous: nobody (HR included) can see who answered what. One answer per person is still enforced.
+
+RECOGNITION
+POST recognition/list/    {employee_id? (given or received), badge?, hidden?, page?, page_size?} all incl.
+                          private and hidden; rows + is_hidden, hidden_reason.
+POST recognition/hide/    {recognition_id, hidden (default true), reason?}  moderation (false = show again).
+POST recognition/report/  {from_date?, to_date? | month? YYYY-MM} (default this month)
+  -> {top_received [{employee, count}], top_given, badges [{badge, label, count}], total,
+      by_department [{department, received}], from, to}   hidden ones are not counted.
+Badges: THANK_YOU, TEAM_PLAYER, PROBLEM_SOLVER, GO_GETTER (Above and beyond), CUSTOMER_HERO, INNOVATOR,
+        LEADERSHIP, MENTOR.
+Notifications: SURVEY_PUBLISHED (reference_type survey), RECOGNITION_RECEIVED (reference_type recognition).
+Audit module ENGAGEMENT.

@@ -2615,3 +2615,44 @@ BATCH 46: salary structures have apply_pf, apply_esi, apply_pt, apply_lwf (defau
   structure, and their UAN / ESI number / work state is not required — e.g. an intern stipend. Confirm the
   treatment with your CA. Calculator / offer preview use the same switches.
   One-time lines with source REFERRAL (code REFERRAL) come from approved referral rewards.
+
+BATCH 49 — PAYROLL VARIANCE REPORT + ACCOUNTING EXPORT
+POST reports/variance/   (payroll.view_all | payroll.generate | payroll.finalize)
+  {run_id, compare_run_id? (default: latest GENERATED / FINALIZED run that ended before this one starts),
+   threshold_percent? (default 10), only_changes? (true = hide SAME / MINOR), format json|xlsx}
+  Both runs must be GENERATED or FINALIZED.
+  -> {run, compared_run (null = nothing to compare), threshold_percent,
+      summary {previous, current, change, change_percent: {employees, gross, deductions, net, employer_cost},
+               counts {NEW, LEFT, CHANGED, MINOR, SAME}},
+      components [{component_code, component_name, component_type, previous, current, change, change_percent}],
+      rows [{employee_id, employee_code, name, department, status, previous_gross, current_gross,
+             previous_deductions, current_deductions, previous_net, current_net, net_change, net_change_percent,
+             previous_unpaid_days, current_unpaid_days, reasons [..], reasons_text}],
+      columns, totals, warnings}
+  status: NEW (only this run), LEFT (only the earlier run), CHANGED (net moved by threshold % or more, or to /
+  from zero), MINOR (moved less), SAME. Rows: CHANGED, NEW, LEFT, MINOR, SAME; biggest change first.
+  reasons: "Salary revised A -> B", "Unpaid / absent days A -> B", components that moved (top 5).
+
+POST accounting/journal/  (payroll.view_all | payroll.finalize)
+  {run_id, group_by none|department|branch, format json|xlsx|csv|tally, tally_company? (Tally company name)}
+  -> {run, voucher_no "PAY/2026-01/<run id>", voucher_date (period end), narration, group_by, employees,
+      entries [{ledger, cost_centre, debit, credit}], total_debit, total_credit, balanced, warnings}
+  One journal voucher (debits = credits):
+    Dr salary expense (earning lines; loss of pay reduces it; a code in component_ledgers gets its own ledger)
+    Dr employer PF (employer PF + EPS + EDLI) / ESI / LWF expense
+    Cr salary payable (net), PF payable (employee PF + VPF + employer PF), ESI / PT / TDS / LWF payable,
+       other deductions (loans, advances ... or their own ledger)
+    Dr salary adjustments only when a payslip's lines do not add up to net + deductions (warning).
+  group_by puts a cost centre on the expense lines. Warning when the run is not finalised.
+  csv: Date, Voucher No, Ledger, Cost Centre, Debit, Credit, Narration (+ total row).
+  tally: Tally XML import file, one Journal voucher (cost centres not sent); ledgers must exist in Tally with
+  the same names. Import in Tally: Gateway -> Import -> Vouchers.
+
+POST accounting/settings/  (payroll.finalize | settings.manage)
+  {} = get -> {voucher_prefix, ledgers [{head, label, ledger, default}], component_ledgers {code: ledger},
+               known_component_codes, updated_at}
+  save (send what changes): {"voucher_prefix": "SAL",
+                             "ledgers": {"SALARY_EXPENSE": "Salary A/c"},          (empty name = back to default)
+                             "component_ledgers": {"OT": "Overtime Wages", "LOAN": "Staff Loans"}}  (empty = remove)
+  heads: SALARY_EXPENSE, PF_EXPENSE, ESI_EXPENSE, LWF_EXPENSE, SALARY_ADJUSTMENT, SALARY_PAYABLE, PF_PAYABLE,
+         ESI_PAYABLE, PT_PAYABLE, TDS_PAYABLE, LWF_PAYABLE, OTHER_DEDUCTIONS.

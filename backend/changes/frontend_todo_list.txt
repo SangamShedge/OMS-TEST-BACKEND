@@ -71,94 +71,129 @@ BATCH 45 — One-time photo, profile correction requests, document types / expir
 
 BATCH 46 — Employment types, job history, certificates, pre-joining link, scorecards, referral rewards
 
-1. EMPLOYEE APP  (#E, #RM)
-   CHANGED employees/my-profile/          + employment_type, employment_end_date
-   NEW     employees/my-history/          joined / promotion / transfer / conversion timeline
-   CHANGED leave/types/list/              + employment_types, applies_to_me (hide types where false)
-   NEW     recruitment/interviews/my/     interviews I take (pending scorecards)
-   NEW     recruitment/interview-criteria/list/
-   NEW     recruitment/interviews/scorecard/  {interview_id, scores[{criterion, rating 1-5, comment}], recommendation, result?, feedback?}
-   NEW     recruitment/referrals/my/      programme + people I referred + reward status
-   New notifications: JOB_CHANGE, EMPLOYMENT_ENDING, CERTIFICATE_ISSUED, REFERRAL_REWARD_DUE,
-                      REFERRAL_REWARD_APPROVED / _REJECTED
-   Details: employees/ui_guide.txt, leave/ui_guide.txt, recruitment/ui_guide.txt (batch 46)
-
-2. ADMIN WEBSITE  (#A, #perm)
-   CHANGED employees/create|update|list|detail   + employment_type, employment_end_date; list filter employment_type
-   NEW     employees/job-change/  (perm employee.update; JSON or multipart with letter)
-   NEW     employees/history/  ·  employees/ending-soon/
-   NEW     employees/certificate/          returns a PDF file (INTERNSHIP / EXPERIENCE)
-   CHANGED leave/types/create|update      + employment_types (list; empty = everyone)
-   CHANGED payroll/structures/create|update|detail   + apply_pf, apply_esi, apply_pt, apply_lwf
-   NEW     recruitment/applicant/preboarding/send/ {applicant_id}
-   NEW     recruitment/interview-criteria/save/
-   CHANGED recruitment applicant detail: interviews[] + scores, recommendation, scorecard_submitted_at
-   NEW     recruitment/referrals/settings/ · referrals/list/ · referrals/review/
-   Payroll one-time lines: source REFERRAL
-   New notifications: EMPLOYMENT_ENDING, PREBOARDING_SUBMITTED, SCORECARD_SUBMITTED, REFERRAL_REWARD_DUE
-   Details: employees/, payroll/, leave/, recruitment/ ui_guide.txt (batch 46)
-
-3. SUPER ADMIN CONSOLE  (#SU)
-   No change.
-
-4. PUBLIC / KIOSK  (#PUB, #KIOSK)
-   NEW     recruitment/preboarding/<token>/   server web page (form + uploads); nothing to build
+    1. EMPLOYEE APP  (#E, #RM)
+       CHANGED employees/my-profile/          + employment_type, employment_end_date
+       NEW     employees/my-history/          joined / promotion / transfer / conversion timeline
+       CHANGED leave/types/list/              + employment_types, applies_to_me (hide types where false)
+       NEW     recruitment/interviews/my/     interviews I take (pending scorecards)
+       NEW     recruitment/interview-criteria/list/
+       NEW     recruitment/interviews/scorecard/  {interview_id, scores[{criterion, rating 1-5, comment}], recommendation, result?, feedback?}
+       NEW     recruitment/referrals/my/      programme + people I referred + reward status
+       New notifications: JOB_CHANGE, EMPLOYMENT_ENDING, CERTIFICATE_ISSUED, REFERRAL_REWARD_DUE,
+                          REFERRAL_REWARD_APPROVED / _REJECTED
+       Details: employees/ui_guide.txt, leave/ui_guide.txt, recruitment/ui_guide.txt (batch 46)
+    
+    2. ADMIN WEBSITE  (#A, #perm)
+       CHANGED employees/create|update|list|detail   + employment_type, employment_end_date; list filter employment_type
+       NEW     employees/job-change/  (perm employee.update; JSON or multipart with letter)
+       NEW     employees/history/  ·  employees/ending-soon/
+       NEW     employees/certificate/          returns a PDF file (INTERNSHIP / EXPERIENCE)
+       CHANGED leave/types/create|update      + employment_types (list; empty = everyone)
+       CHANGED payroll/structures/create|update|detail   + apply_pf, apply_esi, apply_pt, apply_lwf
+       NEW     recruitment/applicant/preboarding/send/ {applicant_id}
+       NEW     recruitment/interview-criteria/save/
+       CHANGED recruitment applicant detail: interviews[] + scores, recommendation, scorecard_submitted_at
+       NEW     recruitment/referrals/settings/ · referrals/list/ · referrals/review/
+       Payroll one-time lines: source REFERRAL
+       New notifications: EMPLOYMENT_ENDING, PREBOARDING_SUBMITTED, SCORECARD_SUBMITTED, REFERRAL_REWARD_DUE
+       Details: employees/, payroll/, leave/, recruitment/ ui_guide.txt (batch 46)
+    
+    3. SUPER ADMIN CONSOLE  (#SU)
+       No change.
+    
+    4. PUBLIC / KIOSK  (#PUB, #KIOSK)
+       NEW     recruitment/preboarding/<token>/   server web page (form + uploads); nothing to build
 
 
 BATCH 47 — Performance (goals, reviews, suggested score, task ratings)
 
-1. EMPLOYEE APP  (#E, #RM)
-   NEW     performance/my/reviews/  ·  performance/reviews/detail/ {review_id}  ("can" flags; no score for own review)
-   NEW     performance/goals/save/  ·  performance/goals/delete/
-   NEW     performance/reviews/self/ {review_id, rating 1-5, comments, goals[{goal_id, progress}]}
-   NEW #RM performance/reviews/team/  ·  performance/reviews/manager/ {review_id, rating, comments, goals[{goal_id, achievement}]}
-           (the employee's reporting manager, even without a role)
-   NEW     projects/task/rate/ {task_id, rating 1-5, comment}   project heads; DONE tasks
-   CHANGED projects task list / detail / my-tasks: + rating, on_time (detail: rating_comment, rated_at)
-   New notifications: PERFORMANCE_CYCLE_STARTED, SELF_REVIEW_SUBMITTED, REVIEW_FINALIZED, REVIEW_SENT_BACK, TASK_RATED
-   Details: performance/ui_guide.txt (new app)
+    1. EMPLOYEE APP  (#E, #RM)
+       NEW     performance/my/reviews/  ·  performance/reviews/detail/ {review_id}  ("can" flags; no score for own review)
+       NEW     performance/goals/save/  ·  performance/goals/delete/
+       NEW     performance/reviews/self/ {review_id, rating 1-5, comments, goals[{goal_id, progress}]}
+       NEW #RM performance/reviews/team/  ·  performance/reviews/manager/ {review_id, rating, comments, goals[{goal_id, achievement}]}
+               (the employee's reporting manager, even without a role)
+       NEW     projects/task/rate/ {task_id, rating 1-5, comment}   project heads; DONE tasks
+       CHANGED projects task list / detail / my-tasks: + rating, on_time (detail: rating_comment, rated_at)
+       New notifications: PERFORMANCE_CYCLE_STARTED, SELF_REVIEW_SUBMITTED, REVIEW_FINALIZED, REVIEW_SENT_BACK, TASK_RATED
+       Details: performance/ui_guide.txt (new app)
 
-2. ADMIN WEBSITE  (#A, #perm)
-   NEW     performance/settings/  ·  cycles/list|save|activate|close  ·  reviews/list  ·  reviews/finalize
-           ·  reviews/send-back  ·  report/            (all under performance/)
-   New permission codes: performance.manage, performance.view_all, performance.review_team (Access roles screen)
-   New notifications: MANAGER_REVIEW_SUBMITTED
-   Details: performance/admin.txt, performance/ui_guide.txt
+    2. ADMIN WEBSITE  (#A, #perm)
+       NEW     performance/settings/  ·  cycles/list|save|activate|close  ·  reviews/list  ·  reviews/finalize
+               ·  reviews/send-back  ·  report/            (all under performance/)
+       New permission codes: performance.manage, performance.view_all, performance.review_team (Access roles screen)
+       New notifications: MANAGER_REVIEW_SUBMITTED
+       Details: performance/admin.txt, performance/ui_guide.txt
 
-3. SUPER ADMIN CONSOLE  (#SU)
-   No change.
+    3. SUPER ADMIN CONSOLE  (#SU)
+       No change.
 
-4. PUBLIC / KIOSK  (#PUB, #KIOSK)
-   No change.
+    4. PUBLIC / KIOSK  (#PUB, #KIOSK)
+       No change.
 
 
 BATCH 48 — Storage management (super admin), punch reminders
 
-1. EMPLOYEE APP  (#E, #RM)
-   New notifications: PUNCH_IN_REMINDER   "Did you forget to punch in?"   (30 min after shift start)
-                      PUNCH_OUT_REMINDER  "Did you forget to punch out?"  (30 min after shift end;
-                                           reference_type attendance_record)
-                      -> on tap open the punch screen
-   Files removed by the storage policy: the record stays, its file / url is null
-     (e.g. old chat attachment: title kept, file null) -> show "File removed (storage policy)"
-   Details: attendance/ui_guide.txt, storage_manager/ui_guide.txt (batch 48)
+    1. EMPLOYEE APP  (#E, #RM)
+       New notifications: PUNCH_IN_REMINDER   "Did you forget to punch in?"   (30 min after shift start)
+                          PUNCH_OUT_REMINDER  "Did you forget to punch out?"  (30 min after shift end;
+                                               reference_type attendance_record)
+                          -> on tap open the punch screen
+       Files removed by the storage policy: the record stays, its file / url is null
+         (e.g. old chat attachment: title kept, file null) -> show "File removed (storage policy)"
+       Details: attendance/ui_guide.txt, storage_manager/ui_guide.txt (batch 48)
 
-2. ADMIN WEBSITE  (#A, #perm)
-   CHANGED attendance/settings/   + punch_reminders_enabled (switch, default on; no minutes field)
-                                    label "Remind employees to punch in / out"
-   Files removed by the storage policy: same rule as above (url null -> "File removed (storage policy)")
-   Details: attendance/ui_guide.txt (batch 48)
+    2. ADMIN WEBSITE  (#A, #perm)
+       CHANGED attendance/settings/   + punch_reminders_enabled (switch, default on; no minutes field)
+                                        label "Remind employees to punch in / out"
+       Files removed by the storage policy: same rule as above (url null -> "File removed (storage policy)")
+       Details: attendance/ui_guide.txt (batch 48)
 
-3. SUPER ADMIN CONSOLE  (#SU)  — new menu "Storage" (all under storage/)
-   NEW     su/usage/               totals, by category, by company, orphans, history (trend)
-   NEW     su/usage/refresh/       start a scan (background); poll su/usage/ while "running" is set
-   NEW     su/policies/            {} get | {policies: [{category, enabled, retention_days | keep_last}]} save
-   NEW     su/cleanup/preview/     {category, older_than_days? | keep_last?, organization_id?} -> files, size
-   NEW     su/cleanup/run/         same + confirm: true (background) -> log row
-   NEW     su/orphans/             orphan files from the last scan
-   NEW     su/orphans/delete/      {confirm: true} (background) -> log row
-   NEW     su/logs/                cleanup history (filters, optional page / page_size)
-   Details: storage_manager/admin.txt, storage_manager/ui_guide.txt
+    3. SUPER ADMIN CONSOLE  (#SU)  — new menu "Storage" (all under storage/)
+       NEW     su/usage/               totals, by category, by company, orphans, history (trend)
+       NEW     su/usage/refresh/       start a scan (background); poll su/usage/ while "running" is set
+       NEW     su/policies/            {} get | {policies: [{category, enabled, retention_days | keep_last}]} save
+       NEW     su/cleanup/preview/     {category, older_than_days? | keep_last?, organization_id?} -> files, size
+       NEW     su/cleanup/run/         same + confirm: true (background) -> log row
+       NEW     su/orphans/             orphan files from the last scan
+       NEW     su/orphans/delete/      {confirm: true} (background) -> log row
+       NEW     su/logs/                cleanup history (filters, optional page / page_size)
+       Details: storage_manager/admin.txt, storage_manager/ui_guide.txt
 
-4. PUBLIC / KIOSK  (#PUB, #KIOSK)
-   No change.
+    4. PUBLIC / KIOSK  (#PUB, #KIOSK)
+       No change.
+
+
+BATCH 49 — Payroll variance + accounting export, engagement (polls, surveys, recognition)
+
+    1. EMPLOYEE APP  (#E, #RM)   — new app, all under engagement/
+       NEW     my/surveys/              surveys / polls meant for me (answered, can_see_results)
+       NEW     surveys/detail/          {survey_id} questions, my answers, results when allowed
+       NEW     surveys/submit/          {survey_id, answers [{question_id, choices | rating | text}]}  once
+       NEW     recognition/badges/      enabled, monthly limit, left this month, badges
+       NEW     recognition/give/        {to_employee_id, badge, message, is_public}
+       NEW     recognition/feed/        public kudos, newest first (page / page_size)
+       NEW     recognition/like/        {recognition_id} toggle
+       NEW     recognition/my/          received / given
+       NEW     recognition/leaderboard/ {month? YYYY-MM}
+       New notifications: SURVEY_PUBLISHED (reference_type survey), RECOGNITION_RECEIVED (reference_type recognition)
+       Details: engagement/employee.txt, engagement/ui_guide.txt
+
+    2. ADMIN WEBSITE  (#A, #perm)
+       NEW     payroll/reports/variance/     {run_id, compare_run_id?, threshold_percent?, only_changes?, format json|xlsx}
+                                             perm payroll.view_all | payroll.generate | payroll.finalize
+       NEW     payroll/accounting/journal/   {run_id, group_by none|department|branch, format json|xlsx|csv|tally}
+                                             perm payroll.view_all | payroll.finalize
+       NEW     payroll/accounting/settings/  ledger names, component ledgers, voucher prefix
+                                             perm payroll.finalize | settings.manage
+       NEW     engagement/settings/ · surveys/list|save|publish|close|delete|results · recognition/list|hide|report
+                                             perm engagement.manage (new code, HR Manager role)
+       Access roles screen: new group "Engagement" with engagement.manage
+       Employees using the website: the employee endpoints above work there too
+       Details: payroll/admin.txt + ui_guide.txt (batch 49), engagement/admin.txt + ui_guide.txt
+
+    3. SUPER ADMIN CONSOLE  (#SU)
+       No change.
+
+    4. PUBLIC / KIOSK  (#PUB, #KIOSK)
+       No change.

@@ -29,6 +29,8 @@ PERMISSIONS = [
     ("performance.manage", "Performance", "Review cycles, calibration / final ratings, performance settings"),
     ("performance.view_all", "Performance", "See everyone's goals, reviews and performance reports"),
     ("performance.review_team", "Performance", "Review own team (goals, manager review)"),
+    # Batch 49
+    ("engagement.manage", "Engagement", "Polls and surveys (create, publish, results), recognition settings and moderation"),
 
     ("attendance.view_self", "Attendance", "View own attendance"),
     ("attendance.view_team", "Attendance", "View team attendance"),
@@ -150,6 +152,7 @@ DEFAULT_ACCESS_ROLES = {
             "bonus.view_all", "bonus.approve",
             "employee.approve_change", "employee.approve_change_final",
             "performance.manage", "performance.view_all",
+            "engagement.manage",
         ],
     },
     "HR Executive": {

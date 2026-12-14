@@ -118,3 +118,15 @@ BATCH 44 (44b) — Payroll settings: two separate switches (no 3-choice control)
   amount; skipped_for_comp_off lists days taken as comp-off. Pending comp-off shows as a warning.
 
 BATCH 46: salary structure form — four switches "Apply PF / ESI / PT / LWF" (default on).
+
+BATCH 49
+  - Payroll run page: "Compare with last month" -> reports/variance/ (run picker for compare_run_id, threshold
+    field, "Only changes" toggle, Download Excel). Summary cards (net, gross, employees, employer cost with
+    change and %), counts chips (CHANGED red, NEW green, LEFT grey, MINOR amber, SAME muted), employee table with
+    the reasons as small lines, components table.
+  - Payroll run page: "Accounting export" -> accounting/journal/: group by (none / department / branch), table of
+    ledger / cost centre / debit / credit with totals and a "Balanced" tick, warnings; buttons Excel, CSV,
+    Tally XML (optional Tally company name field).
+  - Payroll settings: "Accounting ledgers" tab -> accounting/settings/: voucher prefix, one row per head
+    (label + ledger name, placeholder = default), and a "Component ledgers" table (code from
+    known_component_codes + ledger name, add / remove rows).

@@ -1,0 +1,30 @@
+ENGAGEMENT (batch 49) — employee app
+Base: /engagement/   All POST, JSON.
+
+POLLS / SURVEYS
+POST my/surveys/        {status? ACTIVE (default) | CLOSED}
+  -> [{id, kind POLL|SURVEY, title, description, status, is_anonymous, results_visibility, closes_at,
+       published_at, closed_at, question_count, answered, can_see_results}]   only the ones meant for you
+POST surveys/detail/    {survey_id}
+  -> same + questions [{id, order, text, qtype, options, required}], can_answer,
+     my_answers [{question_id, choices, rating, text}] + submitted_at (after answering),
+     results (when can_see_results; counts / averages only, no text answers)
+POST surveys/submit/    {survey_id, answers: [{question_id, choices: [0]}           SINGLE / YES_NO (0 = Yes)
+                                              {question_id, choices: [0, 2]}        MULTI
+                                              {question_id, rating: 4}              RATING 1-5
+                                              {question_id, text: "..."}]}          TEXT (up to 2000)
+  201 "Thank you" (+ results when allowed). Once only. 403 when it is not for you; 400 when closed.
+  Anonymous surveys: your name is never shown with your answers.
+Notification SURVEY_PUBLISHED -> open surveys/detail.
+
+RECOGNITION (kudos)
+POST recognition/badges/       -> {enabled, monthly_limit, left_this_month, badges [{badge, label}]}
+POST recognition/give/         {to_employee_id, badge, message (3-500), is_public (default true)}
+  Not to yourself; monthly limit if your company set one. The colleague gets RECOGNITION_RECEIVED.
+POST recognition/feed/         {page?, page_size?}  public recognitions, newest first
+  rows: {id, giver {id, employee_code, name, department, photo}, receiver {...}, badge, badge_label, message,
+         is_public, likes, liked_by_me, created_at}
+POST recognition/like/         {recognition_id}  like / unlike
+POST recognition/my/           -> {received [...], given [...], received_count, given_count, badges [{badge, label, count}]}
+                               (your private ones included)
+POST recognition/leaderboard/  {month? YYYY-MM}  -> {top_received, top_given, badges, total, from, to}

@@ -4,6 +4,7 @@ from .views import (
     ArrearCalculateAPIView, ArrearListAPIView, ArrearCancelAPIView,
     AdjustmentCreateAPIView, AdjustmentListAPIView, AdjustmentCancelAPIView,
     StatutoryEffectiveAPIView, PfEcrReportAPIView, EsiReportAPIView, PtReportAPIView, LwfReportAPIView,
+    PayrollVarianceReportAPIView, PayrollJournalExportAPIView, PayrollAccountingSettingsAPIView,
     # Super Admin — Statutory Rate Configs
     StatutoryRateConfigListAPIView,
     StatutoryRateConfigCreateAPIView,
@@ -102,6 +103,10 @@ urlpatterns = [
     path("statutory/reports/esi/", EsiReportAPIView.as_view()),                            #A  perm: payroll.view_all, payroll.finalize (any)  {run_id, format json|xlsx}
     path("statutory/reports/pt/", PtReportAPIView.as_view()),                              #A  perm: payroll.view_all, payroll.finalize (any)  {run_id, format json|xlsx}
     path("statutory/reports/lwf/", LwfReportAPIView.as_view()),                            #A  perm: payroll.view_all, payroll.finalize (any)  {run_id, format json|xlsx}
+    # Batch 49
+    path("reports/variance/", PayrollVarianceReportAPIView.as_view()),                    #A  perm: payroll.view_all, payroll.generate, payroll.finalize (any)  {run_id, compare_run_id?, threshold_percent?, only_changes?, format json|xlsx}
+    path("accounting/journal/", PayrollJournalExportAPIView.as_view()),                   #A  perm: payroll.view_all, payroll.finalize (any)  {run_id, group_by?, format json|xlsx|csv|tally}
+    path("accounting/settings/", PayrollAccountingSettingsAPIView.as_view()),             #A  perm: payroll.finalize, settings.manage (any)  ledger names
     path("statutory-settings/", CompanyStatutorySettingsAPIView.as_view()),                #A  perm: settings.manage, payroll.generate (any)
 
     # =========================================================

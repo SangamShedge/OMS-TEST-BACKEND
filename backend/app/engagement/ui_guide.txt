@@ -1,0 +1,17 @@
+ENGAGEMENT (batch 49)
+Employee app
+  - "Surveys" tab: list from my/surveys/ (badge "New" when answered is false, "Closes 12 Dec"); tap -> detail:
+    one screen per question or a scroll form: SINGLE radio, MULTI checkboxes, YES_NO two buttons, RATING 5 stars,
+    TEXT box; "Anonymous" note when is_anonymous. Submit -> thank-you screen, then results bars when returned.
+    A poll can be a card on the home screen (one question, tap to vote, bars after voting).
+  - "Recognition" tab: feed (cards with both photos, badge icon, message, like heart + count), "Give kudos"
+    button -> pick colleague (employee search), badge grid, message, "Show in company feed" switch (is_public);
+    show left_this_month when there is a limit. "My kudos" (received / given) and a monthly leaderboard.
+Admin website (engagement.manage)
+  - Surveys: list with kind / status filters; builder (title, description, kind, anonymous switch, audience
+    everyone / departments / branches multi-select, results visibility, closing date, questions with type picker,
+    options editor, required switch, drag to reorder); Publish / Close / Delete (draft) buttons.
+  - Results page: response count and rate, bar charts per choice question, rating average + stars histogram,
+    text answers list (names only when not anonymous), by department, Download Excel.
+  - Recognition: moderation list (hide with reason / show again), monthly report (leaderboards, badges,
+    by department), settings (on/off, monthly limit).

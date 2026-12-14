@@ -680,3 +680,7 @@ BATCH 45: my-profile/update/ — a user with an active employee profile can no l
   Sending the same value is accepted; the avatar (profile_photo) still works. Owner / super admin unchanged.
   New permission codes employee.approve_change, employee.approve_change_final (run seed_org_access
   --update-defaults so HR Manager gets them).
+
+BATCH 49: new permission code engagement.manage (group "Engagement": polls / surveys, recognition settings and
+  moderation), added to the HR Manager default role. Existing companies: python manage.py seed_org_access
+  --update-defaults.

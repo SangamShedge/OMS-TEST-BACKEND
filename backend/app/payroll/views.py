@@ -3054,3 +3054,114 @@ class AdjustmentCancelAPIView(PayrollBaseAPIView):
         log_activity(request=request, action="UPDATE", module="PAYROLL", object_type="PayrollAdjustment",
                      object_id=a.id, description=f"Cancelled {a.name} INR {a.amount}")
         return self.success("One-time line cancelled.", _adjustment_row(a))
+
+
+# =========================================================
+# BATCH 49: PAYROLL VARIANCE REPORT + ACCOUNTING EXPORT
+#   #A reports/variance/            {run_id, compare_run_id?, threshold_percent? (10), only_changes?, format json|xlsx}
+#   #A accounting/journal/          {run_id, group_by none|department|branch, format json|xlsx|csv|tally}
+#   #A accounting/settings/         {} = get | {ledgers, component_ledgers, voucher_prefix} = save
+# =========================================================
+
+def _run_for(organization, run_id, label="run_id"):
+    run = PayrollRun.objects.filter(id=run_id or 0, organization=organization).first()
+    if run is None:
+        return None, f"Payroll run not found ({label})."
+    if run.status not in ("GENERATED", "FINALIZED"):
+        return None, "Generate the payroll run first."
+    return run, None
+
+
+class PayrollVarianceReportAPIView(PayrollBaseAPIView):
+    """#A This run against an earlier one: who changed, by how much and why."""
+    required_perms = ("payroll.view_all", "payroll.generate", "payroll.finalize")
+
+    def post(self, request):
+        from .services import variance
+        organization, err = self.get_organization(request)
+        if err:
+            return err
+        run, msg = _run_for(organization, request.data.get("run_id"))
+        if run is None:
+            return self.failure(msg, status.HTTP_404_NOT_FOUND if "not found" in msg else status.HTTP_400_BAD_REQUEST)
+        if request.data.get("compare_run_id"):
+            base, msg = _run_for(organization, request.data.get("compare_run_id"), "compare_run_id")
+            if base is None:
+                return self.failure(msg, status.HTTP_404_NOT_FOUND if "not found" in msg else status.HTTP_400_BAD_REQUEST)
+            if base.id == run.id:
+                return self.failure("Validation failed.", errors={"compare_run_id": ["Pick a different run."]})
+        else:
+            base = variance.previous_run(run)
+        try:
+            threshold = Decimal(str(request.data.get("threshold_percent") or "10"))
+            if not Decimal("0") <= threshold <= Decimal("1000"):
+                raise InvalidOperation
+        except (InvalidOperation, ValueError):
+            return self.failure("Validation failed.", errors={"threshold_percent": ["0-1000."]})
+        only = str(request.data.get("only_changes") or "").lower() in ("1", "true", "yes")
+        report = variance.build(run, base, threshold, only)
+        fmt = str(request.data.get("format") or "json").lower()
+        if fmt == "xlsx":
+            from common.exports import xlsx_response
+            return xlsx_response(report, organization)
+        if fmt != "json":
+            return self.failure("format must be json or xlsx.")
+        return self.success("Payroll variance fetched successfully.", report)
+
+
+class PayrollJournalExportAPIView(PayrollBaseAPIView):
+    """#A One journal voucher for a run (salary expense, payables) for the accounts team / Tally."""
+    required_perms = ("payroll.view_all", "payroll.finalize")
+
+    def post(self, request):
+        from django.http import HttpResponse
+        from .services import accounting
+        organization, err = self.get_organization(request)
+        if err:
+            return err
+        run, msg = _run_for(organization, request.data.get("run_id"))
+        if run is None:
+            return self.failure(msg, status.HTTP_404_NOT_FOUND if "not found" in msg else status.HTTP_400_BAD_REQUEST)
+        try:
+            j = accounting.journal(run, str(request.data.get("group_by") or "none").lower())
+        except accounting.AccountingError as exc:
+            return self.failure("Validation failed.", errors=exc.args[0])
+        fmt = str(request.data.get("format") or "json").lower()
+        name = f"payroll_journal_{run.period_end:%Y_%m}"
+        if fmt == "xlsx":
+            from common.exports import xlsx_response
+            return xlsx_response(accounting.as_report(j), organization)
+        if fmt == "csv":
+            resp = HttpResponse(accounting.as_csv(j).encode("utf-8-sig"), content_type="text/csv; charset=utf-8")
+            resp["Content-Disposition"] = f'attachment; filename="{name}.csv"'
+            return resp
+        if fmt == "tally":
+            xml = accounting.as_tally_xml(j, str(request.data.get("tally_company") or ""))
+            resp = HttpResponse(xml.encode("utf-8"), content_type="application/xml; charset=utf-8")
+            resp["Content-Disposition"] = f'attachment; filename="{name}_tally.xml"'
+            return resp
+        if fmt != "json":
+            return self.failure("format must be json, xlsx, csv or tally.")
+        return self.success("Payroll journal fetched successfully.", j)
+
+
+class PayrollAccountingSettingsAPIView(PayrollBaseAPIView):
+    """#A Ledger names for the journal export. {} = get."""
+    required_perms = ("payroll.finalize", "settings.manage")
+
+    def post(self, request):
+        from .services import accounting
+        organization, err = self.get_organization(request)
+        if err:
+            return err
+        st = accounting.get_settings(organization)
+        keys = {"ledgers", "component_ledgers", "voucher_prefix"}
+        if keys & set(request.data):
+            try:
+                accounting.save_settings(st, request.data, request.user)
+            except accounting.AccountingError as exc:
+                return self.failure("Validation failed.", errors=exc.args[0])
+            log_activity(request=request, action="UPDATE", module="PAYROLL", object_type="PayrollAccountingSettings",
+                         object_id=st.id, description="Accounting export ledgers saved.")
+            return self.success("Accounting settings saved.", accounting.settings_row(st, organization))
+        return self.success("Accounting settings fetched successfully.", accounting.settings_row(st, organization))
