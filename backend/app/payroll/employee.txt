@@ -454,3 +454,5 @@ BATCH 29
 
 BATCH 30
   - With automatic TDS, the TDS line on your payslip explains how it was worked out; see the Tax module.
+
+BATCH 44: approved extra pay for work on a weekly off / paid holiday shows on the payslip as "Off-day work pay".

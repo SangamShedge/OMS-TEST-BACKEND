@@ -1,12 +1,11 @@
 # Pending backend changes
 
-Nothing pending. The last batch, 40 (bonus), is checked in the repo (commit f1e78e5); its test passes 34/34 on MySQL.
+## Roadmap
+- Attendance and pay rules: minimum-time absent threshold + recalculate command, the off-day work setting + extra pay in payroll
+- Employee self-service: one-time photo, correction requests with approval, name/email/mobile only through a request, document types + expiry + acknowledgement
+- Employment types and lifecycle: interns (stipend, end date, leave by type, convert to full-time, internship certificate PDF), promotion and transfer history, pre-joining link, interview scorecards, referral rewards
+- Performance: task ratings, goals, review cycles, suggested score, reports
+- Payroll variance report + accounting export, engagement (polls, surveys, recognition)
 
-## Roadmap after 40 (agreed: not needed for now)
-- lifecycle polish (promotion / transfer history, document expiry and acknowledgement, preboarding link, interview scorecards, referral rewards)
-- data import + email notifications
-- performance management
-- payroll variance report and accounting export
-- engagement (polls, surveys, recognition)
 - SaaS plans and entitlements
 

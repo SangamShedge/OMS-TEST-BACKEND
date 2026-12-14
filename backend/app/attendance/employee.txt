@@ -666,3 +666,5 @@ BATCH 29
   - Your shift can have breaks (lunch, tea). If your company deducts unpaid breaks, the
     unpaid break time you were checked in for is not counted as work time.
   - Calendar days show the breaks of your shift.
+
+BATCH 44: a day with less work than the company's minimum (absent_threshold_minutes) shows as ABSENT.

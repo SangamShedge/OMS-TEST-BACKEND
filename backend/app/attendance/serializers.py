@@ -37,6 +37,7 @@ def get_employee_full_name(employee):
 # =========================================================
 
 class AttendanceSettingsSerializer(serializers.ModelSerializer):
+    payroll_off_day_options = serializers.SerializerMethodField()
 
     class Meta:
         model = AttendanceSettings
@@ -53,6 +54,7 @@ class AttendanceSettingsSerializer(serializers.ModelSerializer):
             "late_grace_minutes",
             "early_departure_grace_minutes",
             "half_day_threshold_minutes",
+            "absent_threshold_minutes",
             "early_departure_half_day_threshold_minutes",
             "late_half_day_threshold_minutes",
             "overtime_minimum_minutes",
@@ -67,6 +69,7 @@ class AttendanceSettingsSerializer(serializers.ModelSerializer):
             "comp_off_expiry_days",
             "comp_off_request_window_days",
             "max_optional_holidays_per_year",
+            "payroll_off_day_options",
             "created_by",
             "updated_by",
             "created_at",
@@ -81,16 +84,36 @@ class AttendanceSettingsSerializer(serializers.ModelSerializer):
             "updated_at",
         ]
 
+    def get_payroll_off_day_options(self, obj):
+        """Batch 44 (read-only): what payroll settings have on, so the comp-off switch can be shown disabled."""
+        from app.payroll.models import PayrollSettings
+        ps = PayrollSettings.objects.filter(organization=obj.organization).first() if obj and obj.organization_id \
+            else None
+        return {"weekly_off_work_adjustment_enabled": bool(ps and ps.weekly_off_work_adjustment_enabled),
+                "off_day_extra_pay_enabled": bool(ps and getattr(ps, "off_day_extra_pay_enabled", False))}
+
     def validate(self, attrs):
         attrs = super().validate(attrs)
         if attrs.get("comp_off_enabled"):
             from app.payroll.models import PayrollSettings
             org = getattr(self.instance, "organization", None)
-            if org and PayrollSettings.objects.filter(organization=org,
-                                                      weekly_off_work_adjustment_enabled=True).exists():
+            ps = PayrollSettings.objects.filter(organization=org).first() if org else None
+            if ps and ps.weekly_off_work_adjustment_enabled:
                 raise serializers.ValidationError({"comp_off_enabled": [
                     "Payroll already credits weekly-off work against absences "
                     "(weekly_off_work_adjustment_enabled). Turn that off first: one day is credited one way only."]})
+            if ps and getattr(ps, "off_day_extra_pay_enabled", False):
+                raise serializers.ValidationError({"comp_off_enabled": [
+                    "Payroll pays extra for off-day work (off_day_extra_pay_enabled). Turn that off first: "
+                    "one day is credited one way only."]})
+        # Batch 44: absent threshold below the half-day threshold (0 = off).
+        absent = attrs.get("absent_threshold_minutes", getattr(self.instance, "absent_threshold_minutes", 0) or 0)
+        half = attrs.get("half_day_threshold_minutes", getattr(self.instance, "half_day_threshold_minutes", 240))
+        if absent and absent >= half:
+            raise serializers.ValidationError({"absent_threshold_minutes": [
+                f"Must be below the half-day threshold ({half} minutes), or 0 to turn it off."]})
+        if absent > 1440:
+            raise serializers.ValidationError({"absent_threshold_minutes": ["At most 1440 minutes."]})
         for f in ("comp_off_expiry_days", "comp_off_request_window_days"):
             if f in attrs and not (1 <= attrs[f] <= 365):
                 raise serializers.ValidationError({f: ["Between 1 and 365."]})

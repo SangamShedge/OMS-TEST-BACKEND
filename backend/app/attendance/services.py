@@ -510,9 +510,13 @@ def calculate_attendance(attendance):
                     extra_minutes - minimum_overtime
                 )
 
+    absent_below = getattr(attendance_settings, "absent_threshold_minutes", 0) or 0
     if not attendance.check_out:
         if attendance.status != "PENDING_REVIEW":
             attendance.status = "INCOMPLETE"
+    elif absent_below and attendance.net_work_minutes < absent_below:
+        # Batch 44: too little work to count as a half day.
+        attendance.status = "ABSENT"
     elif (
         attendance.net_work_minutes < attendance_settings.half_day_threshold_minutes
         or attendance.late_minutes >= attendance_settings.late_half_day_threshold_minutes

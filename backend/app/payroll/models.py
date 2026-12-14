@@ -62,6 +62,12 @@ class PayrollSettings(models.Model):
     # Work on a weekly off (PRESENT = 1, HALF_DAY = 0.5) offsets ABSENT days
     # of the same period. Attendance records are never changed.
     weekly_off_work_adjustment_enabled = models.BooleanField(default=False)
+    # Batch 44: extra pay for approved work on a weekly off / paid holiday (off-day work claims, the same
+    # request as comp-off). Pay = days x per-day rate x multiplier. Only one of comp-off (attendance settings),
+    # weekly_off_work_adjustment_enabled and off_day_extra_pay_enabled can be on.
+    off_day_extra_pay_enabled = models.BooleanField(default=False)
+    off_day_weekly_off_multiplier = models.DecimalField(max_digits=4, decimal_places=2, default=Decimal("1.00"))
+    off_day_holiday_multiplier = models.DecimalField(max_digits=4, decimal_places=2, default=Decimal("1.00"))
     # Batch 30: AUTO = TDS worked out by the tax engine each month; MANUAL = typed on the record (as before).
     # A TDS amount typed on a record always wins.
     tds_mode = models.CharField(max_length=10, choices=[("MANUAL", "Manual"), ("AUTO", "Automatic")],

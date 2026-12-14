@@ -11,6 +11,7 @@ calculate(exit) rebuilds the calculated lines (manual lines are kept):
              recovered when the employee left early (unless waived)
   REIMB      approved, unpaid reimbursements
   ARREARS    pending arrears
+  OFF_DAY_PAY  approved, unpaid extra pay for work on weekly offs / paid holidays (batch 44)
   TDS        when payroll TDS mode is AUTO: the rest of the year's tax (no projection after exit)
 """
 from datetime import timedelta
@@ -96,6 +97,7 @@ def _salary_lines(ex, warnings):
         facts["pf"] += data["pf_employee"] + data.get("vpf_employee", ZERO)
         facts["pt"] += data["pt"]
         facts["period_start"] = facts["period_start"] or p_start
+        facts["per_day_rate"] = data.get("per_day_rate")        # batch 44: last period's rate (off-day pay)
         for li in items:
             if li["component_code"] in STAT_CODES and li["component_type"] == "DEDUCTION":
                 stat[li["component_code"]] = stat.get(li["component_code"], ZERO) + li["amount"]
@@ -201,6 +203,25 @@ def _arrear_line(ex):
     return out
 
 
+def _off_day_line(ex, facts):
+    """Batch 44: per-day rate of the last salary period worked out here, else of the last working day's month."""
+    from app.payroll.services.off_day_pay import fnf_line
+    rate = (facts or {}).get("per_day_rate")
+    if rate is None and ex.last_working_day:
+        try:
+            from app.payroll.models import PayrollSettings
+            from app.payroll.services.common import compute_cycle_period
+            from app.payroll.services.computation import compute_payslip_data
+            ps = PayrollSettings.objects.filter(organization=ex.organization).first()
+            if ps:
+                p_start, p_end = compute_cycle_period(ps.cycle_start_day, ex.last_working_day)
+                rate = compute_payslip_data(ex.employee, ex.organization, p_start, p_end,
+                                            include_adjustments=False)["per_day_rate"]
+        except Exception:
+            rate = None
+    return fnf_line(ex.employee, ex.organization, ex.last_working_day or timezone.localdate(), rate)
+
+
 def _adjustment_lines(ex):
     """Batch 39: pending one-time lines, and loans / advances still to recover."""
     from app.payroll.services.adjustments import fnf_lines
@@ -276,11 +297,14 @@ def calculate(ex, user):
     lines += _reimbursement_line(ex)
     arrears = _arrear_line(ex)
     lines += arrears
+    off_day = _off_day_line(ex, facts)          # batch 44
+    lines += off_day
     adjustments = _adjustment_lines(ex)          # batch 39
     lines += adjustments
     extra_taxable = q2(sum((l["amount"] for l in notice if l["line_type"] == "EARNING"), ZERO)
                        - sum((l["amount"] for l in notice if l["line_type"] == "DEDUCTION"), ZERO)
                        + sum((l["amount"] for l in arrears), ZERO)
+                       + sum((l["amount"] for l in off_day), ZERO)
                        + sum((l["amount"] for l in adjustments
                               if l["line_type"] == "EARNING" and (l.get("details") or {}).get("is_taxable")), ZERO))
     lines += _tds_line(ex, facts, extra_taxable, warnings)
@@ -388,6 +412,9 @@ def mark_paid(s, user, paid_on, mode, reference):
                 r.save()
         elif line.code == "ARREARS" and d.get("arrear_ids"):
             ArrearEntry.objects.filter(id__in=d["arrear_ids"], status="PENDING").update(status="PAID")
+        elif line.code == "OFF_DAY_PAY" and d.get("claim_ids"):            # batch 44
+            from app.payroll.services.off_day_pay import settle_fnf
+            settle_fnf(d, s.paid_on)
         elif d.get("adjustment_ids"):            # batch 39: one-time lines
             from app.payroll.services.adjustments import settle_via_fnf
             settle_via_fnf(d["adjustment_ids"])
@@ -438,6 +465,9 @@ def unmark_paid(s, user, reason=""):
                 r.save()
         elif line.code == "ARREARS" and d.get("arrear_ids"):
             ArrearEntry.objects.filter(id__in=d["arrear_ids"], status="PAID").update(status="PENDING")
+        elif line.code == "OFF_DAY_PAY" and d.get("claim_ids"):            # batch 44
+            from app.payroll.services.off_day_pay import unsettle_fnf
+            unsettle_fnf(d)
         elif d.get("adjustment_ids"):            # batch 39
             from app.payroll.services.adjustments import settle_via_fnf
             settle_via_fnf(d["adjustment_ids"], undo=True)

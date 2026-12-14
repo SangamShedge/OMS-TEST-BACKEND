@@ -109,3 +109,9 @@ BATCH 29
   - Settings: "Deduct unpaid breaks" toggle; Comp-off section (enable, expiry days, request
     window days); "Optional holidays per year".
   - Attendance record detail: show break_minutes_deducted when > 0 ("Break deducted 30 min").
+
+BATCH 44 — Attendance settings
+  New number field "Minimum work for a half day (minutes)" -> absent_threshold_minutes, 0 = off. Help text:
+  "Less work than this counts as absent." Validate below the half-day threshold.
+  Comp-off switch: disable it with the hint "Turn off 'Offset absent days' / 'Extra pay' in Payroll settings
+  first" when payroll_off_day_options has either true.

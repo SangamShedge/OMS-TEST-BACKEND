@@ -40,7 +40,7 @@ MODULES = {
     # Batch 29
     "GATEPASS": {"label": "Gate pass", "stage1": ("gatepass.approve",), "final": "gatepass.approve_final",
                  "scope": ("gatepass.view_team", "gatepass.view_all"), "final_label": "HR", "allow_zero": True},
-    "COMP_OFF": {"label": "Comp-off credit", "stage1": ("leave.approve",), "final": "leave.approve_final",
+    "COMP_OFF": {"label": "Comp-off / off-day extra pay", "stage1": ("leave.approve",), "final": "leave.approve_final",
                  "scope": ("leave.view_team", "leave.view_all"), "final_label": "HR"},
     "OPTIONAL_HOLIDAY": {"label": "Optional holiday", "stage1": ("leave.approve",), "final": "leave.approve_final",
                          "scope": ("leave.view_team", "leave.view_all"), "final_label": "HR"},

@@ -883,6 +883,11 @@ def compute_payslip_data(employee, organization, period_start, period_end, inclu
         from .arrears import payroll_arrear_lines
         line_items.extend(payroll_arrear_lines(employee))
 
+    # ---- Batch 44: extra pay for approved work on a weekly off / paid holiday (taxable earning) ----
+    if include_adjustments:
+        from .off_day_pay import payroll_lines as _off_day_lines
+        line_items.extend(_off_day_lines(employee, settings, per_day_rate, period_end))
+
     # ---- Batch 39: one-time lines (taxable earnings before TDS; the rest after it) ----
     adj_other, adj_deductions = [], []
     if include_adjustments:

@@ -49,6 +49,10 @@ class AttendanceSettings(models.Model):
     # Late arrival minutes beyond this threshold can trigger half-day.
     late_half_day_threshold_minutes = models.PositiveIntegerField(default=120, validators=[MinValueValidator(0)])
 
+    # Batch 44: net working minutes below this = ABSENT (0 = off: any finished day is at least a half day).
+    # Must stay below half_day_threshold_minutes.
+    absent_threshold_minutes = models.PositiveIntegerField(default=0, validators=[MinValueValidator(0)])
+
     # Overtime rules
     overtime_minimum_minutes = models.PositiveIntegerField(default=0, validators=[MinValueValidator(0)])
     overtime_include_threshold = models.BooleanField(default=True)

@@ -222,6 +222,18 @@ class CompOffRequest(models.Model):
     expired_days = models.DecimalField(max_digits=3, decimal_places=1, default=0)
     expiry_processed = models.BooleanField(default=False)
 
+    # Batch 44: the same request is an off-day work claim. LEAVE = comp-off (above); PAY = extra pay through
+    # payroll (PayrollSettings.off_day_extra_pay_enabled). Set when requested, from the setting that is on.
+    CREDIT_CHOICES = [("LEAVE", "Comp-off leave"), ("PAY", "Extra pay")]
+    credit_type = models.CharField(max_length=10, choices=CREDIT_CHOICES, default="LEAVE", db_index=True)
+    # PAY only: filled when paid (payroll run finalised or full & final settlement paid); cleared on reopen.
+    paid_amount = models.DecimalField(max_digits=12, decimal_places=2, null=True, blank=True)
+    paid_multiplier = models.DecimalField(max_digits=4, decimal_places=2, null=True, blank=True)
+    paid_on = models.DateField(null=True, blank=True)
+    paid_via = models.CharField(max_length=10, blank=True)          # PAYROLL / FNF
+    paid_record = models.ForeignKey("payroll.PayrollRecord", on_delete=models.SET_NULL, null=True, blank=True,
+                                    related_name="+")
+
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
 

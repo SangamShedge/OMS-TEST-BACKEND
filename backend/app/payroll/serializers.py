@@ -55,6 +55,7 @@ def _validate_effective_dates(effective_from, effective_to):
 # =========================================================
 
 class PayrollSettingsSerializer(serializers.ModelSerializer):
+    comp_off_enabled = serializers.SerializerMethodField()
 
     class Meta:
         model = PayrollSettings
@@ -74,6 +75,10 @@ class PayrollSettingsSerializer(serializers.ModelSerializer):
             "late_deduction_multiplier",
             "adjust_late_with_overtime",
             "weekly_off_work_adjustment_enabled",
+            "off_day_extra_pay_enabled",
+            "off_day_weekly_off_multiplier",
+            "off_day_holiday_multiplier",
+            "comp_off_enabled",
             "tds_mode",
             "standard_work_hours_per_day",
             "missing_attendance_action",
@@ -93,6 +98,33 @@ class PayrollSettingsSerializer(serializers.ModelSerializer):
             "created_at",
             "updated_at",
         ]
+
+    def get_comp_off_enabled(self, obj):
+        """Batch 44 (read-only): comp-off lives in attendance settings; shown here so the off-day control can be
+        disabled with a hint."""
+        from app.attendance.models import AttendanceSettings
+        return AttendanceSettings.objects.filter(organization_id=getattr(obj, "organization_id", None),
+                                                 comp_off_enabled=True).exists()
+
+    def validate(self, attrs):
+        attrs = super().validate(attrs)
+        # Batch 44: work on an off day is credited one way only.
+        inst = self.instance
+        adj = attrs.get("weekly_off_work_adjustment_enabled", getattr(inst, "weekly_off_work_adjustment_enabled", False))
+        pay = attrs.get("off_day_extra_pay_enabled", getattr(inst, "off_day_extra_pay_enabled", False))
+        if adj and pay:
+            raise serializers.ValidationError({"off_day_extra_pay_enabled": [
+                "Offset absent days (weekly_off_work_adjustment_enabled) is on. Only one of the two can be on."]})
+        if attrs.get("off_day_extra_pay_enabled") and inst is not None:
+            from app.attendance.models import AttendanceSettings
+            if AttendanceSettings.objects.filter(organization=inst.organization, comp_off_enabled=True).exists():
+                raise serializers.ValidationError({"off_day_extra_pay_enabled": [
+                    "Comp-off is turned on in attendance settings. Turn it off first: "
+                    "one day is credited one way only."]})
+        for f in ("off_day_weekly_off_multiplier", "off_day_holiday_multiplier"):
+            if f in attrs and not (Decimal("0.5") <= attrs[f] <= Decimal("5")):
+                raise serializers.ValidationError({f: ["Between 0.5 and 5."]})
+        return attrs
 
     def validate_weekly_off_work_adjustment_enabled(self, value):
         # Batch 29: one day is credited one way only (comp-off OR payroll credit).

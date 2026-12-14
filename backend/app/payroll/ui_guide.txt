@@ -108,3 +108,11 @@ BATCH 30
 BATCH 31
   - Payroll run page: "Statutory returns" menu: PF ECR (Download .txt for EPFO, Excel), ESI (Excel),
     PT, LWF; show warnings.
+
+BATCH 44 — Payroll settings: one 3-choice control "Work on a weekly off / holiday"
+  Off            -> weekly_off_work_adjustment_enabled false, off_day_extra_pay_enabled false
+  Offset absent  -> weekly_off_work_adjustment_enabled true,  off_day_extra_pay_enabled false
+  Extra pay      -> weekly_off_work_adjustment_enabled false, off_day_extra_pay_enabled true
+  Send both keys in one call. When Extra pay is chosen show the two multipliers (weekly off, paid holiday).
+  If comp_off_enabled (read-only) is true: disable the control with "Comp-off is on in Attendance settings".
+  Payslip: show OFF_DAY_PAY like overtime; calculation_details.claims lists date, days, multiplier, amount.

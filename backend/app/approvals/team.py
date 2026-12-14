@@ -75,8 +75,9 @@ def _rows(module, organization, scope, me_id):
         qs = CompOffRequest.objects.filter(organization=organization, status="PENDING").select_related("employee")
         qs = qs.filter(employee_id__in=ids) if ids is not None else qs
         for x in qs.exclude(employee_id=me_id).order_by("created_at")[:LIMIT]:
-            out.append((x.employee, x.id, f"{x.days} day(s) for work on {x.work_date}", x.created_at,
-                        {"work_date": x.work_date}))
+            what = "extra pay" if getattr(x, "credit_type", "LEAVE") == "PAY" else "comp-off"
+            out.append((x.employee, x.id, f"{what}: {x.days} day(s) for work on {x.work_date}", x.created_at,
+                        {"work_date": x.work_date, "credit_type": getattr(x, "credit_type", "LEAVE")}))
     elif module == "OPTIONAL_HOLIDAY":
         from app.calendar_app.models import OptionalHolidaySelection
         qs = OptionalHolidaySelection.objects.filter(organization=organization, status="PENDING") \

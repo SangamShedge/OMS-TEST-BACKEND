@@ -1,0 +1,30 @@
+BATCH 44 — Absent threshold, extra pay for off-day work
+
+1. EMPLOYEE APP  (#E, #RM)
+   CHANGED leave/comp-off/my/      summary: + mode (COMP_OFF | EXTRA_PAY | null), extra_pay_pending_days,
+                                   extra_pay_paid_amount; enabled = true when either is on
+                                   rows: + credit_type (LEAVE | PAY), paid_amount, paid_on, paid_via
+   CHANGED leave/comp-off/request/ same body; message "Extra pay requested." when mode EXTRA_PAY;
+                                   unpaid holiday refused for extra pay
+   #RM     approvals team list: comp-off rows show "extra pay: ..." and extra.credit_type
+   Payslip: new earning line OFF_DAY_PAY ("Off-day work pay")
+   Attendance: short days can now show ABSENT (company setting)
+   Details: leave/ui_guide.txt, attendance/ui_guide.txt (batch 44)
+
+2. ADMIN WEBSITE  (#A, #perm)
+   CHANGED attendance/settings/    + absent_threshold_minutes (0 = off, below half-day threshold)
+                                   + payroll_off_day_options {weekly_off_work_adjustment_enabled,
+                                     off_day_extra_pay_enabled} read-only -> disable comp-off switch with hint
+   CHANGED payroll/settings/       + off_day_extra_pay_enabled, off_day_weekly_off_multiplier,
+                                     off_day_holiday_multiplier (0.5-5), comp_off_enabled read-only
+                                   One 3-choice control: Off / Offset absent days / Extra pay
+   CHANGED leave/comp-off/list/    + credit_type filter; rows + credit_type, paid_amount, paid_on, paid_via
+   CHANGED leave/comp-off/review/  approve message differs for extra pay
+   Payroll run / payslip / F&F: new line OFF_DAY_PAY
+   Details: payroll/ui_guide.txt, attendance/ui_guide.txt, leave/ui_guide.txt (batch 44)
+
+3. SUPER ADMIN CONSOLE  (#SU)
+   No change.
+
+4. PUBLIC / KIOSK  (#PUB, #KIOSK)
+   No change.

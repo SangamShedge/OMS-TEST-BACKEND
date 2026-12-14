@@ -949,3 +949,14 @@ COMP-OFF / OPTIONAL HOLIDAY SETTINGS (POST /attendance/settings/)
   max_optional_holidays_per_year (2).
   comp_off_enabled cannot be on together with payroll weekly_off_work_adjustment_enabled
   (both pay for the same day); turn one off first (400 otherwise).
+
+BATCH 44 — ABSENT THRESHOLD
+settings/  new key absent_threshold_minutes (default 0 = off).
+  Finished day (check-in + check-out): net work below absent_threshold_minutes -> ABSENT;
+  below half_day_threshold_minutes (or late / early half-day rules) -> HALF_DAY; else PRESENT.
+  Must be below half_day_threshold_minutes (both can be sent in one call); at most 1440.
+  New response key payroll_off_day_options {weekly_off_work_adjustment_enabled, off_day_extra_pay_enabled}
+  (read-only, from payroll settings): comp_off_enabled is refused while either is on.
+Command (after changing thresholds; status set by an approved correction and days in a finalised payroll
+are kept):
+  python manage.py recalculate_attendance_status --org <id> --from YYYY-MM-DD --to YYYY-MM-DD [--employee CODE] [--dry-run]
