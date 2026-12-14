@@ -648,6 +648,7 @@ class TaskListSerializer(serializers.ModelSerializer):
         source="project.project_name", read_only=True
     )
     assigned_to_details = serializers.SerializerMethodField()
+    on_time = serializers.SerializerMethodField()
 
     class Meta:
         model = Task
@@ -664,7 +665,12 @@ class TaskListSerializer(serializers.ModelSerializer):
             "actual_hours",
             "completed_at",
             "created_at",
+            "rating",                   # batch 47
+            "on_time",
         ]
+
+    def get_on_time(self, obj):
+        return _task_on_time(obj)
 
     def get_assigned_to_details(self, obj):
         emp = obj.assigned_to
@@ -681,7 +687,19 @@ class TaskListSerializer(serializers.ModelSerializer):
 # =========================================================
 # TASK DETAIL SERIALIZER
 # =========================================================
+def _task_on_time(task):
+    """Batch 47: finished on or before the due date (None when not done or no due date)."""
+    from django.utils import timezone as _tz
+    if not task.completed_at or not task.due_date:
+        return None
+    return _tz.localtime(task.completed_at).date() <= task.due_date
+
+
 class TaskDetailSerializer(serializers.ModelSerializer):
+    on_time = serializers.SerializerMethodField()
+
+    def get_on_time(self, obj):
+        return _task_on_time(obj)
 
     project_details = serializers.SerializerMethodField()
     assigned_to_details = serializers.SerializerMethodField()
@@ -702,6 +720,10 @@ class TaskDetailSerializer(serializers.ModelSerializer):
             "estimated_hours",
             "actual_hours",
             "completed_at",
+            "rating",                   # batch 47
+            "rating_comment",
+            "rated_at",
+            "on_time",
             "is_active",
             "created_by_details",
             "updated_by_details",

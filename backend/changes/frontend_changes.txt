@@ -1,34 +1,25 @@
-BATCH 46 — Employment types, job history, certificates, pre-joining link, scorecards, referral rewards
+BATCH 47 — Performance (goals, reviews, suggested score, task ratings)
 
 1. EMPLOYEE APP  (#E, #RM)
-   CHANGED employees/my-profile/          + employment_type, employment_end_date
-   NEW     employees/my-history/          joined / promotion / transfer / conversion timeline
-   CHANGED leave/types/list/              + employment_types, applies_to_me (hide types where false)
-   NEW     recruitment/interviews/my/     interviews I take (pending scorecards)
-   NEW     recruitment/interview-criteria/list/
-   NEW     recruitment/interviews/scorecard/  {interview_id, scores[{criterion, rating 1-5, comment}], recommendation, result?, feedback?}
-   NEW     recruitment/referrals/my/      programme + people I referred + reward status
-   New notifications: JOB_CHANGE, EMPLOYMENT_ENDING, CERTIFICATE_ISSUED, REFERRAL_REWARD_DUE,
-                      REFERRAL_REWARD_APPROVED / _REJECTED
-   Details: employees/ui_guide.txt, leave/ui_guide.txt, recruitment/ui_guide.txt (batch 46)
+   NEW     performance/my/reviews/  ·  performance/reviews/detail/ {review_id}  ("can" flags; no score for own review)
+   NEW     performance/goals/save/  ·  performance/goals/delete/
+   NEW     performance/reviews/self/ {review_id, rating 1-5, comments, goals[{goal_id, progress}]}
+   NEW #RM performance/reviews/team/  ·  performance/reviews/manager/ {review_id, rating, comments, goals[{goal_id, achievement}]}
+           (the employee's reporting manager, even without a role)
+   NEW     projects/task/rate/ {task_id, rating 1-5, comment}   project heads; DONE tasks
+   CHANGED projects task list / detail / my-tasks: + rating, on_time (detail: rating_comment, rated_at)
+   New notifications: PERFORMANCE_CYCLE_STARTED, SELF_REVIEW_SUBMITTED, REVIEW_FINALIZED, REVIEW_SENT_BACK, TASK_RATED
+   Details: performance/ui_guide.txt (new app)
 
 2. ADMIN WEBSITE  (#A, #perm)
-   CHANGED employees/create|update|list|detail   + employment_type, employment_end_date; list filter employment_type
-   NEW     employees/job-change/  (perm employee.update; JSON or multipart with letter)
-   NEW     employees/history/  ·  employees/ending-soon/
-   NEW     employees/certificate/          returns a PDF file (INTERNSHIP / EXPERIENCE)
-   CHANGED leave/types/create|update      + employment_types (list; empty = everyone)
-   CHANGED payroll/structures/create|update|detail   + apply_pf, apply_esi, apply_pt, apply_lwf
-   NEW     recruitment/applicant/preboarding/send/ {applicant_id}
-   NEW     recruitment/interview-criteria/save/
-   CHANGED recruitment applicant detail: interviews[] + scores, recommendation, scorecard_submitted_at
-   NEW     recruitment/referrals/settings/ · referrals/list/ · referrals/review/
-   Payroll one-time lines: source REFERRAL
-   New notifications: EMPLOYMENT_ENDING, PREBOARDING_SUBMITTED, SCORECARD_SUBMITTED, REFERRAL_REWARD_DUE
-   Details: employees/, payroll/, leave/, recruitment/ ui_guide.txt (batch 46)
+   NEW     performance/settings/  ·  cycles/list|save|activate|close  ·  reviews/list  ·  reviews/finalize
+           ·  reviews/send-back  ·  report/            (all under performance/)
+   New permission codes: performance.manage, performance.view_all, performance.review_team (Access roles screen)
+   New notifications: MANAGER_REVIEW_SUBMITTED
+   Details: performance/admin.txt, performance/ui_guide.txt
 
 3. SUPER ADMIN CONSOLE  (#SU)
    No change.
 
 4. PUBLIC / KIOSK  (#PUB, #KIOSK)
-   NEW     recruitment/preboarding/<token>/   server web page (form + uploads); nothing to build
+   No change.

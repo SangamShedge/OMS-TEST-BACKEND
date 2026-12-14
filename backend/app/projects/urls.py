@@ -27,6 +27,7 @@ from .views import (
     TaskStatusUpdateAPIView,
     TaskDeactivateAPIView,
     MyTasksAPIView,
+    TaskRateAPIView,
 )
 
 # ---------------------------------------------------------------------------
@@ -68,4 +69,5 @@ urlpatterns = [
     path("task/status-update/", TaskStatusUpdateAPIView.as_view(), name="task-status-update"),                                           #E #A  perm: project.manage | project head | assignee
     path("task/deactivate/", TaskDeactivateAPIView.as_view(), name="task-deactivate"),                                                   #E #A  perm: project.manage | project head
     path("task/my-tasks/", MyTasksAPIView.as_view(), name="task-my-tasks"),                                                              #E
+    path("task/rate/", TaskRateAPIView.as_view(), name="task-rate"),  #E #A  project head | project.manage | task creator; not the assignee; DONE only; performance setting task_rating_enabled
 ]

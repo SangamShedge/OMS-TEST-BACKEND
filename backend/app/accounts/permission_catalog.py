@@ -25,6 +25,10 @@ PERMISSIONS = [
     ("employee.approve_change", "Employees", "Approve employees' profile correction requests (stage 1)"),
     ("employee.approve_change_final", "Employees",
      "Final approval of profile correction requests (2-level workflow)"),
+    # Batch 47
+    ("performance.manage", "Performance", "Review cycles, calibration / final ratings, performance settings"),
+    ("performance.view_all", "Performance", "See everyone's goals, reviews and performance reports"),
+    ("performance.review_team", "Performance", "Review own team (goals, manager review)"),
 
     ("attendance.view_self", "Attendance", "View own attendance"),
     ("attendance.view_team", "Attendance", "View team attendance"),
@@ -145,6 +149,7 @@ DEFAULT_ACCESS_ROLES = {
             "loan.view_all", "loan.approve",
             "bonus.view_all", "bonus.approve",
             "employee.approve_change", "employee.approve_change_final",
+            "performance.manage", "performance.view_all",
         ],
     },
     "HR Executive": {
@@ -166,6 +171,7 @@ DEFAULT_ACCESS_ROLES = {
             "worklog.view_team", "worklog.approve",
             "gatepass.view_team", "gatepass.approve", "gatepass.issue",
             "exit.approve",
+            "performance.review_team",
         ],
     },
     "Payroll Manager": {

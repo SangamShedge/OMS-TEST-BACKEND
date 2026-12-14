@@ -2403,3 +2403,61 @@ class MyTasksAPIView(APIView):
             },
             status=status.HTTP_200_OK,
         )
+
+
+# =========================================================
+# BATCH 47: RATE A FINISHED TASK (performance)
+# =========================================================
+class TaskRateAPIView(APIView):
+    """#E #A {task_id, rating 1-5, comment?}: project head, project.manage or whoever created the task; not the
+    assignee. Only DONE tasks, only when performance settings task_rating_enabled. Re-rating replaces it."""
+    permission_classes = [IsAuthenticated]
+
+    @transaction.atomic
+    def post(self, request):
+        def fail(msg, code=status.HTTP_400_BAD_REQUEST, errors=None):
+            body = {"status": False, "message": msg}
+            if errors:
+                body["errors"] = errors
+            return Response(body, status=code)
+
+        organization, err = get_user_organization(request)
+        if err:
+            return err
+        from app.performance.services import get_settings
+        if not get_settings(organization).task_rating_enabled:
+            return fail("Task rating is not turned on for your organization.")
+        task = Task.objects.select_for_update().filter(id=request.data.get("task_id") or 0, organization=organization,
+                                                       is_active=True).select_related("assigned_to",
+                                                                                      "assigned_to__user").first()
+        if task is None:
+            return fail("Task not found.", status.HTTP_404_NOT_FOUND)
+        permission, _p, _a, perr = get_project_permission(request, task.project_id)
+        if perr and task.created_by_id != request.user.id:
+            return perr
+        employee = getattr(request.user, "employee_profile", None)
+        if employee is not None and task.assigned_to_id == employee.id:
+            return fail("You cannot rate your own task.", status.HTTP_403_FORBIDDEN)
+        if permission not in ("ADMIN", "HEAD") and task.created_by_id != request.user.id:
+            return fail("Only the project head or the person who assigned the task can rate it.",
+                        status.HTTP_403_FORBIDDEN)
+        if task.status != "DONE":
+            return fail("Only a finished (DONE) task can be rated.")
+        try:
+            rating = int(request.data.get("rating"))
+            if not 1 <= rating <= 5:
+                raise ValueError
+        except (TypeError, ValueError):
+            return fail("Validation failed.", errors={"rating": ["A rating from 1 to 5."]})
+        task.rating, task.rating_comment = rating, str(request.data.get("comment") or "").strip()[:2000]
+        task.rated_by, task.rated_at = request.user, timezone.now()
+        task.save(update_fields=["rating", "rating_comment", "rated_by", "rated_at", "updated_at"])
+        log_activity(request=request, action="UPDATE", module="PROJECT", object_type="Task", object_id=task.id,
+                     description=f"Task {task.id} rated {rating}/5.")
+        if task.assigned_to and task.assigned_to.user_id:
+            user = task.assigned_to.user
+            transaction.on_commit(lambda: notify(users=[user], event_code="TASK_RATED", title="Your task was rated",
+                                                 body=f"'{task.title}': {rating}/5. {task.rating_comment}".strip(),
+                                                 reference_type="task", reference_id=task.id))
+        return Response({"status": True, "message": "Task rated.",
+                         "data": TaskDetailSerializer(task, context={"request": request}).data})

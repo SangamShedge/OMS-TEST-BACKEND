@@ -1,0 +1,29 @@
+PERFORMANCE (batch 47) — admin side. All POST under performance/.
+
+CODES  performance.manage (HR: settings, cycles, finalise, send back), performance.view_all (all reviews +
+       reports), performance.review_team (managers: their team). HR Manager gets manage + view_all,
+       Department Manager gets review_team (seed_org_access --update-defaults). The employee's own reporting
+       manager can always do the manager review, even without a role.
+
+SETTINGS  settings/ {task_rating_enabled?, default_weights? {goals, tasks, punctuality, worklog} = 100}
+CYCLES    cycles/save/ {cycle_id?, name, period_start, period_end, self_review_due?, manager_review_due?,
+          weights?} (draft; a started cycle: name + due dates only) · cycles/activate/ {cycle_id, employee_ids?}
+          -> one review per active employee, manager = reports_to, employees told · cycles/close/ · cycles/list/
+FLOW      PENDING_SELF (employee: goals + self review) -> PENDING_MANAGER (manager rating, goal achievement %)
+          -> PENDING_HR (suggested score worked out) -> FINAL (reviews/finalize/ {review_id, final_rating?
+          (default manager rating), comments}). reviews/send-back/ {review_id, to SELF|MANAGER, note}.
+          Nobody acts on their own review at the manager / HR steps.
+GOALS     goals/save/ {goal_id? | review_id, title, description?, target?, weight 0-100, progress?, achievement?
+          (manager / HR only), status ACTIVE|ACHIEVED|DROPPED} · goals/delete/. Weights should add up to 100
+          (the reply says the total).
+SCORE     suggested_score 0-5 (advisory) = weighted average of parts with data in the cycle period:
+          goals (weighted achievement %, else progress), tasks (average task rating), punctuality (worked
+          days without late minutes), worklog (worked days with a submitted / verified entry; only when the
+          company uses the work diary). score_breakdown shows each part. Hidden from the employee.
+LISTS     reviews/list/ {cycle_id?, status?, employee_id?, page?} · reviews/detail/ (with "can" flags) ·
+          reviews/team/ (waiting for my manager review) · report/ {cycle_id}: by_status,
+          final_rating_distribution, averages, by_department, rows.
+TASKS     projects/task/rate/ {task_id, rating 1-5, comment?} when task_rating_enabled: project head,
+          project.manage or the task's creator; not the assignee; DONE tasks. Task rows: rating, on_time.
+NOTIFICATIONS  PERFORMANCE_CYCLE_STARTED, SELF_REVIEW_SUBMITTED, MANAGER_REVIEW_SUBMITTED, REVIEW_FINALIZED,
+          REVIEW_SENT_BACK, TASK_RATED.

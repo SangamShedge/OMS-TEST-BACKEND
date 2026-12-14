@@ -151,6 +151,13 @@ class Task(models.Model):
 
     completed_at = models.DateTimeField(null=True, blank=True)
 
+    # Batch 47: optional rating of a finished task (performance setting task_rating_enabled), 1-5.
+    rating = models.PositiveSmallIntegerField(null=True, blank=True)
+    rating_comment = models.TextField(blank=True, default="")
+    rated_by = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, blank=True,
+                                 related_name="+")
+    rated_at = models.DateTimeField(null=True, blank=True)
+
     is_active = models.BooleanField(default=True, db_index=True)
 
     created_by = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, blank=True, related_name="tasks_created")

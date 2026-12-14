@@ -61,6 +61,7 @@ INSTALLED_APPS = [
     "app.platform_support",
     "app.loans",
     "app.bonus",
+    "app.performance",
 ]
 
 # Middleware

@@ -1,0 +1,7 @@
+PERFORMANCE (batch 47) — employee side
+  my/reviews/ my reviews. reviews/detail/ {review_id}: goals, ratings, comments ("can" flags tell what you
+  may do). goals/save/ + goals/delete/ while your self review is open. reviews/self/ {review_id, rating 1-5,
+  comments, goals [{goal_id, progress 0-100}]} (once). After HR finalises you see the final rating.
+  Managers (also reporting managers without a role): reviews/team/, reviews/manager/ {review_id, rating,
+  comments, goals [{goal_id, achievement 0-100}]}.
+  Task ratings: projects/task/rate/ for project heads; your rated tasks show rating and on_time.

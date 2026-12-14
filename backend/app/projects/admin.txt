@@ -1331,3 +1331,7 @@ The organization owner has every code. Codes come from the caller's access role.
   task/*            unchanged: project head / admin. A user with project.manage
                     is ADMIN on every project of the organization (like the owner).
   my-projects/, my-projects-as-head/, my-project-detail/, task/my-tasks/  unchanged (employees)
+
+BATCH 47: task/rate/ {task_id, rating 1-5, comment?} (performance setting task_rating_enabled; project head,
+  project.manage or the task's creator; not the assignee; DONE only). Task list / detail add rating,
+  rating_comment, rated_at (detail) and on_time (finished on or before the due date).

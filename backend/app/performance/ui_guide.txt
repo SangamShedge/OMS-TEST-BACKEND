@@ -1,0 +1,15 @@
+PERFORMANCE (batch 47)
+ADMIN WEBSITE
+  Settings: "Rate finished tasks" switch; default weights (4 numbers adding to 100).
+  Cycles page: create (name, period, due dates, weights), Start (optionally pick employees), Close; table
+  with counts per status. Cycle detail: reviews list with filters, Report tab (distribution bars, averages by
+  department).
+  Review screen (HR): self part, manager part, goals table (weight, progress, achievement), suggested score
+  with breakdown (each part's value + detail), final rating (default = manager rating) + comments,
+  Finalise / Send back.
+EMPLOYEE APP
+  "My reviews": current cycle -> goals (add / edit while open; weights should total 100), self review form
+  (1-5 stars, comments, progress per goal). Show the final rating when status FINAL. Never show a score.
+  Managers: "Team reviews" (reviews/team/) -> manager form (1-5 stars, comments, achievement per goal), then
+  show suggested score read-only. Use the "can" flags from reviews/detail/ to show buttons.
+  Projects: rate button on DONE tasks for project heads (when the setting is on); show rating + on time.
