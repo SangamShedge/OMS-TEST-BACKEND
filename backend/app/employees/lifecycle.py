@@ -208,6 +208,7 @@ def send_end_reminders(days=30, dry_run=False, today=None):
     from app.communications.notification_service import notify
     today = today or timezone.localdate()
     qs = (Employee.objects.filter(is_active=True, employment_status="ACTIVE", employment_end_date__isnull=False,
+                                  organization__is_active=True,                       # batch 50
                                   employment_end_date__lte=today + timedelta(days=max(days, 0)))
           .select_related("organization", "user"))
     count, hr_cache = 0, {}

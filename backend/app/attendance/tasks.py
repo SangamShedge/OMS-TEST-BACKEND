@@ -151,6 +151,7 @@ def flag_stale_attendance_task():
             check_in__isnull=False,
             check_out__isnull=True,
             status="INCOMPLETE",
+            organization__is_active=True,       # batch 50: skip stopped companies
         )
         .order_by("pk")
         .values_list("pk", flat=True)

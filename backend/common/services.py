@@ -37,6 +37,20 @@ def get_user_organization(request):
     count = organization_ids.count()
 
     if count == 0:
+        # Batch 50: the company is suspended / closed -> say so (403) instead of "no membership"
+        from app.accounts.org_status import blocked_message, effective_status, inactive_membership_org
+        stopped = inactive_membership_org(request.user)
+        if stopped is not None:
+            st = effective_status(stopped)
+            return None, Response(
+                {
+                    "status": False,
+                    "message": blocked_message(st),
+                    "data": {"organization_status": {"id": stopped.id, "name": stopped.organization_name,
+                                                     "status": st}},
+                },
+                status=status.HTTP_403_FORBIDDEN,
+            )
         return None, Response(
             {
                 "status": False,

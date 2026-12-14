@@ -50,7 +50,8 @@ def check_eligibility(organization=None, today=None):
     from app.approvals.engine import _users_with_code
     from app.communications.notification_service import notify
     today = today or timezone.localdate()
-    qs = ReferralReward.objects.filter(status="WAITING", eligible_on__lte=today) \
+    qs = ReferralReward.objects.filter(status="WAITING", eligible_on__lte=today,
+                                       organization__is_active=True) \
         .select_related("referred_employee", "referrer", "referrer__user", "organization")
     if organization is not None:
         qs = qs.filter(organization=organization)

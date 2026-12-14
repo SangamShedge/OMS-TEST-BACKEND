@@ -12,6 +12,7 @@ def send_expiry_reminders(days=30, dry_run=False, today=None):
     from app.communications.notification_service import notify
     today = today or timezone.localdate()
     qs = (EmployeeDocument.objects.filter(employee__is_active=True, expiry_date__isnull=False,
+                                          employee__organization__is_active=True,     # batch 50
                                           expiry_date__lte=today + timedelta(days=max(days, 0)))
           .select_related("employee", "employee__user", "employee__organization"))
     count = 0

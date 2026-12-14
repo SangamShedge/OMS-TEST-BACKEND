@@ -129,7 +129,8 @@ def expire_comp_offs(organization=None, today=None):
 
     today = today or timezone.localdate()
     qs = CompOffRequest.objects.filter(status="APPROVED", expiry_processed=False, expires_on__lt=today,
-                                       leave_balance__isnull=False)
+                                       leave_balance__isnull=False,
+                                       organization__is_active=True)             # batch 50: skip stopped companies
     if organization is not None:
         qs = qs.filter(organization=organization)
     total = ZERO

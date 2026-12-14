@@ -315,16 +315,24 @@ class OrganizationSerializer(serializers.ModelSerializer):
             "created_by",
             "updated_by",
             "is_active",
+            "status",
+            "status_reason",
+            "status_changed_at",
             "created_at",
             "updated_at",
         ]
 
+        # Batch 50: is_active / status change only through the status flow (accounts/org_status.py).
         read_only_fields = [
             "id",
             "organization_code",
             "owner",
             "created_by",
             "updated_by",
+            "is_active",
+            "status",
+            "status_reason",
+            "status_changed_at",
             "created_at",
             "updated_at",
         ]

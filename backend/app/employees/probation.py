@@ -14,6 +14,7 @@ def send_probation_reminders(today=None):
     today = today or timezone.localdate()
     due = Employee.objects.filter(
         is_active=True, confirmation_status="ON_PROBATION", probation_end_date__isnull=False,
+        organization__is_active=True,                                  # batch 50: skip stopped companies
         probation_end_date__lte=today + timedelta(days=REMIND_DAYS_BEFORE),
     ).select_related("organization", "reports_to__user")
     sent = 0

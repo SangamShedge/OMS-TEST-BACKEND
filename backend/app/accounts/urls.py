@@ -8,6 +8,9 @@ from .views import (
     RoleCreateAPIView, RoleListAPIView, RoleDetailAPIView, RoleUpdateAPIView, RoleDeleteAPIView,
     OrganizationCreateAPIView, OrganizationListAPIView, OrganizationDetailAPIView,
     OrganizationUpdateAPIView, OrganizationDeactivateAPIView,
+    OrganizationStatusAPIView, OrganizationStatusRequestAPIView, OrganizationStatusRequestCancelAPIView,
+    SuOrganizationStatusRequestListAPIView, SuOrganizationStatusRequestReviewAPIView, SuOrganizationSetStatusAPIView,
+    SuOrganizationStatusHistoryAPIView,
     OrganizationAssignOwnerAPIView, OrganizationAssignUserAPIView, MyOrganizationsAPIView,
     DatabaseBackupCreateAPIView, DatabaseBackupListAPIView, DatabaseBackupDownloadAPIView, DatabaseBackupRestoreAPIView,
 )
@@ -59,7 +62,15 @@ urlpatterns = [
     path("organization/list/", OrganizationListAPIView.as_view()),                   #E #A #SU
     path("organization/detail/", OrganizationDetailAPIView.as_view()),               #E #A #SU
     path("organization/update/", OrganizationUpdateAPIView.as_view()),               #A
-    path("organization/deactivate/", OrganizationDeactivateAPIView.as_view()),       #A
+    path("organization/deactivate/", OrganizationDeactivateAPIView.as_view()),       #A  batch 50: sends a DEACTIVATE request (reason)
+    # Batch 50: company status (suspend / close / reactivate)
+    path("organization/status/", OrganizationStatusAPIView.as_view()),                          #A  owner (works while suspended)
+    path("organization/status-request/", OrganizationStatusRequestAPIView.as_view()),           #A  owner
+    path("organization/status-request/cancel/", OrganizationStatusRequestCancelAPIView.as_view()),  #A  owner
+    path("organization/su/status-requests/", SuOrganizationStatusRequestListAPIView.as_view()),         #SU
+    path("organization/su/status-requests/review/", SuOrganizationStatusRequestReviewAPIView.as_view()),  #SU
+    path("organization/su/set-status/", SuOrganizationSetStatusAPIView.as_view()),                     #SU
+    path("organization/su/status-history/", SuOrganizationStatusHistoryAPIView.as_view()),             #SU
 
     path("organization/assign-owner/", OrganizationAssignOwnerAPIView.as_view()),    #SU
     path("organization/assign-user/", OrganizationAssignUserAPIView.as_view()),      #A #SU

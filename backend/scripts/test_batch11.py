@@ -180,7 +180,8 @@ def run():
     s, b = post(C["hr"], "reports/receivables/", RNG)
     check("receivables need payment.manage", s == 403, s)
     s, b = post(C["owner"], "reports/receivables/", RNG)
-    row = b["data"]["rows"][0] if s == 200 and b["data"]["rows"] else {}
+    # the advance row (the overdue instalment is "today - 75 days" and can also fall in October)
+    row = next((r for r in (b["data"]["rows"] if s == 200 else []) if r.get("payment_type") == "Advance"), {})
     check("receivables due in October with last payment + collected in period",
           s == 200 and row.get("outstanding") == 40000.0 and row.get("last_payment_date") == "2026-10-12"
           and b["data"]["summary"]["collected_in_period"] == 60000.0, b.get("data"))

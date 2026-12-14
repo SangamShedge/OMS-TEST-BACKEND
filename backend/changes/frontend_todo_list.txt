@@ -213,3 +213,43 @@ FIX 49b — Income tax slabs (backend only)
 
 4. PUBLIC / KIOSK  (#PUB, #KIOSK)
    No change.
+
+
+BATCH 50 — Company status: deactivate / close requests, super admin review, suspend / reactivate
+
+   1. EMPLOYEE APP  (#E, #RM)
+      CHANGED accounts/login/          403 when the company is suspended / closed (not for its owner):
+                                       "Your company account is deactivated|closed. Contact your administrator."
+                                       + data.organization_status {id, name, status} -> show on the sign-in screen
+      CHANGED accounts/refresh-token/  403 in the same case -> sign out
+      CHANGED any company endpoint     403 + data.organization_status (was 404 "No active organization membership")
+                                       -> sign out with the message
+      CHANGED accounts/my-profile/     + organization_status {id, name, status ACTIVE|SUSPENDED|CLOSED, reason,
+                                       changed_at, is_owner, message, open_request}
+      New notification: ORGANIZATION_REACTIVATED
+      Details: accounts/employee.txt, accounts/ui_guide.txt (batch 50)
+   
+   2. ADMIN WEBSITE  (#A, #perm)   — owner only
+      NEW     accounts/organization/status/                 status card, impact, open request, history, can_request
+      NEW     accounts/organization/status-request/         {request_type DEACTIVATE|CLOSE|REACTIVATE, reason,
+                                                             effective_date?, document?} (multipart for the document)
+      NEW     accounts/organization/status-request/cancel/  {request_id}
+      CHANGED accounts/organization/deactivate/            now needs reason; sends a request (201), does not switch off
+      CHANGED accounts/organization/update/                is_active / status can no longer be changed (read-only)
+      CHANGED organization rows                            + status, status_reason, status_changed_at
+      Owner signed in while stopped: show the "Company suspended / closed" page + "Request reactivation"
+      New notifications: ORGANIZATION_REQUEST_REVIEWED, ORGANIZATION_STATUS_CHANGED
+      Details: accounts/admin.txt, accounts/ui_guide.txt (batch 50)
+   
+   3. SUPER ADMIN CONSOLE  (#SU)
+      NEW     accounts/organization/su/status-requests/          queue (filters, page)
+      NEW     accounts/organization/su/status-requests/review/   {request_id, approve, review_note}
+      NEW     accounts/organization/su/set-status/               {organization_id, status, reason}
+      NEW     accounts/organization/su/status-history/           {organization_id}
+      CHANGED accounts/organization/list/    {status: ACTIVE|SUSPENDED|CLOSED|ALL, q?} for the super admin
+      CHANGED accounts/organization/detail/  super admin can open suspended / closed companies
+      New notification: ORGANIZATION_STATUS_REQUESTED
+      Details: accounts/super-admin.txt (batch 50)
+   
+   4. PUBLIC / KIOSK  (#PUB, #KIOSK)
+      No change.

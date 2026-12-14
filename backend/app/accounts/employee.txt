@@ -664,3 +664,8 @@ BATCH 32: accounts/my-profile gains "reporting_manager": {"enabled", "reach", "i
 "direct_reports", "team_size", "pending_approvals", "rm_permissions"}. is_reporting_manager true = you have
 people reporting to you and may approve their first-step requests (Team approvals). "permissions" is
 unchanged (role codes only).
+
+BATCH 50: if your company is suspended / closed, sign-in answers 403 "Your company account is deactivated
+(closed). Contact your administrator." (data.organization_status). Show that message on the sign-in screen.
+Already signed in: company endpoints answer 403 with the same message -> sign out to the sign-in screen.
+Notification ORGANIZATION_REACTIVATED when it is active again.

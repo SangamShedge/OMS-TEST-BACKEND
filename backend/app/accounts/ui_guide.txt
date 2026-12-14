@@ -47,3 +47,15 @@ BATCH 32
   - Use my-profile "reporting_manager.is_reporting_manager" to show the manager section (Team approvals,
     My team, badge from pending_approvals). Do not add rm_permissions to the role permission checks of
     admin screens: they apply only to endpoints tagged #RM.
+
+BATCH 50 — COMPANY STATUS
+  - Sign-in screen (app + website): 403 with data.organization_status -> show the message (not "wrong
+    password"). Any company endpoint answering 403 with data.organization_status -> sign out with that message.
+  - Admin website, Settings > Company: "Company status" card from organization/status/ (status chip, impact
+    numbers, open request with Cancel, history). Buttons from can_request: "Request deactivation",
+    "Request closure" (form: reason, optional effective date, optional document; explain "data is kept,
+    N employees lose access"). Replace the old "Deactivate company" button with this request form.
+  - Owner signed in while suspended / closed (my-profile organization_status.status != ACTIVE, is_owner true):
+    show only a "Company suspended / closed" page with the reason and "Request reactivation".
+  - Super admin console: "Company requests" queue (approve / reject with note, document link), company list
+    filter by status, company page with Suspend / Close / Reactivate (reason) and the status history.

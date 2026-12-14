@@ -117,6 +117,14 @@ class Organization(models.Model):
 
     # Status and timestamps
     is_active = models.BooleanField(default=True)
+    # Batch 50: ACTIVE / SUSPENDED / CLOSED (is_active is kept in step: True only when ACTIVE).
+    # Changed by the super admin (directly or by approving the owner's request); see org_status.py.
+    STATUS_CHOICES = [("ACTIVE", "Active"), ("SUSPENDED", "Suspended"), ("CLOSED", "Closed")]
+    status = models.CharField(max_length=10, choices=STATUS_CHOICES, default="ACTIVE", db_index=True)
+    status_reason = models.TextField(blank=True, default="")
+    status_changed_at = models.DateTimeField(null=True, blank=True)
+    status_changed_by = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True,
+                                          blank=True, related_name="+")
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
 
@@ -266,3 +274,49 @@ class AccessRolePermission(models.Model):
 
     def __str__(self):
         return f"{self.access_role.name} - {self.permission.code}"
+
+
+class OrganizationStatusRequest(models.Model):
+    """Batch 50: the owner asks the super admin to suspend (DEACTIVATE), close (CLOSE) or reopen (REACTIVATE)
+    the company. PENDING -> APPROVED (applied now, or on effective_date) | REJECTED | CANCELLED."""
+
+    TYPE_CHOICES = [("DEACTIVATE", "Deactivate (suspend)"), ("CLOSE", "Close"), ("REACTIVATE", "Reactivate")]
+    STATUS_CHOICES = [("PENDING", "Pending"), ("APPROVED", "Approved"), ("REJECTED", "Rejected"),
+                      ("CANCELLED", "Cancelled")]
+
+    organization = models.ForeignKey(Organization, on_delete=models.CASCADE, related_name="status_requests")
+    request_type = models.CharField(max_length=12, choices=TYPE_CHOICES)
+    reason = models.TextField()
+    document = models.FileField(upload_to="organizations/status_requests/", max_length=500, null=True, blank=True)
+    effective_date = models.DateField(null=True, blank=True)
+    status = models.CharField(max_length=10, choices=STATUS_CHOICES, default="PENDING", db_index=True)
+    requested_by = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True,
+                                     related_name="+")
+    reviewed_by = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, blank=True,
+                                    related_name="+")
+    review_note = models.TextField(blank=True, default="")
+    reviewed_at = models.DateTimeField(null=True, blank=True)
+    applied_at = models.DateTimeField(null=True, blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        db_table = "organization_status_requests"
+        ordering = ["-created_at", "-id"]
+
+
+class OrganizationStatusLog(models.Model):
+    """Batch 50: every status change of a company (who, from, to, why)."""
+
+    organization = models.ForeignKey(Organization, on_delete=models.CASCADE, related_name="status_logs")
+    from_status = models.CharField(max_length=10)
+    to_status = models.CharField(max_length=10)
+    reason = models.TextField(blank=True, default="")
+    request = models.ForeignKey(OrganizationStatusRequest, on_delete=models.SET_NULL, null=True, blank=True,
+                                related_name="+")
+    changed_by = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, blank=True,
+                                   related_name="+")
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        db_table = "organization_status_logs"
+        ordering = ["-created_at", "-id"]

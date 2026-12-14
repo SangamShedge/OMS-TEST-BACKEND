@@ -793,3 +793,15 @@ SECTION — ORGANIZATION ACCESS SETUP (batch 1)
 
   Super admin has no access inside organizations through access roles;
   the organization owner manages access roles.
+
+BATCH 50 — COMPANY STATUS
+POST organization/su/status-requests/          {status?, request_type?, organization_id?, page?, page_size?}
+  rows = request row + organization {id, name, status, owner_name, owner_email}
+POST organization/su/status-requests/review/   {request_id, approve true|false, review_note (required to reject)}
+  approve: applied now, or on effective_date by the daily task ("Approved; it applies on ...").
+POST organization/su/set-status/               {organization_id, status ACTIVE|SUSPENDED|CLOSED, reason (5-2000)}
+  applies now (e.g. non-payment, misuse, reopening); open requests of that company are cancelled.
+POST organization/su/status-history/           {organization_id} -> status, impact, history [50], requests [50]
+CHANGED organization/list/    super admin may send {status: ACTIVE|SUSPENDED|CLOSED|ALL, q?}; without status the
+                              list is as before (active only). Rows + status, status_reason, status_changed_at.
+CHANGED organization/detail/  super admin can open suspended / closed companies.

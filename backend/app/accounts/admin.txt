@@ -684,3 +684,36 @@ BATCH 45: my-profile/update/ — a user with an active employee profile can no l
 BATCH 49: new permission code engagement.manage (group "Engagement": polls / surveys, recognition settings and
   moderation), added to the HR Manager default role. Existing companies: python manage.py seed_org_access
   --update-defaults.
+
+BATCH 50 — COMPANY STATUS (suspend / close / reactivate)
+Status: ACTIVE | SUSPENDED | CLOSED (organization.status; is_active true only when ACTIVE). Data is never
+deleted: a CLOSED company keeps all records and the super admin can reactivate it.
+The owner cannot switch the company off directly any more:
+  organization/update/      is_active / status / status_reason are read-only now (ignored if sent).
+  organization/deactivate/  CHANGED: {id, reason (10-2000), effective_date?, document?} -> 201, sends a DEACTIVATE
+                            request (company stays active until the super admin approves). Without reason -> 400.
+Owner endpoints (owner only; work while the company is suspended / closed; organization_id when he owns several):
+POST organization/status/                {organization_id?}
+  -> {id, name, status, reason, changed_at, is_owner, message, open_request (request row | null),
+      impact {active_employees, people_with_login}, requests [last 10], history [last 20 changes],
+      can_request ["DEACTIVATE","CLOSE"] (active) | ["REACTIVATE"] (stopped) | [] (a request is open)}
+POST organization/status-request/        {organization_id?, request_type DEACTIVATE|CLOSE|REACTIVATE,
+                                          reason (10-2000), effective_date? (today..+90 days; not for REACTIVATE),
+                                          document? (PDF / JPG / PNG, 10 MB)}  JSON or multipart -> 201
+  one open request at a time; DEACTIVATE / CLOSE only while ACTIVE, REACTIVATE only while stopped.
+POST organization/status-request/cancel/ {request_id}  pending (or approved, not applied yet)
+  request row: {id, request_type, request_type_label, reason, document (url), effective_date, status
+                PENDING|APPROVED|REJECTED|CANCELLED, requested_by_name, review_note, reviewed_by_name, reviewed_at,
+                applied_at, created_at}
+While SUSPENDED / CLOSED:
+  - sign-in: the owner can sign in; everybody else -> 403 "Your company account is deactivated|closed. Contact
+    your administrator." with data.organization_status {id, name, status}. refresh-token also 403.
+  - every company endpoint -> 403 with the same message (instead of 404 "No active organization membership").
+  - accounts/my-profile/: + organization_status {id, name, status, reason, changed_at, is_owner, message,
+    open_request} (also when ACTIVE; null when the user has no company).
+  - scheduled jobs skip the company (auto absent, stale sessions, punch / probation / document / contract-end
+    reminders, comp-off expiry, referral rewards).
+Notifications: ORGANIZATION_STATUS_REQUESTED (super admins), ORGANIZATION_REQUEST_REVIEWED (owner),
+  ORGANIZATION_STATUS_CHANGED (owner, when stopped), ORGANIZATION_REACTIVATED (everyone with a login).
+Celery beat: "apply-organization-status": app.accounts.tasks.apply_organization_status_task, daily 00:15
+  (approved requests with an effective date).

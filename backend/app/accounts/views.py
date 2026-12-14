@@ -312,6 +312,24 @@ class LoginAPIView(APIView):
                 status=status.HTTP_403_FORBIDDEN,
             )
 
+        # Batch 50: people of a suspended / closed company (not its owner) cannot sign in.
+        from .org_status import effective_status, sign_in_block
+        blocked = sign_in_block(authenticated_user)
+        if blocked:
+            message, org = blocked
+            log_activity(request=request, user=authenticated_user, action="LOGIN_FAILED", module="AUTH",
+                         object_type="User", object_id=authenticated_user.id,
+                         description=f"Failed sign-in for '{authenticated_user.username}': company not active.")
+            return Response(
+                {
+                    "status": False,
+                    "message": message,
+                    "data": {"organization_status": {"id": org.id, "name": org.organization_name,
+                                                     "status": effective_status(org)}},
+                },
+                status=status.HTTP_403_FORBIDDEN,
+            )
+
         refresh = RefreshToken.for_user(authenticated_user)
 
         log_activity(
@@ -369,6 +387,16 @@ class RefreshTokenAPIView(APIView):
                     "message": "User not found or inactive.",
                     "data": None
                 }, status=status.HTTP_401_UNAUTHORIZED)
+
+            # Batch 50: stopped company -> no new tokens (except its owner)
+            from .org_status import sign_in_block
+            blocked = sign_in_block(user)
+            if blocked:
+                return Response({
+                    "status": False,
+                    "message": blocked[0],
+                    "data": None
+                }, status=status.HTTP_403_FORBIDDEN)
 
             # Generate new access token
             access_token = str(refresh.access_token)
@@ -638,6 +666,13 @@ def build_access_profile(request, user):
     }
 
     organization, error = get_user_organization(request)
+    # Batch 50: company status (ACTIVE / SUSPENDED / CLOSED) for the screen to show
+    from .org_status import inactive_membership_org, status_brief
+    if organization is not None:
+        profile["organization_status"] = status_brief(organization, user)
+    else:
+        stopped = inactive_membership_org(user)
+        profile["organization_status"] = status_brief(stopped, user) if stopped else None
     if error or organization is None:
         return profile
 
@@ -1463,6 +1498,13 @@ class OrganizationListAPIView(APIView):
     def post(self, request):
         organizations = Organization.objects.filter(is_active=True)
 
+        # Batch 50: super admin {status: ACTIVE | SUSPENDED | CLOSED | ALL, q?} (default: active only, as before)
+        if is_super_admin(request.user) and request.data.get("status"):
+            from .org_status import org_filter
+            want = str(request.data.get("status")).upper()
+            organizations = org_filter(Organization.objects.all(), None if want == "ALL" else want,
+                                       request.data.get("q"))
+
         if not is_super_admin(request.user):
             organizations = organizations.filter(
                 Q(owner=request.user)
@@ -1506,6 +1548,9 @@ class OrganizationDetailAPIView(APIView):
             )
 
         organizations = Organization.objects.filter(is_active=True)
+
+        if is_super_admin(request.user):
+            organizations = Organization.objects.all()        # batch 50: suspended / closed too
 
         if not is_super_admin(request.user):
             organizations = organizations.filter(
@@ -2055,66 +2100,32 @@ class OrganizationUpdateAPIView(APIView):
 
 
 class OrganizationDeactivateAPIView(APIView):
+    """#A Batch 50: no longer switches the company off. It sends a DEACTIVATE request to the super admin
+    {id, reason, effective_date?, document?} (same as organization/status-request/ with request_type DEACTIVATE)."""
     permission_classes = [IsAuthenticated]
 
     def post(self, request):
+        from . import org_status as svc
         organization_id = request.data.get("id")
-
         if not organization_id:
-            return Response(
-                {
-                    "status": False,
-                    "message": "Organization id is required.",
-                    "data": None,
-                },
-                status=status.HTTP_400_BAD_REQUEST,
-            )
-
+            return Response({"status": False, "message": "Organization id is required.", "data": None},
+                            status=status.HTTP_400_BAD_REQUEST)
+        organization = Organization.objects.filter(id=organization_id, owner=request.user, is_active=True).first()
+        if organization is None:
+            return Response({"status": False, "message": "Organization not found or already inactive.", "data": None},
+                            status=status.HTTP_404_NOT_FOUND)
+        data = {"request_type": "DEACTIVATE", "reason": request.data.get("reason"),
+                "effective_date": request.data.get("effective_date")}
         try:
-            organization = Organization.objects.get(
-                id=organization_id,
-                owner=request.user,
-                is_active=True,
-            )
-        except Organization.DoesNotExist:
-            return Response(
-                {
-                    "status": False,
-                    "message": "Organization not found or already inactive.",
-                    "data": None,
-                },
-                status=status.HTTP_404_NOT_FOUND,
-            )
-
-        old_data = OrganizationSerializer(organization).data.copy()
-
-        organization.is_active = False
-        organization.updated_by = request.user
-        organization.save(
-            update_fields=["is_active", "updated_by", "updated_at"]
-        )
-
-        log_activity(
-            request=request,
-            action="DELETE",
-            module="ORGANIZATION",
-            object_type="Organization",
-            object_id=organization.id,
-            description=(
-                f"Organization '{organization.organization_name}' deactivated."
-            ),
-            old_data=old_data,
-            new_data=OrganizationSerializer(organization).data,
-        )
-
-        return Response(
-            {
-                "status": True,
-                "message": "Organization deactivated successfully.",
-                "data": None,
-            },
-            status=status.HTTP_200_OK,
-        )
+            req = svc.create_request(organization, request.user, data, request.FILES.get("document"))
+        except svc.StatusError as exc:
+            return Response({"status": False, "message": str(exc), "errors": exc.errors, "data": None},
+                            status=exc.http_status)
+        svc.notify_super_admins(req)
+        log_activity(request=request, action="CREATE", module="ORGANIZATION", object_type="OrganizationStatusRequest",
+                     object_id=req.id, description=f"Deactivation of '{organization.organization_name}' requested.")
+        return Response({"status": True, "message": "Deactivation request sent to the platform admin.",
+                         "data": svc.request_row(req)}, status=status.HTTP_201_CREATED)
 
 
 # ----------------------------------------------------------------------
@@ -2676,3 +2687,205 @@ class LogoutAllAPIView(APIView):
 # Batch 32: lets my-profile count the team approvals a reporting manager may act on.
 from common.permissions import RM_ELIGIBLE_CODES as _RM_CODES  # noqa: E402
 MyProfileAPIView.rm_codes = tuple(sorted(_RM_CODES))
+
+
+# =========================================================
+# BATCH 50: COMPANY STATUS (suspend / close / reactivate)
+#   #A  organization/status/                    owner: status, open request, history, impact
+#   #A  organization/status-request/            owner: DEACTIVATE | CLOSE | REACTIVATE request
+#   #A  organization/status-request/cancel/     owner
+#   #SU organization/su/status-requests/        list
+#   #SU organization/su/status-requests/review/ approve / reject
+#   #SU organization/su/set-status/             suspend / close / reactivate directly
+#   #SU organization/su/status-history/         one company's log + requests
+# Owner endpoints work while the company is suspended / closed (they look the company up by owner).
+# =========================================================
+
+class _OrgStatusBase(APIView):
+    permission_classes = [IsAuthenticated]
+
+    @staticmethod
+    def ok(message, data=None, http_status=status.HTTP_200_OK):
+        return Response({"status": True, "message": message, "data": data}, status=http_status)
+
+    @staticmethod
+    def fail(message, errors=None, http_status=status.HTTP_400_BAD_REQUEST):
+        body = {"status": False, "message": message, "data": None}
+        if errors:
+            body["errors"] = errors
+        return Response(body, status=http_status)
+
+    def owned(self, request):
+        from .org_status import owned_org
+        org = owned_org(request.user, request.data.get("organization_id"))
+        if org is None:
+            return None, self.fail("Only the company owner can do this (send organization_id if you own several).",
+                                   http_status=status.HTTP_403_FORBIDDEN)
+        return org, None
+
+    def su(self, request):
+        if not is_super_admin(request.user):
+            return self.fail("Only the super admin can do this.", http_status=status.HTTP_403_FORBIDDEN)
+        return None
+
+
+class OrganizationStatusAPIView(_OrgStatusBase):
+    """#A owner {organization_id?}"""
+
+    def post(self, request):
+        from . import org_status as svc
+        org, err = self.owned(request)
+        if err:
+            return err
+        data = svc.status_brief(org, request.user)
+        data["impact"] = svc.impact(org)
+        data["requests"] = [svc.request_row(r) for r in org.status_requests.select_related(
+            "requested_by", "reviewed_by")[:10]]
+        data["history"] = [svc.log_row(l) for l in org.status_logs.select_related("changed_by")[:20]]
+        data["can_request"] = (["REACTIVATE"] if data["status"] != "ACTIVE" else ["DEACTIVATE", "CLOSE"]) \
+            if data["open_request"] is None else []
+        return self.ok("Company status fetched successfully.", data)
+
+
+class OrganizationStatusRequestAPIView(_OrgStatusBase):
+    """#A owner {organization_id?, request_type DEACTIVATE|CLOSE|REACTIVATE, reason, effective_date?, document?}
+    JSON or multipart."""
+
+    def post(self, request):
+        from . import org_status as svc
+        org, err = self.owned(request)
+        if err:
+            return err
+        try:
+            req = svc.create_request(org, request.user, request.data, request.FILES.get("document"))
+        except svc.StatusError as exc:
+            return self.fail(str(exc), exc.errors, exc.http_status)
+        svc.notify_super_admins(req)
+        log_activity(request=request, action="CREATE", module="ORGANIZATION", object_type="OrganizationStatusRequest",
+                     object_id=req.id, description=f"{req.get_request_type_display()} of '{org.organization_name}' "
+                                                   f"requested.")
+        return self.ok("Request sent to the platform admin.", svc.request_row(req), status.HTTP_201_CREATED)
+
+
+class OrganizationStatusRequestCancelAPIView(_OrgStatusBase):
+    """#A owner {request_id} while PENDING (or approved but not applied yet)."""
+
+    def post(self, request):
+        from . import org_status as svc
+        from .models import OrganizationStatusRequest
+        req = OrganizationStatusRequest.objects.filter(id=request.data.get("request_id") or 0,
+                                                       organization__owner=request.user).first()
+        if req is None:
+            return self.fail("Request not found.", http_status=status.HTTP_404_NOT_FOUND)
+        if not (req.status == "PENDING" or (req.status == "APPROVED" and req.applied_at is None)):
+            return self.fail("This request can no longer be cancelled.")
+        req.status = "CANCELLED"
+        req.save(update_fields=["status"])
+        return self.ok("Request cancelled.", svc.request_row(req))
+
+
+class SuOrganizationStatusRequestListAPIView(_OrgStatusBase):
+    """#SU {status? PENDING|APPROVED|REJECTED|CANCELLED, request_type?, organization_id?, page?, page_size?}"""
+
+    def post(self, request):
+        if (err := self.su(request)):
+            return err
+        from common.pagination import PaginationError, paginate
+
+        from . import org_status as svc
+        from .models import OrganizationStatusRequest
+        qs = OrganizationStatusRequest.objects.select_related("organization", "organization__owner",
+                                                               "requested_by", "reviewed_by")
+        d = request.data
+        if d.get("status"):
+            qs = qs.filter(status=str(d.get("status")).upper())
+        if d.get("request_type"):
+            qs = qs.filter(request_type=str(d.get("request_type")).upper())
+        if d.get("organization_id"):
+            qs = qs.filter(organization_id=d.get("organization_id"))
+        try:
+            rows, pagination = paginate(request, qs)
+        except PaginationError as exc:
+            return self.fail(str(exc))
+        if pagination is None:
+            rows = rows[:200]
+        body = self.ok("Status requests fetched successfully.", [svc.request_row(r, with_org=True) for r in rows])
+        if pagination:
+            body.data["pagination"] = pagination
+        return body
+
+
+class SuOrganizationStatusRequestReviewAPIView(_OrgStatusBase):
+    """#SU {request_id, approve true|false, review_note (needed to reject)}"""
+
+    def post(self, request):
+        if (err := self.su(request)):
+            return err
+        from . import org_status as svc
+        from .models import OrganizationStatusRequest
+        req = OrganizationStatusRequest.objects.select_related("organization").filter(
+            id=request.data.get("request_id") or 0).first()
+        if req is None:
+            return self.fail("Request not found.", http_status=status.HTTP_404_NOT_FOUND)
+        approve = str(request.data.get("approve")).lower() in ("1", "true", "yes")
+        try:
+            with transaction.atomic():
+                req, applied = svc.review(req, request.user, approve, request.data.get("review_note"))
+        except svc.StatusError as exc:
+            return self.fail(str(exc), exc.errors, exc.http_status)
+        log_activity(request=request, action="UPDATE", module="ORGANIZATION", object_type="OrganizationStatusRequest",
+                     object_id=req.id, description=f"{req.get_request_type_display()} request for "
+                                                   f"'{req.organization.organization_name}' {req.status.lower()}.")
+        msg = ("Approved and applied." if applied else
+               f"Approved; it applies on {req.effective_date:%d %b %Y}." if approve else "Rejected.")
+        return self.ok(msg, svc.request_row(req, with_org=True))
+
+
+class SuOrganizationSetStatusAPIView(_OrgStatusBase):
+    """#SU {organization_id, status ACTIVE|SUSPENDED|CLOSED, reason} — applies now."""
+
+    def post(self, request):
+        if (err := self.su(request)):
+            return err
+        from . import org_status as svc
+        org = Organization.objects.filter(id=request.data.get("organization_id") or 0).first()
+        if org is None:
+            return self.fail("Organization not found.", http_status=status.HTTP_404_NOT_FOUND)
+        to = str(request.data.get("status") or "").upper()
+        reason = str(request.data.get("reason") or "").strip()
+        errors = {}
+        if to not in ("ACTIVE", "SUSPENDED", "CLOSED"):
+            errors["status"] = ["ACTIVE, SUSPENDED or CLOSED."]
+        if not 5 <= len(reason) <= 2000:
+            errors["reason"] = ["5-2000 characters."]
+        if errors:
+            return self.fail("Validation failed.", errors)
+        try:
+            svc.apply(org, to, reason, request.user)
+        except svc.StatusError as exc:
+            return self.fail(str(exc), exc.errors, exc.http_status)
+        # an open request that this change makes pointless is closed
+        org.status_requests.filter(status="PENDING").update(
+            status="CANCELLED", review_note="Closed: the platform admin changed the status directly.")
+        org.refresh_from_db()
+        log_activity(request=request, action="UPDATE", module="ORGANIZATION", object_type="Organization",
+                     object_id=org.id, description=f"'{org.organization_name}' set to {to}: {reason[:200]}")
+        return self.ok(f"Company is now {svc.LABEL[to]}.", svc.status_brief(org))
+
+
+class SuOrganizationStatusHistoryAPIView(_OrgStatusBase):
+    """#SU {organization_id} status, impact, history, requests."""
+
+    def post(self, request):
+        if (err := self.su(request)):
+            return err
+        from . import org_status as svc
+        org = Organization.objects.filter(id=request.data.get("organization_id") or 0).first()
+        if org is None:
+            return self.fail("Organization not found.", http_status=status.HTTP_404_NOT_FOUND)
+        data = svc.status_brief(org)
+        data["impact"] = svc.impact(org)
+        data["history"] = [svc.log_row(l) for l in org.status_logs.select_related("changed_by")[:50]]
+        data["requests"] = [svc.request_row(r) for r in org.status_requests.select_related(
+            "requested_by", "reviewed_by")[:50]]
+        return self.ok("Company status history fetched successfully.", data)
