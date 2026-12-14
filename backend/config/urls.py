@@ -62,4 +62,5 @@ urlpatterns = [
     path("bonus/", include("app.bonus.urls")),
     path("audit/", include("app.audit.urls")),
     path("performance/", include("app.performance.urls")),
+    path("storage/", include("app.storage_manager.urls")),
 ]

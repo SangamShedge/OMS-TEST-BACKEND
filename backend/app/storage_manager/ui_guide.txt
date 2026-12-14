@@ -1,0 +1,21 @@
+STORAGE MANAGEMENT (batch 48) — super admin console, menu "Storage"
+  1. Usage page (su/usage/)
+     - Cards: total size, total files, orphan size, last scan time + "Refresh now" (su/usage/refresh/; show
+       "Scanning..." while data.running is not null and poll su/usage/ every 30 s).
+     - Donut / bar by category (deletable ones marked "can be cleaned", others "kept").
+     - Table by company (name, size, files), sortable; trend line from history.
+     - Empty state when latest is null: "No scan yet — Refresh now".
+  2. Policies page (su/policies/)
+     - One row per category: switch (enabled), number field (days, or "keep last N backups" when unit is
+       "backups"), rule text under the label, last run (date + files), "Reset to default" (default_value).
+     - Save sends only changed rows. Show the 400 errors next to the row.
+  3. Clean now (dialog from a category row or the usage page)
+     - Pick category, "older than N days" (or keep last N), optional company -> su/cleanup/preview/ -> show
+       "N files, about X will be freed" + by company + sample names.
+     - Confirm button (red) -> su/cleanup/run/ with confirm: true -> toast "Cleanup started", go to the log.
+  4. Orphan files (su/orphans/)
+     - Size, files, by folder, sample names, the note text. "Delete orphan files" (confirm dialog) ->
+       su/orphans/delete/ {confirm: true}.
+  5. Log (su/logs/) — table with filters run type / category / status; chips AUTO grey, MANUAL blue,
+     ORPHAN purple; RUNNING spinner, FAILED red with error tooltip; "~" before the size when bytes_estimated.
+Company apps: a file field that is null where a file used to be -> show "File removed (storage policy)".

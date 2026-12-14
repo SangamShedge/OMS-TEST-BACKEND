@@ -1,0 +1,78 @@
+STORAGE MANAGEMENT (batch 48) — super admin only
+================================================
+Base: /storage/   All POST, JSON, envelope {status, message, data, errors?}.
+Only user.is_superuser; anybody else gets 403 "Only the super admin can manage storage."
+Companies never see these endpoints.
+
+CATEGORIES (by S3 folder)
+  Deletable (policy on/off + days; "clean now"):
+    ATTENDANCE_SELFIES        attendance/selfies/          on, 60 days   by work date; kept while that day is inside a
+                                                                         payroll run still DRAFT / GENERATED or has a
+                                                                         PENDING attendance correction
+    CHAT_FILES                projects/chat/attachments/   on, 180 days  message text stays
+    VISITOR_PHOTOS            visitors/photos/             on, 90 days   visit created N days ago
+    HELPDESK_FILES            helpdesk/attachments/        on, 180 days  ticket CLOSED N days ago (ticket + comments)
+    SUPPORT_FILES             platform_support/            on, 180 days  platform ticket CLOSED N days ago
+    DB_BACKUPS                database_backups/            on, keep last 7 backups (older row + file deleted)
+    REJECTED_APPLICANT_FILES  recruitment/documents/       off, 180 days applicant REJECTED, last update N days ago
+    WORKLOG_FILES             worklog/                     off, 365 days
+    SOCIAL_MEDIA_FILES        social_media/                off, 90 days  post PUBLISHED, last update N days ago
+  Never deleted (usage only): EMPLOYEE_FILES, EXPENSE_FILES, PAYMENT_FILES, PROJECT_DOCUMENTS, CLIENT_FILES,
+    TAX_PROOFS, ANNOUNCEMENT_FILES, PROFILE_AND_LOGOS, OTHER.
+  Deleting a file removes the S3 object and empties the record's file field (its url becomes null); the record
+  stays. Database backups: the backup row is deleted too.
+
+POST su/usage/                {}
+  -> {"latest": {id, status DONE, total_bytes, total_size "12.4 GB", total_files, orphan_files, orphan_bytes,
+                 orphan_size, started_at, finished_at, requested_by_name, error,
+                 by_category: [{category, label, deletable, bytes, size, files}],
+                 by_organization: [{organization_id, name, bytes, size, files, unlinked?}]},
+      "running": {id, status RUNNING, started_at, ...} | null,
+      "history": [{id, finished_at, total_bytes, total_size, total_files}]   last 12 scans (trend chart)}
+  latest is null before the first scan. by_organization: organization_id null = platform files (super admin
+  photos, backups, social media); the "unlinked" row = files no record points to (new uploads + orphans).
+
+POST su/usage/refresh/        {}  -> starts a scan in the background (data = running snapshot).
+  400 while another scan started less than 60 minutes ago is still running. Also runs nightly.
+
+POST su/policies/             {} = get list
+  -> [{category, label, rule, enabled, unit "days"|"backups", retention_days, keep_last, default_enabled,
+       default_value, last_run_at, last_run_files, updated_at}]
+  save: {"policies": [{"category": "ATTENDANCE_SELFIES", "enabled": true, "retention_days": 60},
+                      {"category": "DB_BACKUPS", "keep_last": 7}]}   (send only the rows you change)
+  retention_days 7-3650, keep_last 1-100; protected / unknown category -> 400.
+  Policies that are on run every day (auto cleanup, logged as AUTO).
+
+POST su/cleanup/preview/      {category, older_than_days?, keep_last? (DB_BACKUPS), organization_id?}
+  defaults: the policy's days / keep_last. Nothing is deleted.
+  -> {category, label, rule, older_than_days, keep_last, organization_id, files, estimated_bytes,
+      estimated_size, by_organization [{organization_id, name, files}], sample [10 keys]}
+  estimated_* comes from the last scan's average file size (null before the first scan).
+
+POST su/cleanup/run/          same + "confirm": true  -> background delete; data = log row (status RUNNING).
+  Same safety rules as the auto run. 400 without confirm / while the same category is already running.
+
+POST su/orphans/              {} -> {scanned_at, files, bytes, size, by_folder [{folder, files, bytes, size}],
+                                     sample [50 keys], min_age_days 7, note, running (log row | null)}
+  Orphan = an object no record points to (replaced photo, file of a deleted record), older than 24 h, in a
+  known folder (never OTHER, never database_backups/). Numbers come from the last scan.
+POST su/orphans/delete/       {"confirm": true} -> background: re-checks every file and deletes orphans older
+  than 7 days. data = log row.
+
+POST su/logs/                 {run_type? AUTO|MANUAL|ORPHAN, category?, status? RUNNING|DONE|FAILED,
+                               organization_id?, page?, page_size?}   (no page: latest 200)
+  -> [{id, run_type, run_type_label, category, category_label, organization {id, name} | null, older_than_days,
+       keep_last, status, files_deleted, bytes_freed, size_freed, bytes_estimated, files_failed, error,
+       started_by_name ("System (daily)" for AUTO), started_at, finished_at}]
+
+Background jobs (Celery): if the worker cannot be reached the job runs inside the request.
+Audit log module STORAGE (scan, policies, clean now, orphans).
+
+COMMAND
+  python manage.py storage_manage usage                     scan now, print totals
+  python manage.py storage_manage cleanup [--category X] [--days N] [--dry-run]
+  python manage.py storage_manage orphans [--dry-run]
+
+CELERY BEAT (config/settings.py)
+  "storage-usage-scan":   app.storage_manager.tasks.storage_usage_task          daily 01:40
+  "storage-auto-cleanup": app.storage_manager.tasks.storage_auto_cleanup_task   daily 02:40

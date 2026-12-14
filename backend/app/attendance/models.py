@@ -53,6 +53,10 @@ class AttendanceSettings(models.Model):
     # Must stay below half_day_threshold_minutes.
     absent_threshold_minutes = models.PositiveIntegerField(default=0, validators=[MinValueValidator(0)])
 
+    # Batch 48: remind the employee 30 min after shift start (no punch-in) and 30 min after shift end
+    # (still punched in). Only people with a shift that day.
+    punch_reminders_enabled = models.BooleanField(default=True)
+
     # Overtime rules
     overtime_minimum_minutes = models.PositiveIntegerField(default=0, validators=[MinValueValidator(0)])
     overtime_include_threshold = models.BooleanField(default=True)
@@ -661,3 +665,21 @@ class ShiftBreak(models.Model):
 
     def __str__(self):
         return f"{self.shift_id} {self.name} {self.start_time}-{self.end_time}"
+
+
+class PunchReminder(models.Model):
+    """Batch 48: one reminder per employee, work date and kind (sent once)."""
+
+    KIND_CHOICES = [("IN", "Punch-in reminder"), ("OUT", "Punch-out reminder")]
+
+    organization = models.ForeignKey("accounts.Organization", on_delete=models.CASCADE, related_name="+")
+    employee = models.ForeignKey("employees.Employee", on_delete=models.CASCADE, related_name="punch_reminders")
+    work_date = models.DateField()
+    kind = models.CharField(max_length=3, choices=KIND_CHOICES)
+    sent_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        db_table = "attendance_punch_reminders"
+        constraints = [models.UniqueConstraint(fields=["employee", "work_date", "kind"],
+                                               name="unique_punch_reminder_per_day")]
+        indexes = [models.Index(fields=["organization", "work_date"])]

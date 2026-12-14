@@ -668,3 +668,7 @@ BATCH 29
   - Calendar days show the breaks of your shift.
 
 BATCH 44: a day with less work than the company's minimum (absent_threshold_minutes) shows as ABSENT.
+
+BATCH 48: punch reminders (if your company has them on). Notification PUNCH_IN_REMINDER 30 min after your
+  shift starts when you have not punched in; PUNCH_OUT_REMINDER 30 min after it ends when you have not punched
+  out (reference_type attendance_record, reference_id = the day's record). Open the punch screen on tap.

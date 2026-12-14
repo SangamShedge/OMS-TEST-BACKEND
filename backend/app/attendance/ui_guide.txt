@@ -116,3 +116,7 @@ BATCH 44 — Attendance settings
   Comp-off switch (44b): disable it only while payroll_off_day_options.weekly_off_work_adjustment_enabled is
   true (hint "Turn off 'Offset absent days' in Payroll settings first"). Comp-off and payroll extra pay may
   both be on.
+
+BATCH 48 — Attendance settings: switch "Remind employees to punch in / out" -> punch_reminders_enabled
+  (default on). Help text: "30 minutes after shift start / end, only for people with a shift that day."
+  Employee app: notifications PUNCH_IN_REMINDER / PUNCH_OUT_REMINDER open the punch screen.

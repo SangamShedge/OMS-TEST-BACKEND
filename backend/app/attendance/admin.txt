@@ -961,3 +961,13 @@ settings/  new key absent_threshold_minutes (default 0 = off).
 Command (after changing thresholds; status set by an approved correction and days in a finalised payroll
 are kept):
   python manage.py recalculate_attendance_status --org <id> --from YYYY-MM-DD --to YYYY-MM-DD [--employee CODE] [--dry-run]
+
+BATCH 48 — PUNCH REMINDERS
+settings/  new key punch_reminders_enabled (bool, default true). One switch, no minutes field.
+  On: 30 min after shift start an employee with no punch-in gets PUNCH_IN_REMINDER ("Did you forget to punch
+  in?"); 30 min after shift end an employee still punched in gets PUNCH_OUT_REMINDER (up to 4 h after the end,
+  before the session goes to review). Each at most once per work date.
+  Only employees with a shift that day: no shift, holiday, weekly off, leave (ON_LEAVE), before joining,
+  not ACTIVE, or no login -> nothing. Night shifts: yesterday's shift is checked too.
+Celery beat (config/settings.py): "attendance-punch-reminders": app.attendance.tasks.punch_reminder_task,
+  every 300 s. Sent reminders are kept 30 days (attendance_punch_reminders).

@@ -1,0 +1,4 @@
+STORAGE MANAGEMENT (batch 48)
+No employee endpoints. Super admin only (see admin.txt).
+When a file was removed by the storage policy, the record still shows but its file / url is null
+(for example an old chat attachment: title kept, file null).

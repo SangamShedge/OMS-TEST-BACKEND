@@ -55,6 +55,7 @@ class AttendanceSettingsSerializer(serializers.ModelSerializer):
             "early_departure_grace_minutes",
             "half_day_threshold_minutes",
             "absent_threshold_minutes",
+            "punch_reminders_enabled",
             "early_departure_half_day_threshold_minutes",
             "late_half_day_threshold_minutes",
             "overtime_minimum_minutes",

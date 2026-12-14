@@ -193,3 +193,16 @@ def flag_stale_attendance_task():
         "records_checked": records_checked,
         "records_flagged_for_review": records_flagged,
     }
+
+
+# =========================================================
+# BATCH 48: PUNCH REMINDERS (every 5 minutes)
+# =========================================================
+
+@shared_task(name="app.attendance.tasks.punch_reminder_task")
+def punch_reminder_task():
+    """Remind employees 30 min after shift start (no punch-in) / shift end (still punched in). See reminders.py."""
+    from .reminders import purge_old, send_punch_reminders
+    result = send_punch_reminders()
+    result["old_reminders_removed"] = purge_old()
+    return result

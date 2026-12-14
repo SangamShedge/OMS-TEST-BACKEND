@@ -130,3 +130,35 @@ BATCH 47 — Performance (goals, reviews, suggested score, task ratings)
 
 4. PUBLIC / KIOSK  (#PUB, #KIOSK)
    No change.
+
+
+BATCH 48 — Storage management (super admin), punch reminders
+
+1. EMPLOYEE APP  (#E, #RM)
+   New notifications: PUNCH_IN_REMINDER   "Did you forget to punch in?"   (30 min after shift start)
+                      PUNCH_OUT_REMINDER  "Did you forget to punch out?"  (30 min after shift end;
+                                           reference_type attendance_record)
+                      -> on tap open the punch screen
+   Files removed by the storage policy: the record stays, its file / url is null
+     (e.g. old chat attachment: title kept, file null) -> show "File removed (storage policy)"
+   Details: attendance/ui_guide.txt, storage_manager/ui_guide.txt (batch 48)
+
+2. ADMIN WEBSITE  (#A, #perm)
+   CHANGED attendance/settings/   + punch_reminders_enabled (switch, default on; no minutes field)
+                                    label "Remind employees to punch in / out"
+   Files removed by the storage policy: same rule as above (url null -> "File removed (storage policy)")
+   Details: attendance/ui_guide.txt (batch 48)
+
+3. SUPER ADMIN CONSOLE  (#SU)  — new menu "Storage" (all under storage/)
+   NEW     su/usage/               totals, by category, by company, orphans, history (trend)
+   NEW     su/usage/refresh/       start a scan (background); poll su/usage/ while "running" is set
+   NEW     su/policies/            {} get | {policies: [{category, enabled, retention_days | keep_last}]} save
+   NEW     su/cleanup/preview/     {category, older_than_days? | keep_last?, organization_id?} -> files, size
+   NEW     su/cleanup/run/         same + confirm: true (background) -> log row
+   NEW     su/orphans/             orphan files from the last scan
+   NEW     su/orphans/delete/      {confirm: true} (background) -> log row
+   NEW     su/logs/                cleanup history (filters, optional page / page_size)
+   Details: storage_manager/admin.txt, storage_manager/ui_guide.txt
+
+4. PUBLIC / KIOSK  (#PUB, #KIOSK)
+   No change.

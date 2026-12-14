@@ -62,6 +62,7 @@ INSTALLED_APPS = [
     "app.loans",
     "app.bonus",
     "app.performance",
+    "app.storage_manager",
 ]
 
 # Middleware
@@ -280,6 +281,18 @@ CELERY_BEAT_SCHEDULE = {
     "referral-rewards-check": {
         "task": "app.recruitment.tasks.referral_rewards_check_task",
         "schedule": crontab(hour=9, minute=25),
+    },
+    "attendance-punch-reminders": {
+        "task": "app.attendance.tasks.punch_reminder_task",
+        "schedule": 300.0,
+    },
+    "storage-usage-scan": {
+        "task": "app.storage_manager.tasks.storage_usage_task",
+        "schedule": crontab(hour=1, minute=40),
+    },
+    "storage-auto-cleanup": {
+        "task": "app.storage_manager.tasks.storage_auto_cleanup_task",
+        "schedule": crontab(hour=2, minute=40),
     },
 }
 
