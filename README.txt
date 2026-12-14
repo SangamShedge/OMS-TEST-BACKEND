@@ -166,6 +166,8 @@ sudo service redis-server status
 
 
 python manage.py seed_org_access --update-defaults
+python manage.py shell -c "exec(open('scripts/test_batch1.py').read())"
+python manage.py shell -c "exec(open('scripts/run_all_tests.py').read())"
 
 
 git add .

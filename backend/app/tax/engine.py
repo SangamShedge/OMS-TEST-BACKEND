@@ -97,16 +97,28 @@ def get_rule(tax_year, regime):
 def get_slabs(tax_year, regime):
     from app.payroll.models import StatutorySlab
     start, _end = year_bounds(tax_year)
-    rows = (StatutorySlab.objects.filter(slab_type=f"TDS_{regime}_REGIME", state__isnull=True,
-                                         effective_from__lte=start)
-            .filter(Q(effective_to__isnull=True) | Q(effective_to__gte=start)).order_by("income_from"))
-    slabs = []
+    rows = list(StatutorySlab.objects.filter(slab_type=f"TDS_{regime}_REGIME", state__isnull=True,
+                                              effective_from__lte=start)
+                .filter(Q(effective_to__isnull=True) | Q(effective_to__gte=start)).order_by("income_from", "id"))
+    # Batch 49b: only the latest set in force (an older year's slabs left without an end date are ignored),
+    # identical rows counted once, and overlapping bands refused instead of taxing the same income twice.
+    if rows:
+        latest = max(r.effective_from for r in rows)
+        rows = [r for r in rows if r.effective_from == latest]
+    slabs, seen = [], set()
     for s in rows:
         lower = (Decimal(s.income_from) / 100).quantize(Decimal("1"), rounding="ROUND_FLOOR") * 100
-        slabs.append((lower, Decimal(s.income_to) if s.income_to is not None else None,
-                      Decimal(s.rate_percentage or 0)))
+        band = (lower, Decimal(s.income_to) if s.income_to is not None else None, Decimal(s.rate_percentage or 0))
+        if band in seen:
+            continue
+        seen.add(band)
+        slabs.append(band)
     if not slabs:
         raise TaxError(f"Income tax slabs for {year_label(tax_year)} ({regime.lower()} regime) are not set up.")
+    for (lo1, hi1, _r1), (lo2, _hi2, _r2) in zip(slabs, slabs[1:]):
+        if hi1 is None or lo2 < hi1 - 1:
+            raise TaxError(f"Income tax slabs for {year_label(tax_year)} ({regime.lower()} regime) overlap "
+                           f"(band from {q2(lo1)} and band from {q2(lo2)}). Fix them in payroll statutory slabs.")
     return slabs
 
 

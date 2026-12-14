@@ -68,3 +68,9 @@ Slab bands: payroll/statutory-slabs (slab_type TDS_NEW_REGIME / TDS_OLD_REGIME, 
   Old: 0-2.5L nil, 2.5-5L 5%, 5-10L 20%, above 10L 30% (nil band 3L at 60+, 5L at 80+); standard deduction
        50,000; rebate up to 12,500 up to 5L; surcharge 10/15/25/37%.
 Notifications: TAX_PROOF_SUBMITTED (reviewers), TAX_PROOF_APPROVED / _REJECTED (employee), reference_type "tax_proof".
+
+FIX 49b: slab bands used for a tax year = only the latest set in force (the rows with the newest effective_from
+  on or before 1 April); an older year's rows left without effective_to are ignored, identical rows count once,
+  and overlapping bands stop the calculation with "Income tax slabs ... overlap" (fix them in payroll
+  statutory-slabs) instead of taxing the same income twice. When adding a new year's slabs, give them the new
+  year's 1 April as effective_from.

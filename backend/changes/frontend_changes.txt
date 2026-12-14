@@ -1,30 +1,11 @@
-BATCH 49 — Payroll variance + accounting export, engagement (polls, surveys, recognition)
+FIX 49b — Income tax slabs (backend only)
 
-1. EMPLOYEE APP  (#E, #RM)   — new app, all under engagement/
-   NEW     my/surveys/              surveys / polls meant for me (answered, can_see_results)
-   NEW     surveys/detail/          {survey_id} questions, my answers, results when allowed
-   NEW     surveys/submit/          {survey_id, answers [{question_id, choices | rating | text}]}  once
-   NEW     recognition/badges/      enabled, monthly limit, left this month, badges
-   NEW     recognition/give/        {to_employee_id, badge, message, is_public}
-   NEW     recognition/feed/        public kudos, newest first (page / page_size)
-   NEW     recognition/like/        {recognition_id} toggle
-   NEW     recognition/my/          received / given
-   NEW     recognition/leaderboard/ {month? YYYY-MM}
-   New notifications: SURVEY_PUBLISHED (reference_type survey), RECOGNITION_RECEIVED (reference_type recognition)
-   Details: engagement/employee.txt, engagement/ui_guide.txt
+1. EMPLOYEE APP  (#E, #RM)
+   No change.
 
 2. ADMIN WEBSITE  (#A, #perm)
-   NEW     payroll/reports/variance/     {run_id, compare_run_id?, threshold_percent?, only_changes?, format json|xlsx}
-                                         perm payroll.view_all | payroll.generate | payroll.finalize
-   NEW     payroll/accounting/journal/   {run_id, group_by none|department|branch, format json|xlsx|csv|tally}
-                                         perm payroll.view_all | payroll.finalize
-   NEW     payroll/accounting/settings/  ledger names, component ledgers, voucher prefix
-                                         perm payroll.finalize | settings.manage
-   NEW     engagement/settings/ · surveys/list|save|publish|close|delete|results · recognition/list|hide|report
-                                         perm engagement.manage (new code, HR Manager role)
-   Access roles screen: new group "Engagement" with engagement.manage
-   Employees using the website: the employee endpoints above work there too
-   Details: payroll/admin.txt + ui_guide.txt (batch 49), engagement/admin.txt + ui_guide.txt
+   No change. (If tax slabs overlap, payroll / tax screens now show the 400 message
+   "Income tax slabs for 2026-27 (new regime) overlap ..." — display it like any other error.)
 
 3. SUPER ADMIN CONSOLE  (#SU)
    No change.
