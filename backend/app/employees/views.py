@@ -1288,6 +1288,23 @@ class EmployeeDocumentUploadAPIView(APIView):
 
         description = request.data.get("description")
 
+        # Batch 45: optional type / expiry / acknowledgement (checked before the file is stored).
+        document_type = request.data.get("document_type") or "OTHER"
+        from common.document_types import DOCUMENT_TYPE_CODES as _TYPES
+        b45_errors = {}
+        if document_type not in _TYPES:
+            b45_errors["document_type"] = ["Unknown document type."]
+        expiry_date = None
+        if request.data.get("expiry_date"):
+            try:
+                expiry_date = date.fromisoformat(str(request.data.get("expiry_date")))
+            except ValueError:
+                b45_errors["expiry_date"] = ["Use YYYY-MM-DD."]
+        requires_ack = str(request.data.get("requires_acknowledgement") or "").strip().lower() in ("1", "true", "yes")
+        if b45_errors:
+            return Response({"status": False, "message": "Validation failed.", "errors": b45_errors},
+                            status=status.HTTP_400_BAD_REQUEST)
+
         # -------------------------------------------------
         # UPLOAD TO S3
         # -------------------------------------------------
@@ -1307,7 +1324,16 @@ class EmployeeDocumentUploadAPIView(APIView):
             file=file_path,
             description=description,
             uploaded_by=request.user,
+            document_type=document_type,
+            expiry_date=expiry_date,
+            requires_acknowledgement=requires_ack,
         )
+        if requires_ack and employee.user_id:
+            from app.communications.notification_service import notify as _n
+            transaction.on_commit(lambda: _n(
+                users=[employee.user], event_code="DOCUMENT_ACK_REQUIRED", title="Please read and acknowledge",
+                body=f"Open '{document.title}' in My documents and acknowledge it.",
+                reference_type="employee_document", reference_id=document.id))
 
         # -------------------------------------------------
         # AUDIT LOG
@@ -1351,6 +1377,11 @@ class EmployeeDocumentUploadAPIView(APIView):
                     else None,
                     "description": document.description,
                     "created_at": document.created_at,
+                    # batch 45
+                    "document_type": document.document_type,
+                    "expiry_date": document.expiry_date,
+                    "requires_acknowledgement": document.requires_acknowledgement,
+                    "acknowledged_at": document.acknowledged_at,
                 },
             },
             status=status.HTTP_201_CREATED,
@@ -1996,3 +2027,479 @@ class MyTeamAPIView(OrgAPIView):
             })
         body.data["data"], body.data["count"] = rows, len(rows)
         return body
+
+
+# =========================================================
+# BATCH 45: ONE-TIME OWN PHOTO, PROFILE CORRECTION REQUESTS, DOCUMENT TYPES / EXPIRY / ACKNOWLEDGEMENT
+# =========================================================
+import json as _json  # noqa: E402
+
+from django.utils import timezone as _tz  # noqa: E402
+from rest_framework.parsers import FormParser, JSONParser, MultiPartParser  # noqa: E402
+
+from app.communications.notification_service import notify as _notify  # noqa: E402
+from common.document_types import DOCUMENT_TYPE_CODES, DOCUMENT_TYPE_LABELS  # noqa: E402
+from common.permissions import RequiredPermsMixin, get_approver_users, has_any_perm  # noqa: E402
+
+from . import profile_changes as pc  # noqa: E402
+from .models import ProfileChangeRequest  # noqa: E402
+
+
+def _emp_brief(e):
+    return {"id": e.id, "employee_code": e.employee_code, "name": f"{e.first_name} {e.last_name or ''}".strip()}
+
+
+def _tell(users, event, title, body, ref_type, ref_id):
+    users = [u for u in (users or []) if u]
+    if users:
+        transaction.on_commit(lambda: _notify(users=users, event_code=event, title=title, body=body,
+                                              reference_type=ref_type, reference_id=ref_id))
+
+
+def _hr_users(organization, exclude_user_id=None):
+    from app.approvals.engine import _users_with_code
+    return [u for u in _users_with_code(organization, "employee.update") if u.id != exclude_user_id]
+
+
+def document_row(d):
+    return {
+        "id": d.id, "employee_id": d.employee_id, "title": d.title,
+        "file": d.file.name if d.file else None, "description": d.description,
+        "document_type": d.document_type, "document_type_label": DOCUMENT_TYPE_LABELS.get(d.document_type),
+        "expiry_date": d.expiry_date,
+        "is_expired": bool(d.expiry_date and d.expiry_date < _tz.localdate()),
+        "requires_acknowledgement": d.requires_acknowledgement, "acknowledged_at": d.acknowledged_at,
+        "created_at": d.created_at,
+    }
+
+
+def _parse_date(value, field, errors):
+    if value in (None, ""):
+        return None
+    try:
+        return date.fromisoformat(str(value))
+    except ValueError:
+        errors[field] = ["Use YYYY-MM-DD."]
+        return None
+
+
+class _B45(RequiredPermsMixin, OrgAPIView):
+    def org(self, request):
+        return get_user_organization(request)
+
+    def me(self, request, organization):
+        from app.attendance.services import get_employee_for_user
+        employee = get_employee_for_user(request.user, organization)
+        if not employee:
+            return None, self.fail("No active employee profile is linked to this user.",
+                                   http_status=status.HTTP_404_NOT_FOUND)
+        return employee, None
+
+    def scope(self, request, organization):
+        scope, err = resolve_scope(request, organization, None, self_code=None, team_code="employee.view_team",
+                                   all_code="employee.view_all")
+        if err is not None:
+            return None, err
+        return scope, None
+
+    def audit(self, request, action, object_type, object_id, description, old=None, new=None):
+        try:
+            log_activity(request=request, action=action, module="EMPLOYEE", object_type=object_type,
+                         object_id=object_id, description=description, old_data=old, new_data=new)
+        except Exception:
+            pass
+
+
+# ---------------------------------------------------------------- one-time photo
+class MyPhotoSetAPIView(_B45):
+    """#E multipart {photo}. Only when no face photo is set yet, once; exactly one clear face."""
+    parser_classes = [MultiPartParser, FormParser]
+
+    @transaction.atomic
+    def post(self, request):
+        from app.attendance.face_recognition_service import FaceVerificationError, validate_profile_photo
+        organization, err = self.org(request)
+        if err:
+            return err
+        employee, err = self.me(request, organization)
+        if err:
+            return err
+        employee = Employee.objects.select_for_update().get(pk=employee.pk)
+        if employee.profile_photo:
+            return self.fail("Your photo is already set. Contact HR / admin to change it.")
+        if employee.photo_self_set_at:
+            return self.fail("You have already used your one-time photo upload. Contact HR / admin.")
+        photo = request.FILES.get("photo")
+        if not photo:
+            return self.fail("Validation failed.", {"photo": ["Upload a photo of your face."]})
+        try:
+            validate_profile_photo(photo)
+        except FaceVerificationError as exc:
+            return self.fail(str(exc), {"photo": [str(exc)]})
+        path = upload_to_s3(file=photo, folder="employees/profile")
+        employee.profile_photo = path
+        employee.photo_self_set_at = _tz.now()
+        employee.save(update_fields=["profile_photo", "photo_self_set_at", "updated_at"])
+        self.audit(request, "UPLOAD", "Employee", employee.id,
+                   f"Employee {employee.employee_code} set their own photo (one time).", new={"profile_photo": path})
+        _tell(_hr_users(organization, request.user.id), "EMPLOYEE_PHOTO_SET", "Employee photo added",
+              f"{employee.first_name} {employee.last_name or ''} ({employee.employee_code}) added their photo. "
+              f"Please check it; you can reset it if it is wrong.", "employee", employee.id)
+        return self.ok("Photo saved. You can now mark attendance with your face.",
+                       {"profile_photo": path, "photo_self_set_at": employee.photo_self_set_at})
+
+
+class EmployeePhotoResetAPIView(_B45):
+    """#A {employee_id} perm employee.update: remove the photo and allow the employee to set it once again."""
+    required_perms = ("employee.update",)
+
+    @transaction.atomic
+    def post(self, request):
+        organization, err = self.org(request)
+        if err:
+            return err
+        employee = Employee.objects.filter(id=request.data.get("employee_id") or 0, organization=organization,
+                                           is_active=True).select_related("user").first()
+        if employee is None:
+            return self.fail("Employee not found.", http_status=status.HTTP_404_NOT_FOUND)
+        old = employee.profile_photo.name if employee.profile_photo else None
+        employee.profile_photo = None
+        employee.photo_self_set_at = None
+        employee.updated_by = request.user
+        employee.save(update_fields=["profile_photo", "photo_self_set_at", "updated_by", "updated_at"])
+        self.audit(request, "UPDATE", "Employee", employee.id,
+                   f"Photo of {employee.employee_code} reset; the employee may set it once again.",
+                   old={"profile_photo": old}, new={"profile_photo": None})
+        if employee.user_id:
+            _tell([employee.user], "EMPLOYEE_PHOTO_RESET", "Please add your photo again",
+                  "HR has reset your photo. Open the app and add a clear photo of your face (one time).",
+                  "employee", employee.id)
+        return self.ok("Photo reset. The employee can add a new photo once.",
+                       {"employee_id": employee.id, "can_set_own_photo": True})
+
+
+# ---------------------------------------------------------------- profile correction requests
+class ChangeFieldsAPIView(_B45):
+    """#E fields an employee may ask to correct, with current values."""
+
+    def post(self, request):
+        organization, err = self.org(request)
+        if err:
+            return err
+        employee, err = self.me(request, organization)
+        if err:
+            return err
+        return self.ok("Fields fetched successfully.", pc.fields_for(employee))
+
+
+class ChangeCreateAPIView(_B45):
+    """#E {changes: {field: new value}, reason, proof? (file)} JSON or multipart (changes as JSON text)."""
+    parser_classes = [JSONParser, MultiPartParser, FormParser]
+
+    @transaction.atomic
+    def post(self, request):
+        organization, err = self.org(request)
+        if err:
+            return err
+        employee, err = self.me(request, organization)
+        if err:
+            return err
+        raw = request.data.get("changes")
+        if isinstance(raw, str):
+            try:
+                raw = _json.loads(raw)
+            except ValueError:
+                return self.fail("Validation failed.", {"changes": ["Send changes as JSON."]})
+        reason = (request.data.get("reason") or "").strip()
+        if not reason:
+            return self.fail("Validation failed.", {"reason": ["Tell HR why the details are wrong."]})
+        try:
+            changes = pc.build_changes(employee, raw)
+        except pc.ChangeError as exc:
+            return self.fail(str(exc), exc.errors)
+        proof = request.FILES.get("proof")
+        need = pc.needs_proof(changes)
+        if need and not proof:
+            return self.fail("Validation failed.", {"proof": [
+                "Attach a proof document for: " + ", ".join(pc.FIELDS[f][0] for f in need) + "."]})
+        req = ProfileChangeRequest.objects.create(
+            organization=organization, employee=employee, changes=changes, reason=reason,
+            proof=upload_to_s3(file=proof, folder="employees/change_proofs") if proof else None)
+        users = get_approver_users(organization, employee, "employee.approve_change", team_code="employee.view_team",
+                                   all_code="employee.view_all")
+        _tell(users, "PROFILE_CHANGE_REQUESTED", "Profile correction request",
+              f"{employee.first_name} {employee.last_name or ''} ({employee.employee_code}) asks to correct: "
+              + ", ".join(pc.FIELDS[f][0] for f in changes) + ".", "profile_change_request", req.id)
+        self.audit(request, "CREATE", "ProfileChangeRequest", req.id,
+                   f"{employee.employee_code} asked to correct {', '.join(changes)}.")
+        return self.ok("Correction request sent to HR.", pc.row(req), http_status=status.HTTP_201_CREATED)
+
+
+class MyChangeListAPIView(_B45):
+    """#E my requests (newest first)."""
+
+    def post(self, request):
+        organization, err = self.org(request)
+        if err:
+            return err
+        employee, err = self.me(request, organization)
+        if err:
+            return err
+        qs = ProfileChangeRequest.objects.filter(organization=organization, employee=employee) \
+            .select_related("employee", "reviewed_by", "organization")[:100]
+        return self.ok("Your correction requests fetched successfully.", [pc.row(r) for r in qs])
+
+
+class MyChangeCancelAPIView(_B45):
+    """#E {request_id} PENDING only."""
+
+    @transaction.atomic
+    def post(self, request):
+        from app.approvals.engine import cancel_open
+        organization, err = self.org(request)
+        if err:
+            return err
+        employee, err = self.me(request, organization)
+        if err:
+            return err
+        req = ProfileChangeRequest.objects.filter(id=request.data.get("request_id") or 0, organization=organization,
+                                                  employee=employee).select_related("employee", "organization").first()
+        if req is None:
+            return self.fail("Request not found.", http_status=status.HTTP_404_NOT_FOUND)
+        if req.status != "PENDING":
+            return self.fail("Only pending requests can be cancelled.")
+        req.status = "CANCELLED"
+        req.save(update_fields=["status", "updated_at"])
+        cancel_open(organization, "PROFILE_CHANGE", req.id, request.user, "Cancelled by the employee.")
+        return self.ok("Request cancelled.", pc.row(req))
+
+
+class ChangeListAPIView(_B45):
+    """#A {status?, employee_id?, page?, page_size?} requests in my employee scope."""
+    required_perms = ("employee.approve_change", "employee.approve_change_final", "employee.update")
+
+    def post(self, request):
+        from common.pagination import PaginationError, paginate
+        organization, err = self.org(request)
+        if err:
+            return err
+        scope, err = self.scope(request, organization)
+        if err:
+            return err
+        qs = ProfileChangeRequest.objects.filter(organization=organization) \
+            .select_related("employee", "reviewed_by", "organization")
+        qs = scope.filter(qs, "employee_id")
+        if request.data.get("status"):
+            qs = qs.filter(status=request.data.get("status"))
+        if request.data.get("employee_id"):
+            qs = qs.filter(employee_id=request.data.get("employee_id"))
+        try:
+            rows, pagination = paginate(request, qs)
+        except PaginationError as exc:
+            return self.fail(str(exc))
+        resp = self.ok("Correction requests fetched successfully.", [pc.row(r) for r in rows])
+        if pagination:
+            resp.data["pagination"] = pagination
+        return resp
+
+
+class ChangeReviewAPIView(_B45):
+    """#A {request_id, approve, review_note} (engine PROFILE_CHANGE, 1 or 2 levels); approve applies the values."""
+    required_perms = ("employee.approve_change", "employee.approve_change_final")
+
+    @transaction.atomic
+    def post(self, request):
+        from app.approvals import engine as approvals
+        from common.permissions import get_user_employee
+        organization, err = self.org(request)
+        if err:
+            return err
+        approve = request.data.get("approve")
+        if not isinstance(approve, bool):
+            return self.fail("approve must be true or false.")
+        req = ProfileChangeRequest.objects.filter(id=request.data.get("request_id") or 0, organization=organization) \
+            .select_related("employee", "employee__user", "organization").first()
+        if req is None:
+            return self.fail("Request not found.", http_status=status.HTTP_404_NOT_FOUND)
+        me = get_user_employee(request.user, organization)
+        if me is not None and me.id == req.employee_id:
+            return self.fail("You cannot review your own request.", http_status=status.HTTP_403_FORBIDDEN)
+        if organization.owner_id != request.user.id:
+            scope, err = self.scope(request, organization)
+            if err:
+                return err
+            if not scope.allows(req.employee_id):
+                return self.fail("This employee is outside your scope.", http_status=status.HTTP_403_FORBIDDEN)
+        if req.status != "PENDING":
+            return self.fail(f"This request is already {req.status.lower()}.")
+        note = (request.data.get("review_note") or "").strip()
+        try:
+            gate = approvals.review_gate(request, organization, "PROFILE_CHANGE", req.id, employee=req.employee,
+                                         approve=approve, note=note,
+                                         summary=f"{req.employee.employee_code}: correct {', '.join(req.changes)}")
+        except approvals.ApprovalError as exc:
+            return self.fail(str(exc), http_status=exc.http_status)
+        if not gate.final:
+            approvals.notify_final_approvers(organization, gate.request, req.employee)
+            return self.ok(gate.message, pc.row(req))
+        old = {f: c.get("old") for f, c in req.changes.items()}
+        if approve:
+            try:
+                pc.apply_changes(req, request.user)
+            except pc.ChangeError as exc:
+                transaction.set_rollback(True)
+                return self.fail(str(exc), exc.errors)
+        req.status = "APPROVED" if approve else "REJECTED"
+        req.reviewed_by, req.reviewed_at, req.review_note = request.user, _tz.now(), note
+        req.save()
+        gate.close()
+        self.audit(request, "UPDATE", "Employee" if approve else "ProfileChangeRequest",
+                   req.employee_id if approve else req.id,
+                   f"Profile correction {req.id} for {req.employee.employee_code} "
+                   f"{'approved and applied' if approve else 'rejected'}.",
+                   old=old if approve else None,
+                   new={f: c.get("new") for f, c in req.changes.items()} if approve else None)
+        if req.employee.user_id:
+            _tell([req.employee.user], "PROFILE_CHANGE_APPROVED" if approve else "PROFILE_CHANGE_REJECTED",
+                  "Your details were corrected" if approve else "Correction request rejected",
+                  ("Updated: " + ", ".join(pc.FIELDS[f][0] for f in req.changes) + ".") if approve
+                  else (note or "Please speak to HR."), "profile_change_request", req.id)
+        return self.ok("Approved and applied." if approve else "Request rejected.", pc.row(req))
+
+
+# ---------------------------------------------------------------- documents
+class EmployeeDocumentUpdateAPIView(_B45):
+    """#A {document_id, title?, description?, document_type?, expiry_date? (null clears),
+    requires_acknowledgement?} perm employee.update."""
+    required_perms = ("employee.update",)
+
+    @transaction.atomic
+    def post(self, request):
+        organization, err = self.org(request)
+        if err:
+            return err
+        d = request.data
+        doc = EmployeeDocument.objects.filter(id=d.get("document_id") or 0,
+                                              employee__organization=organization).first()
+        if doc is None:
+            return self.fail("Document not found.", http_status=status.HTTP_404_NOT_FOUND)
+        errors, old = {}, document_row(doc)
+        if "document_type" in d:
+            if d.get("document_type") not in DOCUMENT_TYPE_CODES:
+                errors["document_type"] = ["Unknown document type."]
+            else:
+                doc.document_type = d.get("document_type")
+        if "expiry_date" in d:
+            doc.expiry_date = _parse_date(d.get("expiry_date"), "expiry_date", errors)
+        if "requires_acknowledgement" in d:
+            v = d.get("requires_acknowledgement")
+            if not isinstance(v, bool):
+                errors["requires_acknowledgement"] = ["true or false."]
+            else:
+                if v and not doc.requires_acknowledgement:
+                    doc.acknowledged_at = None
+                doc.requires_acknowledgement = v
+        for f, n in (("title", 200), ("description", 5000)):
+            if f in d:
+                v = (d.get(f) or "").strip()
+                if len(v) > n:
+                    errors[f] = [f"At most {n} characters."]
+                setattr(doc, f, v or None)
+        if errors:
+            return self.fail("Validation failed.", errors)
+        doc.save()
+        self.audit(request, "UPDATE", "EmployeeDocument", doc.id, f"Document {doc.id} updated.", old=old,
+                   new=document_row(doc))
+        if doc.requires_acknowledgement and not doc.acknowledged_at and doc.employee.user_id \
+                and not old["requires_acknowledgement"]:
+            _tell([doc.employee.user], "DOCUMENT_ACK_REQUIRED", "Please read and acknowledge",
+                  f"Open '{doc.title or 'document'}' in My documents and acknowledge it.", "employee_document", doc.id)
+        return self.ok("Document updated.", document_row(doc))
+
+
+class DocumentTypesAPIView(_B45):
+    """#E #A the document type list (same for applicants and employees)."""
+
+    def post(self, request):
+        from common.document_types import DOCUMENT_TYPE_CHOICES
+        return self.ok("Document types.", [{"code": c, "label": lab} for c, lab in DOCUMENT_TYPE_CHOICES])
+
+
+class MyDocumentListAPIView(_B45):
+    """#E my documents (types, expiry, acknowledgement)."""
+
+    def post(self, request):
+        organization, err = self.org(request)
+        if err:
+            return err
+        employee, err = self.me(request, organization)
+        if err:
+            return err
+        docs = EmployeeDocument.objects.filter(employee=employee)
+        rows = [document_row(x) for x in docs]
+        return self.ok("Your documents fetched successfully.",
+                       {"documents": rows,
+                        "to_acknowledge": sum(1 for r in rows if r["requires_acknowledgement"]
+                                              and not r["acknowledged_at"])})
+
+
+class MyDocumentAcknowledgeAPIView(_B45):
+    """#E {document_id}: I have read it."""
+
+    @transaction.atomic
+    def post(self, request):
+        organization, err = self.org(request)
+        if err:
+            return err
+        employee, err = self.me(request, organization)
+        if err:
+            return err
+        doc = EmployeeDocument.objects.filter(id=request.data.get("document_id") or 0, employee=employee).first()
+        if doc is None:
+            return self.fail("Document not found.", http_status=status.HTTP_404_NOT_FOUND)
+        if not doc.requires_acknowledgement:
+            return self.fail("This document does not need acknowledgement.")
+        if doc.acknowledged_at:
+            return self.ok("Already acknowledged.", document_row(doc))
+        doc.acknowledged_at = _tz.now()
+        doc.save(update_fields=["acknowledged_at"])
+        self.audit(request, "UPDATE", "EmployeeDocument", doc.id,
+                   f"{employee.employee_code} acknowledged document {doc.id}.")
+        return self.ok("Acknowledged. Thank you.", document_row(doc))
+
+
+class DocumentExpiringAPIView(_B45):
+    """#A {within_days? (30, max 365), include_expired? (true), document_type?, page?} in my employee scope."""
+    required_perms = ("employee.update", "employee.view_all", "employee.view_team")
+
+    def post(self, request):
+        from common.pagination import PaginationError, paginate
+        organization, err = self.org(request)
+        if err:
+            return err
+        scope, err = self.scope(request, organization)
+        if err:
+            return err
+        try:
+            days = int(request.data.get("within_days") or 30)
+        except (TypeError, ValueError):
+            return self.fail("Validation failed.", {"within_days": ["A number of days."]})
+        days = max(0, min(days, 365))
+        today = _tz.localdate()
+        qs = EmployeeDocument.objects.filter(employee__organization=organization, employee__is_active=True,
+                                             expiry_date__isnull=False, expiry_date__lte=today + timedelta(days=days))
+        if request.data.get("include_expired") is False:
+            qs = qs.filter(expiry_date__gte=today)
+        if request.data.get("document_type"):
+            qs = qs.filter(document_type=request.data.get("document_type"))
+        qs = scope.filter(qs, "employee_id").select_related("employee").order_by("expiry_date", "id")
+        try:
+            rows, pagination = paginate(request, qs)
+        except PaginationError as exc:
+            return self.fail(str(exc))
+        data = [{**document_row(x), "employee": _emp_brief(x.employee),
+                 "days_left": (x.expiry_date - today).days} for x in rows]
+        resp = self.ok("Expiring documents fetched successfully.", data)
+        if pagination:
+            resp.data["pagination"] = pagination
+        return resp

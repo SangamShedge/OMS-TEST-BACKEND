@@ -36,6 +36,8 @@ class ApprovalWorkflow(models.Model):
         ("LOAN", "Loans / salary advances"),
         # Batch 40
         ("BONUS", "Bonus payouts"),
+        # Batch 45
+        ("PROFILE_CHANGE", "Profile correction requests"),
     ]
 
     organization = models.ForeignKey("accounts.Organization", on_delete=models.CASCADE,

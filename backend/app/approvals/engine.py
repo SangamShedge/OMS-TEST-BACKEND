@@ -53,9 +53,13 @@ MODULES = {
     # Batch 40
     "BONUS": {"label": "Bonus payout", "stage1": ("bonus.approve",), "final": "bonus.approve_final",
               "scope": None, "final_label": "Finance"},
+    # Batch 45
+    "PROFILE_CHANGE": {"label": "Profile correction", "stage1": ("employee.approve_change",),
+                       "final": "employee.approve_change_final",
+                       "scope": ("employee.view_team", "employee.view_all"), "final_label": "HR"},
 }
 REVIEW_MODULES = ("LEAVE", "REIMBURSEMENT", "ATTENDANCE_REQUEST", "SHIFT_SWAP", "WORKLOG", "COMP_OFF",
-                  "OPTIONAL_HOLIDAY", "EXIT", "LOAN", "BONUS")
+                  "OPTIONAL_HOLIDAY", "EXIT", "LOAN", "BONUS", "PROFILE_CHANGE")
 MAKER_CHECKER_MODULES = ("PAYROLL_FINALIZE", "PAYOUT")
 
 

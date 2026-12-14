@@ -572,6 +572,7 @@ def convert_applicant(applicant, user, create_user=True):
         EmployeeDocument.objects.create(
             employee=employee, title=doc.title or doc.get_document_type_display(),
             file=doc.file.name if doc.file else None, uploaded_by=user,
+            document_type=doc.document_type,           # batch 45: same type list
         )
 
     # ---- Salary assignment from the accepted offer ----

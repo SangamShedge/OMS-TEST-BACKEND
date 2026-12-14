@@ -21,6 +21,10 @@ PERMISSIONS = [
     ("employee.view_team", "Employees", "View own team"),
     ("employee.update", "Employees", "Create / update / deactivate employee"),
     ("employee.create_user", "Employees", "Create user account"),
+    # Batch 45
+    ("employee.approve_change", "Employees", "Approve employees' profile correction requests (stage 1)"),
+    ("employee.approve_change_final", "Employees",
+     "Final approval of profile correction requests (2-level workflow)"),
 
     ("attendance.view_self", "Attendance", "View own attendance"),
     ("attendance.view_team", "Attendance", "View team attendance"),
@@ -140,6 +144,7 @@ DEFAULT_ACCESS_ROLES = {
             "exit.approve", "exit.approve_final", "exit.manage", "fnf.manage", "support.raise",
             "loan.view_all", "loan.approve",
             "bonus.view_all", "bonus.approve",
+            "employee.approve_change", "employee.approve_change_final",
         ],
     },
     "HR Executive": {

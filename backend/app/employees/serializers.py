@@ -30,10 +30,16 @@ class EmployeeDocumentSerializer(serializers.ModelSerializer):
             'file',
             'description',
             'created_at',
+            # batch 45
+            'document_type',
+            'expiry_date',
+            'requires_acknowledgement',
+            'acknowledged_at',
         ]
         read_only_fields = [
             'id',
             'created_at',
+            'acknowledged_at',
         ]
 
 
@@ -412,6 +418,11 @@ class EmployeeUpdateSerializer(IgnoreMaskedInputMixin, serializers.ModelSerializ
 
 class MyEmployeeProfileSerializer(EmployeeOrgLinksMixin, serializers.ModelSerializer):
     full_name = serializers.SerializerMethodField()
+    # Batch 45: show the one-time "add your photo" screen when true.
+    can_set_own_photo = serializers.SerializerMethodField()
+
+    def get_can_set_own_photo(self, obj):
+        return not obj.profile_photo and obj.photo_self_set_at is None
     work_state_name = serializers.CharField(
         source="work_state.state_name",
         read_only=True,
@@ -475,6 +486,8 @@ class MyEmployeeProfileSerializer(EmployeeOrgLinksMixin, serializers.ModelSerial
             "created_at",
             "updated_at",
             *EmployeeOrgLinksMixin.ORG_LINK_FIELDS,
+            "can_set_own_photo",
+            "photo_self_set_at",
         ]
         read_only_fields = fields   # everything is read-only here
 

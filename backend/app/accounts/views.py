@@ -710,6 +710,21 @@ class MyProfileUpdateAPIView(APIView):
 
         data.pop("profile_photo", None)
 
+        # Batch 45: an employee's name / login email / mobile change only through a correction request
+        # (employees/change-requests/create/). Sending the same value is fine.
+        from app.employees.models import Employee as _Emp
+        if _Emp.objects.filter(user=user, is_active=True).exists():
+            locked = {}
+            for f in ("first_name", "last_name", "email", "mobile"):
+                if f in data:
+                    new = str(data.get(f) or "").strip()
+                    cur = str(getattr(user, f) or "").strip()
+                    if (new.lower() if f == "email" else new) != (cur.lower() if f == "email" else cur):
+                        locked[f] = ["Employees change this through a correction request to HR."]
+            if locked:
+                return Response({"status": False, "message": "Send a correction request to change these details.",
+                                 "errors": locked}, status=status.HTTP_400_BAD_REQUEST)
+
         old_profile_photo = (
             user.profile_photo.name
             if user.profile_photo

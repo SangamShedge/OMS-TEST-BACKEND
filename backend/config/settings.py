@@ -268,6 +268,10 @@ CELERY_BEAT_SCHEDULE = {
         "task": "app.audit.tasks.purge_audit_logs_task",
         "schedule": crontab(hour=3, minute=10),
     },
+        "employee-document-expiry-reminders": {
+        "task": "app.employees.tasks.document_expiry_reminder_task",
+        "schedule": crontab(hour=9, minute=5),
+    },
 }
 
 

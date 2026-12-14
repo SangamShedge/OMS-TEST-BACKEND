@@ -1,6 +1,8 @@
 from django.conf import settings
 from django.db import models
 
+from common.document_types import DOCUMENT_TYPE_CHOICES
+
 # =========================================================
 # DEPARTMENT  (per organization)
 # =========================================================
@@ -115,6 +117,8 @@ class Employee(models.Model):
 
     # ---- Profile Photo ----
     profile_photo = models.FileField(upload_to="employees/profile/", blank=True, null=True)
+    # Batch 45: set when the employee uploaded their own (first) photo; cleared when HR allows it again.
+    photo_self_set_at = models.DateTimeField(blank=True, null=True)
 
     # ---- Payroll/Statutory (used by payroll app) ----
     pf_uan = models.CharField(max_length=12, blank=True, null=True)
@@ -180,6 +184,12 @@ class EmployeeDocument(models.Model):
     title = models.CharField(max_length=200, blank=True, null=True)
     file = models.FileField(upload_to="employees/documents/", null=True, blank=True)
     description = models.TextField(blank=True, null=True)
+    # Batch 45: same types as applicant documents; optional expiry and employee acknowledgement.
+    document_type = models.CharField(max_length=20, choices=DOCUMENT_TYPE_CHOICES, default="OTHER")
+    expiry_date = models.DateField(null=True, blank=True)
+    expiry_reminder_sent_for = models.DateField(null=True, blank=True)   # the expiry_date last reminded about
+    requires_acknowledgement = models.BooleanField(default=False)
+    acknowledged_at = models.DateTimeField(null=True, blank=True)
     uploaded_by = models.ForeignKey(
         settings.AUTH_USER_MODEL, 
         on_delete=models.SET_NULL, 
@@ -211,3 +221,36 @@ class ProbationEvent(models.Model):
     class Meta:
         db_table = "employee_probation_events"
         ordering = ["at", "id"]
+
+
+class ProfileChangeRequest(models.Model):
+    """
+    Batch 45: an employee asks HR to correct their own details (name, contact, address, bank, IDs ...).
+    changes = {field: {"old": ..., "new": ...}}. Approved through the approval engine (module PROFILE_CHANGE);
+    the new values are applied on final approval. Kept as the history of profile corrections.
+    """
+    STATUS_CHOICES = [("PENDING", "Pending"), ("APPROVED", "Approved"), ("REJECTED", "Rejected"),
+                      ("CANCELLED", "Cancelled")]
+
+    organization = models.ForeignKey("accounts.Organization", on_delete=models.CASCADE,
+                                     related_name="profile_change_requests")
+    employee = models.ForeignKey(Employee, on_delete=models.CASCADE, related_name="change_requests")
+    changes = models.JSONField(default=dict)
+    reason = models.TextField(blank=True)
+    proof = models.FileField(upload_to="employees/change_proofs/", null=True, blank=True)
+    status = models.CharField(max_length=10, choices=STATUS_CHOICES, default="PENDING", db_index=True)
+    reviewed_by = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, blank=True,
+                                    related_name="+")
+    reviewed_at = models.DateTimeField(null=True, blank=True)
+    review_note = models.TextField(blank=True)
+    applied_at = models.DateTimeField(null=True, blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        db_table = "employee_profile_change_requests"
+        ordering = ["-created_at", "-id"]
+        indexes = [models.Index(fields=["organization", "status"], name="profchange_org_status_idx")]
+
+    def __str__(self):
+        return f"Profile change {self.employee_id} ({self.status})"

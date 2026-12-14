@@ -232,6 +232,15 @@ def _get_registered_embedding(
     return _detect_single_face(image)
 
 
+def validate_profile_photo(photo_file):
+    """Batch 45: a photo used as the registered face must show exactly one clear face.
+    Raises FaceVerificationError with a message for the employee."""
+    image = _read_uploaded_image(photo_file)
+    _detect_single_face(image)
+    photo_file.seek(0)
+    return True
+
+
 def verify_employee_face(employee, selfie_file):
     """
     Compare the employee's registered profile photo with the selfie.

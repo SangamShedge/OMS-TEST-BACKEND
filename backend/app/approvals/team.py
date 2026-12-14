@@ -1,6 +1,6 @@
 """
 Team approvals (batch 32): everything waiting for the caller's FIRST-step decision
-across the 8 team flows, for reporting managers (no role needed) and role holders.
+across the 9 team flows (batch 45: + profile corrections), for reporting managers (no role needed) and role holders.
 Second-step / checker items stay in approvals/inbox/.
 Each row tells the app which existing review endpoint to call and with which keys.
 """
@@ -27,6 +27,9 @@ FLOWS = [
      "entry_id", {"action": "APPROVE"}, {"action": "RETURN", "comment": ""}),
     ("EXIT", "Resignation", "exit.approve", "employee.view_team", "employee.view_all", "exits/review/",
      "exit_id", {"approve": True}, {"approve": False, "review_note": ""}),
+    # Batch 45
+    ("PROFILE_CHANGE", "Profile correction", "employee.approve_change", "employee.view_team", "employee.view_all",
+     "employees/change-requests/review/", "request_id", {"approve": True}, {"approve": False, "review_note": ""}),
 ]
 LIMIT = 200
 
@@ -101,6 +104,13 @@ def _rows(module, organization, scope, me_id):
         for x in qs.exclude(employee_id=me_id).order_by("submitted_at")[:LIMIT]:
             out.append((x.employee, x.id, f"{x.work_date}: {x.title} ({x.duration_minutes} min)", x.submitted_at,
                         {"work_date": x.work_date}))
+    elif module == "PROFILE_CHANGE":
+        from app.employees.models import ProfileChangeRequest
+        qs = ProfileChangeRequest.objects.filter(organization=organization, status="PENDING").select_related("employee")
+        qs = qs.filter(employee_id__in=ids) if ids is not None else qs
+        for x in qs.exclude(employee_id=me_id).order_by("created_at")[:LIMIT]:
+            fields = ", ".join(sorted((x.changes or {}).keys()))
+            out.append((x.employee, x.id, f"Correct: {fields}"[:200], x.created_at, {"fields": list(x.changes or {})}))
     elif module == "EXIT":
         from app.exits.models import ExitRequest
         qs = ExitRequest.objects.filter(organization=organization, status="PENDING").select_related("employee")

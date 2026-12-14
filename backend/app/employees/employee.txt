@@ -278,3 +278,11 @@ POST /employees/my-team/   #E #RM
   -> "data": [{"id", "employee_code", "name", "designation", "department", "profile_photo", "is_direct",
                "today": {"attendance_status", "on_leave"}}], "count", "enabled", "reach"
   Empty list when you manage nobody or the organization switched reporting-manager approvals off.
+
+BATCH 45
+  my-photo/set/ (multipart photo): only when you have no photo yet, one time; one clear face. After that
+  ask HR. my-profile/ has can_set_own_photo.
+  change-requests/fields/ -> pick fields; change-requests/create/ {changes, reason, proof?} (proof needed
+  for name, date of birth, PAN, UAN, ESI, bank account, IFSC); change-requests/my/; change-requests/cancel/.
+  Name, login email and mobile can no longer be changed in accounts/my-profile/update/ (send a request).
+  my-documents/ (to_acknowledge count) and my-documents/acknowledge/ {document_id}.

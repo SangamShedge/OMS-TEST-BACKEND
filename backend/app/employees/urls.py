@@ -18,6 +18,11 @@ from .views import (
     DepartmentListAPIView, DepartmentCreateAPIView, DepartmentUpdateAPIView, DepartmentDeactivateAPIView,
     DesignationListAPIView, DesignationCreateAPIView, DesignationUpdateAPIView, DesignationDeactivateAPIView,
 )
+from .views import (  # batch 45
+    MyPhotoSetAPIView, EmployeePhotoResetAPIView, ChangeFieldsAPIView, ChangeCreateAPIView, MyChangeListAPIView,
+    MyChangeCancelAPIView, ChangeListAPIView, ChangeReviewAPIView, DocumentTypesAPIView,
+    EmployeeDocumentUpdateAPIView, DocumentExpiringAPIView, MyDocumentListAPIView, MyDocumentAcknowledgeAPIView,
+)
 
 # ---------------------------------------------------------------------------
 # Who calls what:
@@ -67,4 +72,19 @@ urlpatterns = [
     path("probation/list/", ProbationListAPIView.as_view(), name="probation-list"),                            #A  scope: employee.view_team | view_all; due_within_days
     path("probation/confirm/", ProbationConfirmAPIView.as_view(), name="probation-confirm"),                   #A  perm: employee.update (+ scope, not own)
     path("probation/extend/", ProbationExtendAPIView.as_view(), name="probation-extend"),                      #A  perm: employee.update (+ scope, not own)
+
+    # Batch 45: one-time own photo, profile correction requests, document types / expiry / acknowledgement
+    path("my-photo/set/", MyPhotoSetAPIView.as_view(), name="employee-my-photo-set"),  #E  multipart photo; only when no photo yet, once; one clear face
+    path("photo/reset/", EmployeePhotoResetAPIView.as_view(), name="employee-photo-reset"),  #A  perm: employee.update  employee may set it once again
+    path("change-requests/fields/", ChangeFieldsAPIView.as_view(), name="employee-change-fields"),  #E  fields, current values, needs_proof, pending
+    path("change-requests/create/", ChangeCreateAPIView.as_view(), name="employee-change-create"),  #E  {changes, reason, proof?} JSON or multipart
+    path("change-requests/my/", MyChangeListAPIView.as_view(), name="employee-change-my"),  #E
+    path("change-requests/cancel/", MyChangeCancelAPIView.as_view(), name="employee-change-cancel"),  #E  PENDING only
+    path("change-requests/list/", ChangeListAPIView.as_view(), name="employee-change-list"),  #A  perm: employee.approve_change | approve_change_final | employee.update + scope employee.view_team|view_all
+    path("change-requests/review/", ChangeReviewAPIView.as_view(), name="employee-change-review"),  #A  perm: employee.approve_change | employee.approve_change_final (approval engine PROFILE_CHANGE) + scope, not own
+    path("document/types/", DocumentTypesAPIView.as_view(), name="employee-document-types"),  #E #A  shared with applicant documents
+    path("document/update/", EmployeeDocumentUpdateAPIView.as_view(), name="employee-document-update"),  #A  perm: employee.update  type / expiry / requires_acknowledgement
+    path("document/expiring/", DocumentExpiringAPIView.as_view(), name="employee-document-expiring"),  #A  perm: employee.update | view_all | view_team + scope
+    path("my-documents/", MyDocumentListAPIView.as_view(), name="employee-my-documents"),  #E
+    path("my-documents/acknowledge/", MyDocumentAcknowledgeAPIView.as_view(), name="employee-my-documents-ack"),  #E
 ]

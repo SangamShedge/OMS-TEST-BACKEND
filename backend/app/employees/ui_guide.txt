@@ -68,3 +68,24 @@ BATCH 29
   - Employee form: "Probation ends on" date. Profile badge: On probation / Confirmed.
   - Probation page: due-soon filter, overdue highlight, Confirm and Extend buttons.
   - Employee list: optional server paging ("page", "page_size" -> "pagination").
+
+BATCH 45
+EMPLOYEE APP
+  After login, if my-profile.can_set_own_photo: full-screen "Add your photo" (camera only, front camera).
+  Warning text: "This is a one-time upload used for face attendance. After this, only HR / admin can change
+  it. Face the camera in good light, no cap or mask, only you in the picture." Send to my-photo/set/;
+  show the error message as is (e.g. "exactly one visible face").
+  Profile: "Request correction" -> change-requests/fields/ (show current values; disable pending fields;
+  show "proof needed" for needs_proof). Submit: changes as JSON object (multipart: JSON text) + reason +
+  proof. "My requests" list with status, old -> new per field, cancel while PENDING.
+  Remove the edit boxes for name / email / mobile on the account profile screen for employees (server
+  refuses changes); keep the avatar photo.
+  My documents: list with type label, expiry (red when is_expired), "Acknowledge" button when
+  requires_acknowledgement and not acknowledged_at; badge = to_acknowledge.
+ADMIN WEBSITE
+  Employee page: "Reset photo" button (photo/reset/). Document upload form: type select (document/types/),
+  expiry date, "Employee must acknowledge" switch; edit with document/update/; show acknowledged_at.
+  "Profile corrections" page: change-requests/list/ + review (old vs new table, proof link).
+  Also in approvals team inbox / approvals inbox (module PROFILE_CHANGE).
+  "Expiring documents" page or dashboard card: document/expiring/.
+  Approval workflows screen: new module PROFILE_CHANGE (1 or 2 levels).

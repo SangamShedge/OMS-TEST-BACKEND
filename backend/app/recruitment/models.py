@@ -12,6 +12,8 @@ be converted.
 from django.conf import settings
 from django.db import models
 
+from common.document_types import DOCUMENT_TYPE_CHOICES
+
 
 class Applicant(models.Model):
 
@@ -123,17 +125,8 @@ class Applicant(models.Model):
 
 
 class ApplicantDocument(models.Model):
-    TYPE_CHOICES = [
-        ("RESUME", "Resume"),
-        ("ID_PROOF", "Identity proof"),
-        ("ADDRESS_PROOF", "Address proof"),
-        ("EDUCATION", "Education"),
-        ("EXPERIENCE", "Experience / relieving letter"),
-        ("PAYSLIP", "Payslip"),
-        ("PHOTO", "Photo"),
-        ("OFFER_LETTER", "Signed offer letter"),
-        ("OTHER", "Other"),
-    ]
+    # Batch 45: shared with EmployeeDocument (common/document_types.py).
+    TYPE_CHOICES = DOCUMENT_TYPE_CHOICES
 
     applicant = models.ForeignKey(Applicant, on_delete=models.CASCADE, related_name="documents")
     document_type = models.CharField(max_length=20, choices=TYPE_CHOICES, default="OTHER")

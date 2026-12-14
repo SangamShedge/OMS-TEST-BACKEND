@@ -1,27 +1,30 @@
-BATCH 44 — Absent threshold, extra pay for off-day work
+BATCH 45 — One-time photo, profile correction requests, document types / expiry / acknowledgement
 
 1. EMPLOYEE APP  (#E, #RM)
-   CHANGED leave/comp-off/my/      summary: + mode (COMP_OFF | EXTRA_PAY | null), extra_pay_pending_days,
-                                   extra_pay_paid_amount; enabled = true when either is on
-                                   rows: + credit_type (LEAVE | PAY), paid_amount, paid_on, paid_via
-   CHANGED leave/comp-off/request/ same body; message "Extra pay requested." when mode EXTRA_PAY;
-                                   unpaid holiday refused for extra pay
-   #RM     approvals team list: comp-off rows show "extra pay: ..." and extra.credit_type
-   Payslip: new earning line OFF_DAY_PAY ("Off-day work pay")
-   Attendance: short days can now show ABSENT (company setting)
-   Details: leave/ui_guide.txt, attendance/ui_guide.txt (batch 44)
+   CHANGED employees/my-profile/          + can_set_own_photo, photo_self_set_at; documents[] + document_type,
+                                          expiry_date, requires_acknowledgement, acknowledged_at
+   NEW     employees/my-photo/set/         multipart {photo}; one time, only when no photo; one clear face
+   NEW     employees/change-requests/fields/   fields, current, needs_proof, pending
+   NEW     employees/change-requests/create/   {changes: {field: value}, reason, proof?} (multipart: changes as JSON text)
+   NEW     employees/change-requests/my/  ·  employees/change-requests/cancel/ {request_id}
+   NEW     employees/my-documents/  (+ to_acknowledge)  ·  employees/my-documents/acknowledge/ {document_id}
+   NEW     employees/document/types/
+   CHANGED accounts/my-profile/update/     employees: first_name / last_name / email / mobile changes -> 400
+                                          (use a correction request); avatar photo unchanged
+   New notifications: EMPLOYEE_PHOTO_RESET, PROFILE_CHANGE_APPROVED / _REJECTED, DOCUMENT_ACK_REQUIRED,
+                      DOCUMENT_EXPIRING
+   Details: employees/ui_guide.txt (batch 45)
 
 2. ADMIN WEBSITE  (#A, #perm)
-   CHANGED attendance/settings/    + absent_threshold_minutes (0 = off, below half-day threshold)
-                                   + payroll_off_day_options {weekly_off_work_adjustment_enabled,
-                                     off_day_extra_pay_enabled} read-only -> disable comp-off switch with hint
-   CHANGED payroll/settings/       + off_day_extra_pay_enabled, off_day_weekly_off_multiplier,
-                                     off_day_holiday_multiplier (0.5-5), comp_off_enabled read-only
-                                   One 3-choice control: Off / Offset absent days / Extra pay
-   CHANGED leave/comp-off/list/    + credit_type filter; rows + credit_type, paid_amount, paid_on, paid_via
-   CHANGED leave/comp-off/review/  approve message differs for extra pay
-   Payroll run / payslip / F&F: new line OFF_DAY_PAY
-   Details: payroll/ui_guide.txt, attendance/ui_guide.txt, leave/ui_guide.txt (batch 44)
+   NEW     employees/photo/reset/ {employee_id}                         perm employee.update
+   NEW     employees/change-requests/list/  ·  employees/change-requests/review/ {request_id, approve, review_note}
+                                          perm employee.approve_change / employee.approve_change_final (new codes)
+   NEW     employees/document/update/  ·  employees/document/expiring/  ·  employees/document/types/
+   CHANGED employees/document/upload/     + document_type, expiry_date, requires_acknowledgement
+   CHANGED approvals: new module PROFILE_CHANGE in workflows/, inbox/, team/pending/ (9 flows)
+   New notifications: EMPLOYEE_PHOTO_SET, PROFILE_CHANGE_REQUESTED, DOCUMENT_EXPIRING
+   Access roles screen: 2 new permission codes under Employees
+   Details: employees/ui_guide.txt, accounts/admin.txt, approvals/admin.txt (batch 45)
 
 3. SUPER ADMIN CONSOLE  (#SU)
    No change.

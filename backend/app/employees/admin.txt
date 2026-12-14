@@ -588,3 +588,28 @@ BATCH 31: employees/detail gains "exit": {"id", "exit_type", "status", "submitte
 BATCH 32: "Reports to" now decides who approves first-step requests (see app/approvals/admin.txt,
 reporting managers). Keep it filled in; employees without a manager go to HR / the owner as before.
 employees/my-team/ (#E #RM) lists the people someone manages.
+
+BATCH 45
+PHOTO
+  photo/reset/ {employee_id}  perm employee.update: removes the face photo and lets the employee add one once
+  again (they are notified). When an employee adds their own photo, holders of employee.update get
+  EMPLOYEE_PHOTO_SET to check it. HR can still set a photo directly in employees/update/.
+PROFILE CORRECTION REQUESTS (approval module PROFILE_CHANGE, 1 or 2 levels in approvals/workflows/)
+  change-requests/list/   {status?, employee_id?, page?}  perm employee.approve_change | approve_change_final |
+                          employee.update, within employee.view_team / view_all
+  change-requests/review/ {request_id, approve, review_note}  perm employee.approve_change (stage 1) /
+                          employee.approve_change_final (2-level final); not your own; approve = applied at once.
+  Each row: changes [{field, label, old, new}], reason, proof (file key), status, applied_at, approval.
+  Values are checked again when applied (e.g. a login email taken meanwhile -> 400, nothing applied).
+  Login email / first + last name / mobile are written to the login too.
+  New permission codes: employee.approve_change, employee.approve_change_final (HR Manager by default).
+  Run: python manage.py seed_org_access --update-defaults
+DOCUMENTS
+  document/types/   same list as applicant documents (common/document_types.py).
+  document/upload/  + document_type, expiry_date, requires_acknowledgement (multipart; optional).
+  document/update/  {document_id, title?, description?, document_type?, expiry_date? (null clears),
+                    requires_acknowledgement?}  perm employee.update
+  document/expiring/ {within_days? (30), include_expired? (true), document_type?, page?} with days_left.
+  Reminders: python manage.py document_expiry_reminders [--days 30] [--dry-run]; daily Celery task
+  app.employees.tasks.document_expiry_reminder_task (employee + employee.update holders, once per expiry date).
+  Applicant documents keep their type when the applicant is converted.

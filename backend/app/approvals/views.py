@@ -40,7 +40,8 @@ def _module_endpoint(module):
             "WORKLOG": "worklog/review/", "GATEPASS": "gatepass/review/",
             "COMP_OFF": "leave/comp-off/review/", "OPTIONAL_HOLIDAY": "calendar/optional-holidays/review/",
             "EXIT": "exits/review/", "LOAN": "loans/review/",
-            "BONUS": "bonus/payouts/review/"}.get(module)
+            "BONUS": "bonus/payouts/review/",
+            "PROFILE_CHANGE": "employees/change-requests/review/"}.get(module)
 
 
 def _still_pending(req):
@@ -85,6 +86,9 @@ def _still_pending(req):
         if req.module == "BONUS":
             from app.bonus.models import BonusPayout
             return BonusPayout.objects.filter(id=int(key), status="PENDING").exists()
+        if req.module == "PROFILE_CHANGE":
+            from app.employees.models import ProfileChangeRequest
+            return ProfileChangeRequest.objects.filter(id=int(key), status="PENDING").exists()
         if req.module == "OPTIONAL_HOLIDAY":
             from app.calendar_app.models import OptionalHolidaySelection
             return OptionalHolidaySelection.objects.filter(id=int(key), status="PENDING").exists()
