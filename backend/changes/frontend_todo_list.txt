@@ -253,3 +253,63 @@ BATCH 50 — Company status: deactivate / close requests, super admin review, su
    
    4. PUBLIC / KIOSK  (#PUB, #KIOSK)
       No change.
+
+
+BATCH 51 — FRONTEND CHANGES (codes, old staff number, login emails, imports)
+   All additive; no existing key removed or renamed. Codes now come without hyphens (old ones keep theirs).
+   
+   ================================================================================
+   1. EMPLOYEE APP (#E, #RM)
+   ================================================================================
+   - login/ user + password_is_temporary; accounts/my-profile/ + password_is_temporary.
+     true -> show a dismissible tip/banner "You are using a temporary password - set your own" -> Change password.
+     Do NOT force the change. It turns false after change-password/ (refresh my-profile after success).
+   - Username is now the employee code in capitals (e.g. QS001); sign-in ignores case. Login hint: "Username
+     or email".
+   - employees my-profile + old_staff_number (show under employee code when not empty).
+   - Codes shown as they come (QS001, EXP260001, TKT260003 ...). Don't format or add hyphens.
+   
+   ================================================================================
+   2. ADMIN WEBSITE (#A, perm)
+   ================================================================================
+   Employees
+   - Create form: no employee code field (automatic). Add "Old staff number" (optional, max 30, unique;
+     400 errors.old_staff_number "Another employee already has this number."). Same field on edit.
+   - List: optional column "Old staff no."; search finds codes / old staff numbers with or without hyphens.
+   - Detail: login_status {has_login, username, email_sent_at, password_is_temporary, last_login}
+     -> box "Login QS001 - email sent <date> - temporary password still in use".
+     Button "Resend login email": POST employees/resend-login/ {employee_id}  (perm employee.create_user;
+     confirm first: "A new temporary password and link will be emailed. The old ones stop working.")
+   - Create also 400 now for employment_end_date before joining_date and VPF outside 0-88 (were checked on edit only).
+   Imports (new)  — base /imports/, see app/data_import/admin.txt + ui_guide.txt
+   - templates/ {kind EMPLOYEES|LEAVE_BALANCES|SALARY} -> xlsx
+   - preview/ multipart {kind, file, create_logins?} -> job with errors / sample
+   - confirm/ {job_id}, cancel/ {job_id}, list/ {kind?, status?, page?}, detail/ {job_id}, result-file/ {job_id} -> xlsx
+   - Entry points: Employees "Import employees" (perm employee.update; "create logins" checkbox needs
+     employee.create_user), Leave "Import opening balances" (settings.manage), Payroll "Import salaries"
+     (salary.assign), Settings "Import history". Bell: IMPORT_FINISHED (reference_type "import_job").
+   Platform ticket
+   - Category list + COMPANY_SETTINGS "Company settings" (from the categories response): used to ask the
+     super admin to change the company letters.
+   Notifications (new codes): TEMP_PASSWORD_REMINDER, EMPLOYEE_CODE_CHANGED, IMPORT_FINISHED.
+   
+   ================================================================================
+   3. SUPER ADMIN (#SU)
+   ================================================================================
+   - organization/create/ + code_letters (2-4 letters, optional; suggested from the name if empty).
+     400 errors.code_letters. Response + code_prefix; organization_code = letters + YYMMDD (e.g. QS261023).
+   - POST organization/su/code-check/ {letters, organization_id?} or {name}
+     -> {letters, available, reason, suggestion}   (check while typing; "Use suggestion" link)
+   - POST organization/su/set-code/ {organization_id, letters, confirm?}
+     preview -> {old_letters, letters, organization_code, employees_keeping_old_codes, warning}; confirm true applies.
+   - POST organization/su/renumber-employees/ {organization_id, confirm?}
+     preview -> {employees [{id, name, old_code, new_code}], count}; confirm true applies.
+     400 after the company's first finalised payroll (show the message, hide the button).
+   - Company page: show code_prefix with "Change letters" and "Renumber employees" actions.
+   - Platform tickets: category COMPANY_SETTINGS in filters.
+   
+   ================================================================================
+   4. PUBLIC / KIOSK (#PUB, #KIOSK)
+   ================================================================================
+   - GET/POST /accounts/set-password/<token>/ — server-rendered page from the welcome email (company logo,
+     new password + confirm). Not used by the apps; nothing to build. Link is one-use, 72 hours.
