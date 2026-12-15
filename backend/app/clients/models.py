@@ -6,7 +6,7 @@ from django.db import models
 # CLIENT MODEL
 # =========================================================
 class Client(models.Model):
-    client_code = models.CharField(max_length=20, unique=True, db_index=True)
+    client_code = models.CharField(max_length=20, db_index=True)  # batch 51: unique per company
     client_name = models.CharField(max_length=150)
     company_name = models.CharField(max_length=200, blank=True, null=True)
     mobile = models.CharField(max_length=20, blank=True, null=True)
@@ -47,6 +47,7 @@ class Client(models.Model):
     class Meta:
         db_table = 'clients'
         ordering = ['-created_at']
+        constraints = [models.UniqueConstraint(fields=["organization", "client_code"], name="uniq_client_client_code_org")]
 
     def __str__(self):
         return f"{self.client_code} - {self.client_name}"

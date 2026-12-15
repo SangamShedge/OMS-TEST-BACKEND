@@ -272,7 +272,8 @@ def prepare(plan, data, user, dry_run=False):
                                    financial_year=int(data["financial_year"]) if plan.bonus_type == "STATUTORY" else None,
                                    basis={"percent": str(data.get("percent") or 100)} if plan.bonus_type == "ACCRUAL" else {},
                                    total=total, note=str(data.get("note") or "")[:2000], created_by=user)
-    p.number = f"BON-{timezone.localdate():%Y}-{p.id:05d}"
+    from common.numbering import document_number     # batch 51: BON260001
+    p.number = document_number(plan.organization, "BON", BonusPayout, "number")
     p.save(update_fields=["number"])
     for e, a, d in lines:
         BonusPayoutLine.objects.create(payout=p, employee=e, amount=a, details=d)

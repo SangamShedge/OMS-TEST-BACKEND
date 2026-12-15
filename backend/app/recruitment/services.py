@@ -11,6 +11,7 @@ from django.db.models import Q
 from django.utils import timezone
 
 from common.code_generators import generate_applicant_code
+from common.numbering import employee_code as next_employee_code
 
 from .models import (
     Applicant,
@@ -155,7 +156,7 @@ def create_applicant(organization, validated, position, user, documents=()):
     for attr, obj in position.items():
         if attr in ("branch", "department", "designation"):
             setattr(applicant, attr, obj)
-    applicant.applicant_code = generate_applicant_code()
+    applicant.applicant_code = generate_applicant_code(organization)
     if not applicant.applied_on:
         applicant.applied_on = timezone.localdate()
     applicant.save()
@@ -544,7 +545,7 @@ def convert_applicant(applicant, user, create_user=True):
     data = applicant.onboarding_data or {}
     employee = Employee(
         organization=organization,
-        employee_code=f"TMP-{applicant.applicant_code}",
+        employee_code=next_employee_code(organization),   # batch 51
         personal_email=applicant.email,
         state=applicant.state.state_name if applicant.state_id else None,
         district=applicant.district or None,
@@ -575,8 +576,6 @@ def convert_applicant(applicant, user, create_user=True):
         except ValueError:
             raise ValueError("onboarding_data.employment_end_date must be YYYY-MM-DD.")
     employee.save()
-    employee.employee_code = f"EMP-{employee.id:06d}"
-    employee.save(update_fields=["employee_code"])
 
     for doc in applicant.documents.all():
         EmployeeDocument.objects.create(

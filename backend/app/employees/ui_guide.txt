@@ -100,3 +100,10 @@ ADMIN WEBSITE
   Employee list: employment type filter + column.
 EMPLOYEE APP
   Profile: employment type badge, end date for interns. "My history" timeline (my-history/).
+
+BATCH 51
+  - Employee form: no code field on create (shown read-only after). Add "Old staff number" (optional).
+  - Employee list: optional "Old staff no." column; search placeholder "Name, code, old staff no., mobile".
+  - Employee page: login box from login_status: "Login: QS001 - email sent 12 Mar - still temporary password"
+    with a "Resend login email" button (resend-login/, confirm first: "A new password will be emailed").
+  - Add "Import employees" next to "Add employee" (imports screens, data_import/ui_guide.txt).

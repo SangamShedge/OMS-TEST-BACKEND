@@ -64,6 +64,7 @@ INSTALLED_APPS = [
     "app.performance",
     "app.storage_manager",
     "app.engagement",
+    "app.data_import",
 ]
 
 # Middleware
@@ -219,7 +220,12 @@ EMAIL_USE_TLS = config("EMAIL_USE_TLS", default=False, cast=bool)
 EMAIL_TIMEOUT = 30
 
 
-FRONTEND_URL = os.getenv("FRONTEND_URL")
+# Batch 51
+FACE_ENGINE = config("FACE_ENGINE", default="dlib")                          # dlib | opencv
+FACE_DLIB_THRESHOLD_OFFSET = config("FACE_DLIB_THRESHOLD_OFFSET", default=5, cast=int)
+EMPLOYEE_TEST_PASSWORD = config("EMPLOYEE_TEST_PASSWORD", default=None)      # used only while DEBUG = True
+PUBLIC_BACKEND_URL = config("PUBLIC_BACKEND_URL", default="")                # e.g. https://api.yourdomain.com
+FRONTEND_URL = config("FRONTEND_URL")
 
 
 MEDIA_URL = "/media/"
@@ -294,6 +300,14 @@ CELERY_BEAT_SCHEDULE = {
     "storage-auto-cleanup": {
         "task": "app.storage_manager.tasks.storage_auto_cleanup_task",
         "schedule": crontab(hour=2, minute=40),
+    },
+    "temp-password-reminder":    {
+        "task": "app.accounts.tasks.temp_password_reminder_task",
+        "schedule": crontab(hour=9, minute=10)
+    },
+    "apply-organization-status": {
+        "task": "app.accounts.tasks.apply_organization_status_task",
+        "schedule": crontab(hour=0, minute=15),
     },
 }
 

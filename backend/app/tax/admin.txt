@@ -74,3 +74,8 @@ FIX 49b: slab bands used for a tax year = only the latest set in force (the rows
   and overlapping bands stop the calculation with "Income tax slabs ... overlap" (fix them in payroll
   statutory-slabs) instead of taxing the same income twice. When adding a new year's slabs, give them the new
   year's 1 April as effective_from.
+
+BATCH 51 — TDS CHECK (command, read only)
+  python manage.py tds_check --year 2026 [--org ID | --all]
+  Lists employees whose TDS deducted so far is above the full-year tax (EXCESS) or ahead of the expected
+  share (AHEAD), using the annual worksheet. Changes nothing.

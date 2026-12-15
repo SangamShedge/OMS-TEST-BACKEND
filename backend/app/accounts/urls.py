@@ -11,6 +11,7 @@ from .views import (
     OrganizationStatusAPIView, OrganizationStatusRequestAPIView, OrganizationStatusRequestCancelAPIView,
     SuOrganizationStatusRequestListAPIView, SuOrganizationStatusRequestReviewAPIView, SuOrganizationSetStatusAPIView,
     SuOrganizationStatusHistoryAPIView,
+    SuCompanyCodeCheckAPIView, SuCompanyCodeSetAPIView, SuRenumberEmployeesAPIView, SetPasswordPublicView,
     OrganizationAssignOwnerAPIView, OrganizationAssignUserAPIView, MyOrganizationsAPIView,
     DatabaseBackupCreateAPIView, DatabaseBackupListAPIView, DatabaseBackupDownloadAPIView, DatabaseBackupRestoreAPIView,
 )
@@ -71,6 +72,11 @@ urlpatterns = [
     path("organization/su/status-requests/review/", SuOrganizationStatusRequestReviewAPIView.as_view()),  #SU
     path("organization/su/set-status/", SuOrganizationSetStatusAPIView.as_view()),                     #SU
     path("organization/su/status-history/", SuOrganizationStatusHistoryAPIView.as_view()),             #SU
+    # Batch 51: company letters / codes
+    path("organization/su/code-check/", SuCompanyCodeCheckAPIView.as_view()),                          #SU
+    path("organization/su/set-code/", SuCompanyCodeSetAPIView.as_view()),                              #SU  preview / confirm
+    path("organization/su/renumber-employees/", SuRenumberEmployeesAPIView.as_view()),                 #SU  before first finalised payroll
+    path("set-password/<str:token>/", SetPasswordPublicView.as_view(), name="set-password-public"),   #PUB  page from the welcome email
 
     path("organization/assign-owner/", OrganizationAssignOwnerAPIView.as_view()),    #SU
     path("organization/assign-user/", OrganizationAssignUserAPIView.as_view()),      #A #SU

@@ -971,3 +971,9 @@ settings/  new key punch_reminders_enabled (bool, default true). One switch, no 
   not ACTIVE, or no login -> nothing. Night shifts: yesterday's shift is checked too.
 Celery beat (config/settings.py): "attendance-punch-reminders": app.attendance.tasks.punch_reminder_task,
   every 300 s. Sent reminders are kept 30 days (attendance_punch_reminders).
+
+BATCH 51 — FACE ENGINE SETTING (server)
+  settings.FACE_ENGINE = "dlib" (default) or "opencv". If dlib cannot be loaded the server uses OpenCV and logs it.
+  dlib is stricter on its own score scale, so its check uses the company threshold + FACE_DLIB_THRESHOLD_OFFSET
+  (default 5, so 35% becomes 40%). Punch / photo responses + face engine name in the verification result
+  ("engine"). No API change.

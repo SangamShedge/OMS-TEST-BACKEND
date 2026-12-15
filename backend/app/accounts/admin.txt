@@ -717,3 +717,25 @@ Notifications: ORGANIZATION_STATUS_REQUESTED (super admins), ORGANIZATION_REQUES
   ORGANIZATION_STATUS_CHANGED (owner, when stopped), ORGANIZATION_REACTIVATED (everyone with a login).
 Celery beat: "apply-organization-status": app.accounts.tasks.apply_organization_status_task, daily 00:15
   (approved requests with an effective date).
+
+BATCH 51 — CODES, FIRST SIGN-IN
+
+Codes (all without hyphens; search ignores hyphens and case, so old codes like CLT-000123 are found by "clt000123"):
+  Company code    letters (2-4, set by super admin) + creation date YYMMDD    e.g. QS261023
+  Employee code   letters + 3-digit counter, grows past 999                   QS001 ... QS999, QS1000
+                  automatic only (cannot be typed); also the username (capitals; sign-in ignores case)
+  Documents       prefix + 2-digit year + 4-digit counter, per company and year:
+                  CLT client, PRJ project, VND vendor, EXP expense, RMB reimbursement, APL applicant,
+                  TKT helpdesk ticket, AST asset, VIS visit, GP gate pass, ADV / LN advance / loan, BON bonus,
+                  PT platform ticket (one series for all companies)                   e.g. EXP260001
+  Existing codes are kept. Lists sorted by employee code sort by number (QS999 before QS1000).
+
+  Company letters are set by the super admin; ask through Help > Platform ticket, category "Company settings".
+First sign-in: new logins get a random temporary password AND a one-time "Set your password" link (72 h) by email.
+  Signing in with the temporary password is allowed; no forced change.
+  login/ user + password_is_temporary; my-profile/ + password_is_temporary. It turns false after
+  change-password/, forgot-password reset or the link. Reminder (TEMP_PASSWORD_REMINDER) once, 7 days later.
+  GET/POST /accounts/set-password/<token>/  #PUB web page (logo of the company), not an API.
+Celery beat (daily): "temp-password-reminder": app.accounts.tasks.temp_password_reminder_task
+Commands: python manage.py ensure_memberships [--dry-run]   (a login linked to an employee but missing its company
+          membership gets it back; fixes "No active organization membership" for such users)

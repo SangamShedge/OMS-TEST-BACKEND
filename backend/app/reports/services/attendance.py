@@ -1,4 +1,5 @@
 """Attendance report: summary (one row per employee) or daily (one row per day)."""
+from django.db.models.functions import Length  # batch 51: QS999 before QS1000
 from django.db.models import Count, Q, Sum
 
 from .common import (
@@ -50,7 +51,7 @@ def attendance_report(request, organization, data, features):
         if ot_only:
             recs = recs.filter(overtime_minutes__gt=0)
         recs = recs.select_related("employee", "employee__department_ref", "employee__branch", "shift") \
-            .order_by("work_date", "employee__employee_code")
+            .order_by("work_date", Length("employee__employee_code"), "employee__employee_code")
         rows = [{
             "work_date": str(r.work_date),
             "employee_code": r.employee.employee_code,
@@ -115,7 +116,7 @@ def attendance_report(request, organization, data, features):
     emps = Employee.objects.filter(organization=organization).filter(
         Q(is_active=True) | Q(id__in=list(agg.keys())))
     emps = apply_employee_filters(emps, data, features, prefix="", ids=ids) \
-        .select_related("department_ref", "branch").order_by("employee_code")
+        .select_related("department_ref", "branch").order_by(Length("employee_code"), "employee_code")
     rows = []
     for e in emps:
         a = agg.get(e.id, {})

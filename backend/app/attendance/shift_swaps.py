@@ -395,7 +395,7 @@ def eligible_peers(organization, requester, swap_date, search=None, now=None):
             else candidates.filter(department_ref__isnull=True)
     if search:
         candidates = candidates.filter(
-            Q(first_name__icontains=search) | Q(last_name__icontains=search) | Q(employee_code__icontains=search)
+            Q(first_name__icontains=search) | Q(last_name__icontains=search) | Q(employee_code__codecontains=search)
         )
     candidates = list(candidates.order_by("first_name", "last_name", "id"))
     ids = [c.id for c in candidates]

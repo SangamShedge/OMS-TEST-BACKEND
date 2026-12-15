@@ -59,3 +59,11 @@ BATCH 50 — COMPANY STATUS
     show only a "Company suspended / closed" page with the reason and "Request reactivation".
   - Super admin console: "Company requests" queue (approve / reject with note, document link), company list
     filter by status, company page with Suspend / Close / Reactivate (reason) and the status history.
+
+BATCH 51 — CODES, FIRST SIGN-IN
+  - password_is_temporary true (login / my-profile): show a dismissible tip "You are using a temporary password -
+    set your own" -> Change password screen. Do not block the app.
+  - Show codes as they come (no hyphens). Search boxes: users may type with or without hyphens.
+  - Super admin: Company create form + "Letters" (2-4, check with code-check/ while typing, offer suggestion);
+    company page "Change letters" (preview warning, then confirm) and "Renumber employees" (preview table, then
+    confirm; hide / show the 400 message after first finalised payroll).

@@ -112,8 +112,10 @@ def is_overdue(gp, st=None, now=None):
     return now > aware(gp.pass_date, gp.expected_return_time) + timedelta(minutes=grace)
 
 
-def _new_number(day):
-    return f"GP-{day:%y%m%d}-{random.randint(0, 99999):05d}"
+def _new_number(organization, day):
+    """Batch 51: GP260001 per company and year of the pass date."""
+    from common.numbering import document_number
+    return document_number(organization, "GP", GatePass, "pass_number", on=day)
 
 
 def _history(gp, action, from_status, user, note="", stage=None):
@@ -212,7 +214,7 @@ def _create(organization, employee, values, user, *, status, levels, stage, issu
         try:
             with transaction.atomic():
                 return GatePass.objects.create(
-                    organization=organization, employee=employee, pass_number=_new_number(values["pass_date"]),
+                    organization=organization, employee=employee, pass_number=_new_number(organization, values["pass_date"]),
                     pass_type=values["pass_type"], pass_date=values["pass_date"], out_time=values["out_time"],
                     returning=values["returning"], expected_return_time=values["expected_return_time"],
                     reason=values["reason"], destination=values["destination"], status=status,
@@ -476,8 +478,8 @@ def apply_filters(qs, data):
         qs = qs.filter(pass_date__lte=parse_date(data.get("to_date"), "to_date"))
     search = (data.get("search") or "").strip()
     if search:
-        qs = qs.filter(Q(pass_number__icontains=search) | Q(employee__first_name__icontains=search)
-                       | Q(employee__last_name__icontains=search) | Q(employee__employee_code__icontains=search)
+        qs = qs.filter(Q(pass_number__codecontains=search) | Q(employee__first_name__icontains=search)
+                       | Q(employee__last_name__icontains=search) | Q(employee__employee_code__codecontains=search)
                        | Q(reason__icontains=search))
     return qs
 

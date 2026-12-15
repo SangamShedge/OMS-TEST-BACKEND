@@ -16,32 +16,40 @@ from .models import Employee
 logger = logging.getLogger(__name__)
 
 
-# def generate_employee_password(length=14):
-#     """Generate a random password containing letters, digits and symbols."""
-
-#     alphabet = string.ascii_letters + string.digits + "!@#$%^&*()-_=+"
-
-#     while True:
-#         password = "".join(
-#             secrets.choice(alphabet) for _ in range(length)
-#         )
-
-#         if (
-#             any(c.islower() for c in password)
-#             and any(c.isupper() for c in password)
-#             and any(c.isdigit() for c in password)
-#             and any(c in "!@#$%^&*()-_=+" for c in password)
-#         ):
-#             return password
-
 def generate_employee_password(length=14):
-    """Return a fixed temporary password for testing."""
-    return "user@123"
+    """Generate a random password containing letters, digits and symbols."""
+
+    alphabet = string.ascii_letters + string.digits + "!@#$%^&*()-_=+"
+
+    while True:
+        password = "".join(
+            secrets.choice(alphabet) for _ in range(length)
+        )
+
+        if (
+            any(c.islower() for c in password)
+            and any(c.isupper() for c in password)
+            and any(c.isdigit() for c in password)
+            and any(c in "!@#$%^&*()-_=+" for c in password)
+        ):
+            return password
+
+# def generate_employee_password(length=14):
+#     """Return a fixed temporary password for testing."""
+#     return "user@123"
+
+
+def _temporary_password():
+    """Batch 51: random, unless local testing sets EMPLOYEE_TEST_PASSWORD (used only while DEBUG is on)."""
+    fixed = getattr(settings, "EMPLOYEE_TEST_PASSWORD", None)
+    if fixed and getattr(settings, "DEBUG", False):
+        return fixed
+    return generate_employee_password()
 
 
 
-def _send_employee_account_email(user_id, password, employee_id):
-    """Send employee credentials using the HTML email template."""
+def _send_employee_account_email(user_id, password, employee_id, set_password_url="", resent=False):
+    """Send employee credentials using the HTML email template (batch 51: + set-password link)."""
     User = get_user_model()
 
     try:
@@ -67,12 +75,16 @@ def _send_employee_account_email(user_id, password, employee_id):
             "employee_code": employee.employee_code,
             "organization_name": organization_name,
             "login_url": f"{frontend_url}/login" if frontend_url else "",
+            "set_password_url": set_password_url,
+            "link_hours": 72,
+            "resent": resent,
         }
 
         # batch 41: shared email layout (company logo in the header)
         from common.emails import send_branded_email
         send_branded_email(
-            to=user.email, subject=f"Your employee account - {organization_name}",
+            to=user.email, subject=(f"New sign-in details - {organization_name}" if resent
+                                    else f"Your employee account - {organization_name}"),
             template="employee_account_created.html", context=context, organization=employee.organization,
         )
 
@@ -88,7 +100,7 @@ def _send_employee_account_email(user_id, password, employee_id):
         )
 
 
-def create_employee_user(employee):
+def create_employee_user(employee, base_url=None):
     """
     Create and link a User account to an existing Employee.
 
@@ -140,15 +152,15 @@ def create_employee_user(employee):
             {"role": "Multiple Employee roles exist. Resolve the duplicate roles."}
         )
 
-    # Use the employee code as the username.
-    username = employee.employee_code.lower()
+    # Use the employee code as the username (batch 51: as written, in capitals; sign-in ignores case).
+    username = employee.employee_code
 
     if User.objects.filter(username__iexact=username).exists():
         raise ValidationError(
             {"username": "The generated employee username is already in use."}
         )
 
-    generated_password = generate_employee_password()
+    generated_password = _temporary_password()
 
     user = User(
         username=username,
@@ -166,18 +178,50 @@ def create_employee_user(employee):
     employee.user = user
     employee.save(update_fields=["user", "updated_at"])
 
+    # Batch 51: temporary password + "set your password" link
+    from app.accounts.password_setup import base_url as _base, issue, mark_temporary
+    mark_temporary(user)
+    link = issue(user, base_url or _base())
+
     # Send only after the database transaction has committed.
     transaction.on_commit(
         lambda user_id=user.pk,
         password=generated_password,
-        employee_id=employee.pk: _send_employee_account_email(
+        employee_id=employee.pk, url=link: _send_employee_account_email(
             user_id,
             password,
             employee_id,
+            url,
         )
     )
 
     return user, generated_password
+
+
+def resend_employee_login(employee, base_url=None):
+    """Batch 51: new temporary password + new link, emailed again (old link stops working)."""
+    user = employee.user
+    if user is None:
+        raise ValidationError({"employee_id": "This employee has no login yet."})
+    if not user.email:
+        raise ValidationError({"email": "The login has no email address."})
+    password = _temporary_password()
+    user.set_password(password)
+    user.save(update_fields=["password", "updated_at"])
+    from app.accounts.password_setup import base_url as _base, issue, mark_temporary
+    mark_temporary(user)
+    link = issue(user, base_url or _base())
+    transaction.on_commit(lambda: _send_employee_account_email(user.pk, password, employee.pk, link, resent=True))
+    return user
+
+
+def login_status(employee):
+    """Batch 51: for HR — {has_login, username, email_sent_at, password_is_temporary, last_login}."""
+    u = employee.user
+    if u is None:
+        return {"has_login": False}
+    return {"has_login": True, "username": u.username, "email_sent_at": u.temp_password_sent_at,
+            "password_is_temporary": u.password_is_temporary, "last_login": u.last_login}
 
 
 # =========================================================

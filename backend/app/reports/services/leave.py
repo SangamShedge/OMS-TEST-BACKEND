@@ -1,4 +1,5 @@
 """Leave report: leave taken in a period, or balances (calendar leave year)."""
+from django.db.models.functions import Length  # batch 51: QS999 before QS1000
 from decimal import Decimal
 
 from django.db.models import Q
@@ -39,7 +40,7 @@ def leave_report(request, organization, data, features):
         filters["leave_year"] = year
         emps = Employee.objects.filter(organization=organization, is_active=True)
         emps = apply_employee_filters(emps, data, features, prefix="", ids=ids) \
-            .select_related("department_ref", "branch").order_by("employee_code")
+            .select_related("department_ref", "branch").order_by(Length("employee_code"), "employee_code")
         balances = {}
         for b in EmployeeLeaveBalance.objects.filter(organization=organization, leave_year=year,
                                                      leave_type__in=types, employee__in=emps):
@@ -80,7 +81,7 @@ def leave_report(request, organization, data, features):
         apps = apps.filter(status=status)
     apps = apply_employee_filters(apps, data, features, ids=ids) \
         .select_related("employee", "employee__department_ref", "employee__branch", "leave_type", "reviewed_by") \
-        .order_by("start_date", "employee__employee_code")
+        .order_by("start_date", Length("employee__employee_code"), "employee__employee_code")
     rows = []
     for a in apps:
         reviewer = a.reviewed_by

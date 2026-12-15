@@ -352,9 +352,9 @@ class TicketListAPIView(HelpdeskBaseAPIView):
         search = (data.get("search") or "").strip()
         if search:
             qs = qs.filter(
-                Q(ticket_code__icontains=search) | Q(subject__icontains=search)
+                Q(ticket_code__codecontains=search) | Q(subject__icontains=search)
                 | Q(raised_by__first_name__icontains=search) | Q(raised_by__last_name__icontains=search)
-                | Q(raised_by__employee_code__icontains=search)
+                | Q(raised_by__employee_code__codecontains=search)
             )
         summary_qs = qs
 

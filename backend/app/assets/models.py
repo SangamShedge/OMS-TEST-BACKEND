@@ -39,7 +39,7 @@ class Asset(models.Model):
     ]
 
     organization = models.ForeignKey("accounts.Organization", on_delete=models.CASCADE, related_name="assets")
-    asset_code = models.CharField(max_length=30, unique=True, db_index=True)
+    asset_code = models.CharField(max_length=30, db_index=True)  # batch 51: unique per company
     category = models.ForeignKey(AssetCategory, on_delete=models.PROTECT, related_name="assets")
     name = models.CharField(max_length=150)
     brand = models.CharField(max_length=100, blank=True, null=True)
@@ -66,6 +66,7 @@ class Asset(models.Model):
     class Meta:
         db_table = "assets"
         ordering = ["-created_at"]
+        constraints = [models.UniqueConstraint(fields=["organization", "asset_code"], name="uniq_asset_asset_code_org")]
 
     def __str__(self):
         return f"{self.asset_code} - {self.name}"

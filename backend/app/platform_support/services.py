@@ -127,7 +127,8 @@ def create_ticket(organization, user, data, files):
         organization=organization, raised_by=user, category=category, priority=priority, subject=subject,
         description=description[:20000], source=source, module=str(data.get("module") or "")[:60],
         page_url=str(data.get("page_url") or "")[:300], app_version=str(data.get("app_version") or "")[:30])
-    t.number = f"PT-{t.created_at:%Y}-{t.id:05d}"
+    from common.numbering import document_number     # batch 51: PT260001 (platform-wide)
+    t.number = document_number(None, "PT", PlatformTicket, "number")
     set_due_dates(t)
     t.save(update_fields=["number", "first_response_due", "resolution_due"])
     save_files(t, None, files, user)

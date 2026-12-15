@@ -1,6 +1,7 @@
 from django.urls import path
 
 from .views import (
+    EmployeeResendLoginAPIView,
     ProbationListAPIView, ProbationConfirmAPIView, ProbationExtendAPIView,
     EmployeeCreateAPIView,
     EmployeeUserCreateAPIView,
@@ -41,6 +42,7 @@ urlpatterns = [
     # =====================================================
     path("create/", EmployeeCreateAPIView.as_view(), name="employee-create"),                                  #A  perm: employee.update (+ employee.create_user if create_user)
     path("create-user/", EmployeeUserCreateAPIView.as_view(), name="employee-create-user"),                    #A  perm: employee.create_user
+    path("resend-login/", EmployeeResendLoginAPIView.as_view(), name="employee-resend-login"),                 #A  perm: employee.create_user  (batch 51)
     path("list/", EmployeeListAPIView.as_view(), name="employee-list"),                                        #A  scope: self|team|all (employee.view_*)
     path("detail/", EmployeeDetailAPIView.as_view(), name="employee-detail"),                                  #A  own, or in team/all scope
     path("update/", EmployeeUpdateAPIView.as_view(), name="employee-update"),                                  #A  perm: employee.update (access_role_id needs access.manage)

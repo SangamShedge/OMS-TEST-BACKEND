@@ -72,6 +72,9 @@ class Employee(models.Model):
     ]
 
     employee_code = models.CharField(max_length=20, unique=True, db_index=True)
+    # Batch 51: the company's own earlier staff number (e.g. ST-045), optional, unique per company (checked in
+    # code), searchable; never used for login / payroll.
+    old_staff_number = models.CharField(max_length=30, blank=True, default="", db_index=True)
 
     # ---- Personal Information ----
     first_name = models.CharField(max_length=100)

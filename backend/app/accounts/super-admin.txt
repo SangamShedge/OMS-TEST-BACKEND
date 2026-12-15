@@ -805,3 +805,30 @@ POST organization/su/status-history/           {organization_id} -> status, impa
 CHANGED organization/list/    super admin may send {status: ACTIVE|SUSPENDED|CLOSED|ALL, q?}; without status the
                               list is as before (active only). Rows + status, status_reason, status_changed_at.
 CHANGED organization/detail/  super admin can open suspended / closed companies.
+
+BATCH 51 — COMPANY LETTERS AND CODES
+
+Codes (all without hyphens; search ignores hyphens and case, so old codes like CLT-000123 are found by "clt000123"):
+  Company code    letters (2-4, set by super admin) + creation date YYMMDD    e.g. QS261023
+  Employee code   letters + 3-digit counter, grows past 999                   QS001 ... QS999, QS1000
+                  automatic only (cannot be typed); also the username (capitals; sign-in ignores case)
+  Documents       prefix + 2-digit year + 4-digit counter, per company and year:
+                  CLT client, PRJ project, VND vendor, EXP expense, RMB reimbursement, APL applicant,
+                  TKT helpdesk ticket, AST asset, VIS visit, GP gate pass, ADV / LN advance / loan, BON bonus,
+                  PT platform ticket (one series for all companies)                   e.g. EXP260001
+  Existing codes are kept. Lists sorted by employee code sort by number (QS999 before QS1000).
+
+CHANGED organization/create/   + code_letters (optional, 2-4 letters A-Z). Without it letters are suggested from
+                               the name (initials, skipping PVT / LTD ...). 400 errors.code_letters when taken /
+                               reserved (PT, ORG, TMP) / not letters. Response + code_prefix.
+POST organization/su/code-check/        {letters, organization_id?} or {name}
+  -> {letters, available, reason (when not), suggestion}
+POST organization/su/set-code/          {organization_id, letters, confirm?}
+  without confirm: preview {old_letters, letters, organization_code (new), employees_keeping_old_codes, warning}
+  confirm true: letters + company code change; NEW employees get LETTERS001...; existing employee codes stay.
+POST organization/su/renumber-employees/ {organization_id, confirm?}
+  without confirm: preview {employees [{id, name, old_code, new_code}], count}
+  confirm true: every employee gets letters + counter in joining order; username = new code; each told
+  (EMPLOYEE_CODE_CHANGED notification). 400 once the company has a finalised payroll run.
+Owners ask for a change through a platform ticket, category COMPANY_SETTINGS ("Company settings").
+After deploying: python manage.py assign_company_codes [--dry-run]   (letters + code for companies without them)

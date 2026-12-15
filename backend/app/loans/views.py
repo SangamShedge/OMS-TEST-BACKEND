@@ -426,7 +426,7 @@ class LoanListAPIView(LoanBase):
                 qs = qs.filter(**{key: d.get(key)})
         if d.get("search"):
             t = str(d.get("search")).strip()
-            qs = qs.filter(Q(number__icontains=t) | Q(employee__employee_code__icontains=t)
+            qs = qs.filter(Q(number__codecontains=t) | Q(employee__employee_code__codecontains=t)
                            | Q(employee__first_name__icontains=t) | Q(employee__last_name__icontains=t))
         try:
             rows, pagination = paginate(request, qs.order_by("-created_at"))

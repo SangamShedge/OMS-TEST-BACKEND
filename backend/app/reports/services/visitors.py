@@ -48,7 +48,7 @@ def visitors_report(request, organization, data, features):
     search = (data.get("search") or "").strip()
     if search:
         visits = visits.filter(Q(visitor_name__icontains=search) | Q(visitor_mobile__icontains=search)
-                               | Q(visitor_company__icontains=search) | Q(visit_code__icontains=search))
+                               | Q(visitor_company__icontains=search) | Q(visit_code__codecontains=search))
     visits = list(visits.select_related("host", "host__department_ref", "branch"))
     visits.sort(key=_arrival)
 

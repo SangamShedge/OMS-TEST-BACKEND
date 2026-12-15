@@ -5,6 +5,7 @@ bulk salary assignment, and single-record recompute.
 Imports common + computation only. No cycle back to payments.
 """
 
+from django.db.models.functions import Length  # batch 51: QS999 before QS1000
 from datetime import date as date_type
 from decimal import Decimal
 
@@ -341,7 +342,7 @@ def finalize_payroll(payroll_run, finalized_by=None):
     review_records = payroll_run.records.filter(
         generation_status="GENERATED",
         requires_review=True,
-    ).select_related("employee").order_by("employee__employee_code")
+    ).select_related("employee").order_by(Length("employee__employee_code"), "employee__employee_code")
 
     review_count = review_records.count()
 

@@ -54,10 +54,8 @@ class ClientCreateAPIView(RequiredPermsMixin, APIView):
             organization=organization,
             created_by=request.user,
             updated_by=request.user,
+            client_code=generate_client_code(organization),     # batch 51: given at save time
         )
-
-        client.client_code = generate_client_code()
-        client.save(update_fields=["client_code", "updated_at"])
 
         files = request.FILES.getlist("documents")
         uploaded_documents = []
@@ -142,7 +140,7 @@ class ClientListAPIView(RequiredPermsMixin, APIView):
         if search:
             search = search.strip()
             clients = clients.filter(
-                Q(client_code__icontains=search)
+                Q(client_code__codecontains=search)
                 | Q(client_name__icontains=search)
                 | Q(company_name__icontains=search)
                 | Q(mobile__icontains=search)

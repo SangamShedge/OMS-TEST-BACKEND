@@ -94,7 +94,7 @@ def run():
     check("plain employee cannot use platform support", s == 403, s)
     s, body = post(CH, "support/options/")
     check("HR Manager may raise (support.raise by default), sees own only", s == 200
-          and body["data"]["can_view_all"] is False and len(body["data"]["categories"]) == 6
+          and body["data"]["can_view_all"] is False and len(body["data"]["categories"]) == 7
           and body["data"]["priorities"][3]["first_response_hours"] == 2, body)
     s, body = post(CO, "support/options/")
     check("owner sees all of the organization's tickets", s == 200 and body["data"]["can_view_all"] is True, body)
@@ -115,8 +115,8 @@ def run():
         "category": "BUG", "priority": "URGENT", "module": "Payroll", "source": "WEB",
         "attachments": [SimpleUploadedFile("shot.png", b"\x89PNG", content_type="image/png")]}, fmt="multipart")
     t1 = body.get("data") or {}
-    check("ticket raised: number PT-YYYY-NNNNN, URGENT targets (2h / 24h), attachment url",
-          s == 201 and t1["number"].startswith(f"PT-{timezone.now():%Y}-") and t1["status"] == "OPEN"
+    check("ticket raised: number PTYYNNNN (batch 51), URGENT targets (2h / 24h), attachment url",
+          s == 201 and t1["number"].startswith(f"PT{timezone.now():%y}") and t1["status"] == "OPEN"
           and t1["attachments"][0]["url"].startswith("https://cdn.test/platform_support/")
           and t1["first_response_due"] and t1["resolution_due"], body)
     check("all super admins notified of the new ticket", Notification.objects.filter(

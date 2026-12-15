@@ -1,3 +1,4 @@
+from django.db.models.functions import Length  # batch 51: QS999 before QS1000
 from datetime import date, datetime, timedelta
 
 from django.db import transaction
@@ -2923,9 +2924,9 @@ class AttendanceRegisterListAPIView(AttendanceBaseAPIView):
         if search:
             employees = employees.filter(
                 Q(first_name__icontains=search) | Q(last_name__icontains=search)
-                | Q(employee_code__icontains=search)
+                | Q(employee_code__codecontains=search)
             )
-        employees = employees.order_by("employee_code", "id")
+        employees = employees.order_by(Length("employee_code"), "employee_code", "id")
         total = employees.count()
 
         # Batch 23: "format": "xlsx" -> Excel file of every employee in scope

@@ -7,7 +7,7 @@ from app.employees.models import Employee
 # PROJECT MODEL
 # =========================================================
 class Project(models.Model):
-    project_code = models.CharField(max_length=20, unique=True, db_index=True)
+    project_code = models.CharField(max_length=20, db_index=True)  # batch 51: unique per company
 
     STATUS_CHOICES = [
         ("new", "New"),
@@ -66,6 +66,7 @@ class Project(models.Model):
     class Meta:
         db_table = "projects"
         ordering = ["-created_at"]
+        constraints = [models.UniqueConstraint(fields=["organization", "project_code"], name="uniq_project_project_code_org")]
 
     def __str__(self):
         return f"{self.project_code} - {self.project_name}"

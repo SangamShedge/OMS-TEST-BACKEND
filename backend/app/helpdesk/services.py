@@ -164,7 +164,7 @@ def create_ticket(organization, category, raised_by, subject, description, prior
     ) else None
     ticket = Ticket.objects.create(
         organization=organization,
-        ticket_code=generate_ticket_code(),
+        ticket_code=generate_ticket_code(organization),
         category=category,
         raised_by=raised_by,
         assigned_to=assignee,

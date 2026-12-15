@@ -8,6 +8,7 @@ Bonus (batch 40). All POST, envelope {status, message, data, errors?}.
       payouts/prepare/  payouts/list/  payouts/detail/  payouts/review/ (engine BONUS)  payouts/cancel/
       summary/
 """
+from django.db.models.functions import Length  # batch 51: QS999 before QS1000
 from decimal import Decimal
 
 from django.db import transaction
@@ -309,7 +310,7 @@ class MemberListAPIView(BonusBase):
         p, err = self.get_plan(request, organization)
         if err:
             return err
-        qs = p.members.select_related("employee").order_by("employee__employee_code")
+        qs = p.members.select_related("employee").order_by(Length("employee__employee_code"), "employee__employee_code")
         if request.data.get("active_only", True) is not False:
             qs = qs.filter(is_active=True)
         try:
@@ -419,10 +420,10 @@ class BalanceListAPIView(BonusBase):
             return self.fail("Balances exist only for accrual plans.")
         bal = svc.balance_rows(p)
         ids = set(bal) | set(p.members.values_list("employee_id", flat=True))
-        qs = Employee.objects.filter(id__in=ids).order_by("employee_code")
+        qs = Employee.objects.filter(id__in=ids).order_by(Length("employee_code"), "employee_code")
         if request.data.get("search"):
             t = str(request.data.get("search"))
-            qs = qs.filter(Q(employee_code__icontains=t) | Q(first_name__icontains=t) | Q(last_name__icontains=t))
+            qs = qs.filter(Q(employee_code__codecontains=t) | Q(first_name__icontains=t) | Q(last_name__icontains=t))
         try:
             rows, pagination = paginate(request, qs)
         except PaginationError as exc:

@@ -691,7 +691,7 @@ def apply_filters(queryset, data):
     if search:
         queryset = queryset.filter(Q(title__icontains=search) | Q(description__icontains=search)
                                    | Q(employee__first_name__icontains=search)
-                                   | Q(employee__employee_code__icontains=search))
+                                   | Q(employee__employee_code__codecontains=search))
     return queryset
 
 

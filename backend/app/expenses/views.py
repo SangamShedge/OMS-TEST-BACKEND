@@ -93,10 +93,8 @@ class ExpenseCreateAPIView(RequiredPermsMixin, APIView):
             organization=organization,
             created_by=request.user,
             updated_by=request.user,
+            expense_number=generate_expense_code(organization),     # batch 51: given at save time
         )
-
-        expense.expense_number = generate_expense_code()
-        expense.save(update_fields=["expense_number"])
 
         files = request.FILES.getlist("documents")
         uploaded_documents = []
@@ -189,7 +187,7 @@ class ExpenseListAPIView(RequiredPermsMixin, APIView):
         if search:
             search = search.strip()
             expenses = expenses.filter(
-                Q(expense_number__icontains=search)
+                Q(expense_number__codecontains=search)
                 | Q(title__icontains=search)
                 | Q(description__icontains=search)
                 | Q(vendor__vendor_name__icontains=search)
@@ -1205,7 +1203,7 @@ class EmployeeReimbursementCreateAPIView(APIView):
             organization=organization,
             employee=employee,
             payee_upi_id=payee_upi_id,
-            reimbursement_number=generate_reimbursement_code(),
+            reimbursement_number=generate_reimbursement_code(organization),
             status="PENDING",
             created_by=request.user,
             updated_by=request.user,
@@ -1332,7 +1330,7 @@ class EmployeeReimbursementMyListAPIView(APIView):
         if search:
             search = search.strip()
             reimbursements = reimbursements.filter(
-                Q(reimbursement_number__icontains=search)
+                Q(reimbursement_number__codecontains=search)
                 | Q(title__icontains=search)
                 | Q(description__icontains=search)
             )
@@ -1588,10 +1586,10 @@ class EmployeeReimbursementListAPIView(APIView):
         if search:
             search = search.strip()
             reimbursements = reimbursements.filter(
-                Q(reimbursement_number__icontains=search)
+                Q(reimbursement_number__codecontains=search)
                 | Q(title__icontains=search)
                 | Q(description__icontains=search)
-                | Q(employee__employee_code__icontains=search)
+                | Q(employee__employee_code__codecontains=search)
                 | Q(employee__first_name__icontains=search)
                 | Q(employee__last_name__icontains=search)
             )

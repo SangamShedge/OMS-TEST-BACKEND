@@ -11,6 +11,7 @@ statutory rates as of each assignment's effective_from). Gross-based
 structures (balancing / % of gross): listed only; HR sets the CTC or gross
 with payroll/assignments/update/.
 """
+from django.db.models.functions import Length  # batch 51: QS999 before QS1000
 from django.core.management.base import BaseCommand
 from django.db import transaction
 
@@ -30,7 +31,7 @@ class Command(BaseCommand):
         qs = (
             EmployeeSalaryAssignment.objects.filter(annual_ctc__isnull=True, monthly_gross__isnull=True)
             .select_related("organization", "employee", "salary_structure")
-            .order_by("organization_id", "employee__employee_code", "effective_from")
+            .order_by("organization_id", Length("employee__employee_code"), "employee__employee_code", "effective_from")
         )
         if options.get("organization"):
             qs = qs.filter(organization_id=options["organization"])

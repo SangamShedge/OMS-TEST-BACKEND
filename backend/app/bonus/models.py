@@ -70,7 +70,7 @@ class BonusPayout(models.Model):
 
     organization = models.ForeignKey("accounts.Organization", on_delete=models.CASCADE, related_name="bonus_payouts")
     plan = models.ForeignKey(BonusPlan, on_delete=models.PROTECT, related_name="payouts")
-    number = models.CharField(max_length=20, unique=True, null=True, blank=True)      # BON-2026-00001
+    number = models.CharField(max_length=20, null=True, blank=True, db_index=True)  # batch 51: unique per company      # BON-2026-00001
     title = models.CharField(max_length=150)
     due_on = models.DateField()                       # payroll month it is paid in
     financial_year = models.PositiveSmallIntegerField(null=True, blank=True)   # statutory: 2025 = Apr 2025 - Mar 2026
@@ -90,6 +90,7 @@ class BonusPayout(models.Model):
     class Meta:
         db_table = "bonus_payouts"
         ordering = ["-created_at"]
+        constraints = [models.UniqueConstraint(fields=["organization", "number"], name="uniq_bonuspayout_number_org")]
 
     def __str__(self):
         return self.number or self.title

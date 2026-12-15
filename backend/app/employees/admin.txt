@@ -630,3 +630,14 @@ BATCH 46 — EMPLOYMENT TYPE, JOB HISTORY, END DATES, CERTIFICATES
   certificate/ {employee_id, kind INTERNSHIP|EXPERIENCE, from_date?, to_date?, issue_date?, save? (true)}
   returns the PDF (branded); saved as a CERTIFICATE document unless save=false (employee told).
   INTERNSHIP only for someone who is / was an intern. New document types CERTIFICATE and LETTER.
+
+BATCH 51 — CODES, OLD STAFF NUMBER, LOGINS, IMPORT
+  employee_code is automatic: letters + counter (QS001 ... QS1000). It is ignored if sent on create.
+  old_staff_number (optional, max 30, unique per company, any case): create / update / list / detail / my-profile;
+  list/ search finds it (with or without hyphens).
+  Logins: username = employee code. The email has the temporary password + "Set your password" link.
+  detail/ + login_status {has_login, username?, email_sent_at?, password_is_temporary?, last_login?}
+  POST resend-login/ {employee_id}   perm employee.create_user. New temporary password + new link, emailed again
+       (old link stops working). 400 when the employee has no login or no email.
+  Bulk add employees: see app/data_import/admin.txt (imports/ ...).
+  Fix: the end-date-before-joining and VPF 0-88 checks now also run on create/ (they ran only on update).

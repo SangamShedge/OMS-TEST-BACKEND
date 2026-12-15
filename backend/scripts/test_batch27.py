@@ -9,6 +9,7 @@ Run after the settings / urls lines, makemigrations gatepass, migrate,
 seed_org_access --update-defaults; any database; everything is rolled back:
     python manage.py shell -c "exec(open('scripts/test_batch27.py').read())"
 """
+import re
 import sys
 import traceback
 from datetime import date, datetime, time, timedelta
@@ -105,7 +106,7 @@ def run():
     p1 = body.get("data") or {}
     check("request -> PENDING at stage 1 of 1", s == 201 and p1.get("status") == "PENDING"
           and p1["approval"]["current_stage"] == 1 and p1["planned_minutes"] == 60
-          and p1["pass_number"].startswith("GP-"), body)
+          and re.match(r"^GP\d{6}$", p1["pass_number"]), body)
     check("reporting manager notified", Notification.objects.filter(recipient=mgr.user, event_code="GATEPASS_REQUESTED",
                                                                     reference_id=p1.get("id")).exists())
     s, body = post(CA, "gatepass/create/", req(out_time="11:30", expected_return_time="12:30"))

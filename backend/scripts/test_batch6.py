@@ -5,6 +5,7 @@ Batch 6 checks: helpdesk (tickets), assets, visitors, employee deactivate
 Run after makemigrations + migrate; any database; everything is rolled back:
     python manage.py shell -c "exec(open('scripts/test_batch6.py').read())"
 """
+import re
 import sys
 import traceback
 from datetime import timedelta
@@ -137,7 +138,7 @@ def run():
                 "priority": "HIGH"})
     ok = s == 201
     check("employee raises a ticket (OPEN, TKT- code)", ok and b["data"]["ticket"]["status"] == "OPEN"
-          and b["data"]["ticket"]["ticket_code"].startswith("TKT-"), (s, b))
+          and re.match(r"^TKT\d{6}$", b["data"]["ticket"]["ticket_code"]), (s, b))
     if not ok:
         return
     tid = b["data"]["ticket"]["id"]
@@ -253,7 +254,7 @@ def run():
             "branch_id": branch.id}
     s, b = post(C["hrmgr"], "assets/asset/create/", base)
     ok = s == 201
-    check("asset created (AST- code, AVAILABLE)", ok and b["data"]["asset"]["asset_code"].startswith("AST-")
+    check("asset created (AST- code, AVAILABLE)", ok and re.match(r"^AST\d{6}$", b["data"]["asset"]["asset_code"])
           and b["data"]["asset"]["status"] == "AVAILABLE", (s, b))
     if not ok:
         return
@@ -344,7 +345,7 @@ def run():
             s, b = post(C["front"], "visitors/visit/create/", visit)
     ok = s == 201
     check("front desk adds a visit (checked in now, inside, host notified)",
-          ok and b["data"]["visit_code"].startswith("VIS-") and b["data"]["check_in_at"] and b["data"]["is_inside"]
+          ok and re.match(r"^VIS\d{6}$", b["data"]["visit_code"]) and b["data"]["check_in_at"] and b["data"]["is_inside"]
           and notified.users_for("VISITOR_ARRIVED") == {it1.user_id}, (s, b))
     if not ok:
         return

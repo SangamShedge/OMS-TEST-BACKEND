@@ -46,7 +46,7 @@ def recruitment_report(request, organization, data, features):
     search = (data.get("search") or "").strip()
     if search:
         qs = qs.filter(Q(first_name__icontains=search) | Q(last_name__icontains=search)
-                       | Q(applicant_code__icontains=search) | Q(email__icontains=search))
+                       | Q(applicant_code__codecontains=search) | Q(email__icontains=search))
 
     filters = {"from_date": str(from_date), "to_date": str(to_date), "view": view}
     for k in ("stage", "status", "source", "designation_id", "department_id", "assigned_to_id", "search"):

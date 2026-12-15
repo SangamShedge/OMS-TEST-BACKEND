@@ -54,7 +54,7 @@ class Ticket(models.Model):
     ]
 
     organization = models.ForeignKey("accounts.Organization", on_delete=models.CASCADE, related_name="tickets")
-    ticket_code = models.CharField(max_length=30, unique=True, db_index=True)
+    ticket_code = models.CharField(max_length=30, db_index=True)  # batch 51: unique per company
     category = models.ForeignKey(TicketCategory, on_delete=models.PROTECT, related_name="tickets")
     raised_by = models.ForeignKey("employees.Employee", on_delete=models.PROTECT, related_name="raised_tickets")
     assigned_to = models.ForeignKey(
@@ -77,6 +77,7 @@ class Ticket(models.Model):
     class Meta:
         db_table = "tickets"
         ordering = ["-created_at"]
+        constraints = [models.UniqueConstraint(fields=["organization", "ticket_code"], name="uniq_ticket_ticket_code_org")]
 
     def __str__(self):
         return f"{self.ticket_code} - {self.subject}"

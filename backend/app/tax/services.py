@@ -1,4 +1,5 @@
 """Declarations, proofs, regime choice and exports (batch 30). Views stay thin."""
+from django.db.models.functions import Length  # batch 51: QS999 before QS1000
 import os
 from decimal import Decimal, InvalidOperation
 
@@ -302,7 +303,7 @@ def form138_report(organization, tax_year, quarter):
                                          payroll_run__status="FINALIZED", payroll_run__period_end__gte=start,
                                          payroll_run__period_end__lte=end,
                                          payroll_run__period_end__month__in=months)
-            .select_related("employee", "payroll_run").order_by("employee__employee_code", "payroll_run__period_start"))
+            .select_related("employee", "payroll_run").order_by(Length("employee__employee_code"), "employee__employee_code", "payroll_run__period_start"))
     st = CompanyStatutorySettings.objects.filter(organization=organization).first()
     rows = []
     for r in recs:
@@ -325,7 +326,7 @@ def form138_report(organization, tax_year, quarter):
             organization=organization, generation_status="GENERATED", payroll_run__status="FINALIZED",
             payroll_run__period_end__gte=start, payroll_run__period_end__lte=end)}
         from app.employees.models import Employee
-        for e in Employee.objects.filter(id__in=emp_ids).order_by("employee_code"):
+        for e in Employee.objects.filter(id__in=emp_ids).order_by(Length("employee_code"), "employee_code"):
             try:
                 ws = annual_worksheet(e, organization, tax_year, today=end)
             except TaxError as exc:

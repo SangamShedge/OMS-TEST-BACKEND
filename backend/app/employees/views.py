@@ -57,7 +57,7 @@ class EmployeeCreateAPIView(APIView):
         # -------------------------------------------------
         # VALIDATE EMPLOYEE DATA
         # -------------------------------------------------
-        serializer = EmployeeCreateSerializer(data=request.data)
+        serializer = EmployeeCreateSerializer(data=request.data, context={"organization": organization})
 
         if not serializer.is_valid():
             return Response(
@@ -101,17 +101,14 @@ class EmployeeCreateAPIView(APIView):
         # -------------------------------------------------
         # CREATE EMPLOYEE
         # -------------------------------------------------
+        # Batch 51: code = company letters + counter (QS001), given before saving
+        from common.numbering import employee_code as next_employee_code
         employee = serializer.save(
             organization=organization,
             created_by=request.user,
             updated_by=request.user,
+            employee_code=next_employee_code(organization),
         )
-
-        # -------------------------------------------------
-        # GENERATE EMPLOYEE CODE
-        # -------------------------------------------------
-        employee.employee_code = f"EMP-{employee.id:06d}"
-        employee.save(update_fields=["employee_code"])
 
         apply_org_assignments(
             employee,
@@ -127,7 +124,7 @@ class EmployeeCreateAPIView(APIView):
 
         if create_user:
             try:
-                user, _generated_password = create_employee_user(employee)
+                user, _generated_password = create_employee_user(employee, base_url=request.build_absolute_uri("/").rstrip("/"))
 
                 # Assign the Employee role to the new user.
                 employee_role = Role.objects.filter(
@@ -344,7 +341,7 @@ class EmployeeUserCreateAPIView(APIView):
         membership = None
 
         try:
-            user, _generated_password = create_employee_user(employee)
+            user, _generated_password = create_employee_user(employee, base_url=request.build_absolute_uri("/").rstrip("/"))
 
             # Assign the Employee role to the new user.
             employee_role = Role.objects.filter(
@@ -503,7 +500,8 @@ class EmployeeListAPIView(APIView):
             search = search.strip()
 
             employees = employees.filter(
-                Q(employee_code__icontains=search)
+                Q(employee_code__codecontains=search)
+                | Q(old_staff_number__codecontains=search)          # batch 51
                 | Q(first_name__icontains=search)
                 | Q(middle_name__icontains=search)
                 | Q(last_name__icontains=search)
@@ -2661,3 +2659,37 @@ class CertificateAPIView(_B45):
         resp = HttpResponse(pdf, content_type="application/pdf")
         resp["Content-Disposition"] = f'attachment; filename="{name}"'
         return resp
+
+
+# =========================================================
+# BATCH 51: RESEND LOGIN EMAIL
+#   #A employees/resend-login/  {employee_id}  perm employee.create_user
+#      new temporary password + new set-password link; the old ones stop working
+# =========================================================
+class EmployeeResendLoginAPIView(APIView):
+    permission_classes = [IsAuthenticated]
+
+    @transaction.atomic
+    def post(self, request):
+        from .services import login_status, resend_employee_login
+        organization, error_response = get_user_organization(request)
+        if error_response:
+            return error_response
+        denied = require_perm(request, organization, "employee.create_user")
+        if denied:
+            return denied
+        employee = Employee.objects.select_related("user").filter(
+            id=request.data.get("employee_id") or 0, organization=organization).first()
+        if employee is None:
+            return Response({"status": False, "message": "Employee not found."}, status=status.HTTP_404_NOT_FOUND)
+        try:
+            resend_employee_login(employee, base_url=request.build_absolute_uri("/").rstrip("/"))
+        except ValidationError as exc:
+            transaction.set_rollback(True)
+            return Response({"status": False, "message": "Could not resend.", "errors": exc.detail},
+                            status=status.HTTP_400_BAD_REQUEST)
+        log_activity(request=request, action="UPDATE", module="EMPLOYEE", object_type="Employee", object_id=employee.id,
+                     description=f"Sign-in details resent to {employee.employee_code}.")
+        return Response({"status": True, "message": "New sign-in details emailed.",
+                         "data": {"employee_id": employee.id, "employee_code": employee.employee_code,
+                                  "login_status": login_status(employee)}})

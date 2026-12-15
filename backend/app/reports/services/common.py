@@ -164,7 +164,7 @@ def apply_employee_filters(qs, data, features, prefix="employee__", ids=None):
     if search:
         qs = qs.filter(
             Q(**{f"{p}first_name__icontains": search}) | Q(**{f"{p}last_name__icontains": search})
-            | Q(**{f"{p}employee_code__icontains": search})
+            | Q(**{f"{p}employee_code__codecontains": search})
         )
     return qs
 

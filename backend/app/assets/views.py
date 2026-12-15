@@ -229,7 +229,7 @@ class AssetCreateAPIView(AssetBaseAPIView):
 
         asset = Asset.objects.create(
             organization=organization,
-            asset_code=generate_asset_code(),
+            asset_code=generate_asset_code(organization),
             category=category,
             name=data["name"].strip(),
             brand=data.get("brand") or None,
@@ -268,12 +268,12 @@ class AssetListAPIView(AssetBaseAPIView):
         search = (data.get("search") or "").strip()
         if search:
             qs = qs.filter(
-                Q(asset_code__icontains=search) | Q(name__icontains=search)
+                Q(asset_code__codecontains=search) | Q(name__icontains=search)
                 | Q(serial_number__icontains=search) | Q(brand__icontains=search)
                 | Q(model_number__icontains=search)
                 | Q(current_holder__first_name__icontains=search)
                 | Q(current_holder__last_name__icontains=search)
-                | Q(current_holder__employee_code__icontains=search)
+                | Q(current_holder__employee_code__codecontains=search)
             )
         summary_qs = qs
 

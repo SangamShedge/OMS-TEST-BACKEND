@@ -20,6 +20,11 @@ class User(AbstractUser):
     mobile = models.CharField(max_length=15, unique=True)
     profile_photo = models.ImageField( upload_to="users/profile/", null=True, blank=True)
     role = models.ForeignKey(Role, on_delete=models.PROTECT, related_name='users', null=True, blank=True)
+    # Batch 51: login made by the company (temporary password emailed). True until the person sets their own
+    # password (set-password link, change-password, forgot-password reset).
+    password_is_temporary = models.BooleanField(default=False)
+    temp_password_sent_at = models.DateTimeField(null=True, blank=True)
+    temp_password_reminded_at = models.DateTimeField(null=True, blank=True)
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
 
@@ -55,6 +60,9 @@ class Organization(models.Model):
 
     # Basic information
     organization_name = models.CharField(max_length=200, unique=True)
+    # Batch 51: company letters (2-4 capitals, unique on the platform), set only by the super admin.
+    # Company code = letters + creation date (QS261023); employee codes = letters + counter (QS001).
+    code_prefix = models.CharField(max_length=4, unique=True, null=True, blank=True)
     legal_name = models.CharField(max_length=250, blank=True, null=True)
     organization_code = models.CharField(max_length=30, unique=True, blank=True, null=True)
 
@@ -320,3 +328,31 @@ class OrganizationStatusLog(models.Model):
     class Meta:
         db_table = "organization_status_logs"
         ordering = ["-created_at", "-id"]
+
+
+class CodeSequence(models.Model):
+    """Batch 51: running counters for codes. organization null = platform-wide (PT). year 0 = never resets
+    (employee codes); otherwise the 2-digit year of document numbers (EXP260001)."""
+
+    organization = models.ForeignKey(Organization, on_delete=models.CASCADE, null=True, blank=True,
+                                     related_name="code_sequences")
+    key = models.CharField(max_length=10)
+    year = models.PositiveSmallIntegerField(default=0)
+    last_value = models.PositiveIntegerField(default=0)
+
+    class Meta:
+        db_table = "code_sequences"
+        constraints = [models.UniqueConstraint(fields=["organization", "key", "year"], name="unique_code_sequence")]
+
+
+class PasswordSetupToken(models.Model):
+    """Batch 51: single-use link to choose one's own password (72 hours). Only a hash of the token is kept."""
+
+    user = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="password_tokens")
+    token_hash = models.CharField(max_length=64, unique=True)
+    expires_at = models.DateTimeField()
+    used_at = models.DateTimeField(null=True, blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        db_table = "password_setup_tokens"

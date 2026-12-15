@@ -97,7 +97,7 @@ def helpdesk_report(request, organization, data, features):
         tickets = tickets.filter(status=status)
     search = (data.get("search") or "").strip()
     if search:
-        tickets = tickets.filter(Q(ticket_code__icontains=search) | Q(subject__icontains=search)
+        tickets = tickets.filter(Q(ticket_code__codecontains=search) | Q(subject__icontains=search)
                                  | Q(raised_by__first_name__icontains=search)
                                  | Q(raised_by__last_name__icontains=search))
     tickets = tickets.select_related("category", "raised_by", "raised_by__department_ref", "assigned_to") \

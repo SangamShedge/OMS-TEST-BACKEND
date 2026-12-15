@@ -136,7 +136,8 @@ def build(run, base_run, threshold=Decimal("10"), only_changes=False):
             "reasons": reasons, "reasons_text": "; ".join(reasons),
         })
     order = {"CHANGED": 0, "NEW": 1, "LEFT": 2, "MINOR": 3, "SAME": 4}
-    rows.sort(key=lambda r: (order[r["status"]], -abs(r["net_change"]), r["employee_code"] or ""))
+    from common.numbering import code_sort_key
+    rows.sort(key=lambda r: (order[r["status"]], -abs(r["net_change"]), code_sort_key(r["employee_code"])))
 
     def totals(recs):
         vals = list(recs.values())

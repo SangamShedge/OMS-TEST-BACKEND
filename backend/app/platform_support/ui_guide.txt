@@ -16,3 +16,7 @@ Super admin console — "Support"
     "then set status" dropdown, assign dropdown (agents from su/settings), priority / category edit,
     organization owner contact.
   - Dashboard from su/summary; settings page for targets and auto-close days.
+
+BATCH 51
+  Category dropdown + "Company settings" (comes from the categories response). Hint under it:
+  "Use this to change your company code letters or other company-level settings."

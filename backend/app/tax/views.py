@@ -7,6 +7,7 @@ Income tax on salary (batch 30). All POST, envelope {status, message, data, erro
        worksheet/  statement/ (PDF)  form138/ (json | xlsx)
   #SU  rules/list/  rules/save/
 """
+from django.db.models.functions import Length  # batch 51: QS999 before QS1000
 from django.db import transaction
 from django.http import HttpResponse
 from django.utils import timezone
@@ -278,12 +279,12 @@ class DeclarationListAPIView(TaxBase):
             qs = qs.filter(employee_id=request.data.get("employee_id"))
         if request.data.get("search"):
             s = str(request.data.get("search")).strip()
-            qs = qs.filter(Q(employee__employee_code__icontains=s) | Q(employee__first_name__icontains=s)
+            qs = qs.filter(Q(employee__employee_code__codecontains=s) | Q(employee__first_name__icontains=s)
                            | Q(employee__last_name__icontains=s))
         qs = qs.annotate(
             items_total=Count("items", distinct=True),
             pending_proofs=Count("items", filter=Q(items__proof_status="PENDING"), distinct=True),
-        ).order_by("employee__employee_code")
+        ).order_by(Length("employee__employee_code"), "employee__employee_code")
         try:
             rows, pagination = paginate(request, qs)
         except PaginationError as exc:

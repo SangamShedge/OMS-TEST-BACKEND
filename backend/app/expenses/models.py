@@ -38,7 +38,7 @@ class Expense(models.Model):
         ("other", "Other"),
     ]
 
-    expense_number = models.CharField(max_length=30, unique=True, db_index=True)
+    expense_number = models.CharField(max_length=30, db_index=True)  # batch 51: unique per company
     title = models.CharField(max_length=255)
     description = models.TextField(blank=True, null=True)
     expense_type = models.CharField(max_length=50, choices=EXPENSE_TYPE_CHOICES, db_index=True)
@@ -67,6 +67,7 @@ class Expense(models.Model):
     class Meta:
         db_table = "expenses"
         ordering = ["-expense_date", "-created_at"]
+        constraints = [models.UniqueConstraint(fields=["organization", "expense_number"], name="uniq_expense_expense_numb_org")]
 
     def __str__(self):
         return f"{self.expense_number} - {self.title}"
@@ -222,7 +223,7 @@ class EmployeeReimbursement(models.Model):
     employee = models.ForeignKey("employees.Employee", on_delete=models.PROTECT, related_name="employee_reimbursements")
     project = models.ForeignKey(Project, on_delete=models.PROTECT, related_name="employee_reimbursements", blank=True, null=True)
 
-    reimbursement_number = models.CharField(max_length=30, unique=True, db_index=True)
+    reimbursement_number = models.CharField(max_length=30, db_index=True)  # batch 51: unique per company
 
     title = models.CharField(max_length=255)
     description = models.TextField(blank=True, null=True)
@@ -259,6 +260,7 @@ class EmployeeReimbursement(models.Model):
             models.Index(fields=["organization", "status", "created_at"]),
             models.Index(fields=["employee", "status"]),
         ]
+        constraints = [models.UniqueConstraint(fields=["organization", "reimbursement_number"], name="uniq_employeereimbu_reimbursemen_org")]
 
     def __str__(self):
         return f"{self.reimbursement_number} - {self.title}"

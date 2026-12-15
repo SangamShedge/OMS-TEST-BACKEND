@@ -6,6 +6,7 @@ Run after makemigrations + migrate (+ seed_org_access); any database;
 everything is rolled back at the end:
     python manage.py shell -c "exec(open('scripts/test_batch3.py').read())"
 """
+import re
 import sys
 import traceback
 from datetime import date
@@ -206,7 +207,7 @@ def run():
     d = body["data"]
     aid = d["applicant"]["id"]
     check("new applicant: code, APPLICANT/PENDING, email lower-cased, resume stored, history CREATED",
-          d["applicant"]["applicant_code"].startswith("APL-") and d["applicant"]["stage"] == "APPLICANT"
+          re.match(r"^APL\d{6}$", d["applicant"]["applicant_code"]) and d["applicant"]["stage"] == "APPLICANT"
           and d["applicant"]["status"] == "PENDING" and d["applicant"]["email"] == "rahul.patil@x.test"
           and d["documents"][0]["document_type"] == "RESUME" and d["history"][0]["action"] == "CREATED"
           and d["applicant"]["education"][0]["degree"] == "B.E.", d)
@@ -309,7 +310,7 @@ def run():
         d = body["data"]
         emp = Employee.objects.get(pk=d["employee"]["id"])
         check("employee created from applicant (code, names, links, statutory data, ACTIVE)",
-              emp.employee_code.startswith("EMP-") and emp.first_name == "Rahul" and emp.personal_email == "rahul.patil@x.test"
+              re.match(r"^[A-Z]{2,4}\d{3,}$", emp.employee_code) and emp.first_name == "Rahul" and emp.personal_email == "rahul.patil@x.test"
               and emp.designation_ref_id == desig.id and emp.designation == "Python Developer" and emp.branch_id == pune.id
               and emp.reports_to_id == mgr.id and emp.access_role_id == roles["HR Executive"].id
               and emp.pan_number == "ABCDE1234F" and emp.joining_date == date(2026, 12, 10) and emp.employment_status == "ACTIVE", emp.__dict__)

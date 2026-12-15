@@ -53,7 +53,7 @@ class EmployeeLoan(models.Model):
     employee = models.ForeignKey("employees.Employee", on_delete=models.PROTECT, related_name="loans")
     policy = models.ForeignKey(LoanPolicy, on_delete=models.PROTECT, related_name="loans")
     loan_type = models.CharField(max_length=10, choices=LoanPolicy.TYPE_CHOICES)
-    number = models.CharField(max_length=20, unique=True, null=True, blank=True)     # LN-2026-00001 / ADV-2026-00001
+    number = models.CharField(max_length=20, null=True, blank=True, db_index=True)  # batch 51: unique per company     # LN-2026-00001 / ADV-2026-00001
     amount_requested = models.DecimalField(max_digits=12, decimal_places=2)
     installments_requested = models.PositiveSmallIntegerField(default=1)
     amount = models.DecimalField(max_digits=12, decimal_places=2)                    # approved principal
@@ -85,6 +85,7 @@ class EmployeeLoan(models.Model):
         ordering = ["-created_at"]
         indexes = [models.Index(fields=["organization", "status"], name="loan_org_status_idx"),
                    models.Index(fields=["employee", "status"], name="loan_emp_status_idx")]
+        constraints = [models.UniqueConstraint(fields=["organization", "number"], name="uniq_employeeloan_number_org")]
 
     def __str__(self):
         return self.number or f"Loan {self.pk}"

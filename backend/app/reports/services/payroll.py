@@ -1,4 +1,5 @@
 """Payroll report: salary register for one payroll run (columns follow the payroll setup)."""
+from django.db.models.functions import Length  # batch 51: QS999 before QS1000
 from decimal import Decimal
 
 from .common import (
@@ -47,7 +48,7 @@ def payroll_report(request, organization, data, features):
         records = records.filter(requires_review=True)
     records = apply_employee_filters(records, data, features) \
         .select_related("employee", "employee__department_ref", "employee__branch") \
-        .prefetch_related("line_items").order_by("employee__employee_code")
+        .prefetch_related("line_items").order_by(Length("employee__employee_code"), "employee__employee_code")
 
     rows = []
     for r in records:

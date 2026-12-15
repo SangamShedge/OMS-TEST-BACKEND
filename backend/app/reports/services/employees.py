@@ -1,4 +1,5 @@
 """Employees report: headcount list, joiners or exits in a period."""
+from django.db.models.functions import Length  # batch 51: QS999 before QS1000
 from datetime import timedelta
 
 from django.db.models import Count
@@ -35,7 +36,7 @@ def employees_report(request, organization, data, features):
         qs = qs.filter(attendance_location_exempt=True)
     qs = apply_employee_filters(qs, data, features, prefix="", ids=ids)
     qs = qs.select_related("department_ref", "designation_ref", "branch", "reports_to", "access_role") \
-        .order_by("employee_code")
+        .order_by(Length("employee_code"), "employee_code")
 
     rows = [{
         "employee_code": e.employee_code, "name": emp_name(e), "department": dept_name(e),

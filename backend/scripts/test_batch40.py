@@ -6,6 +6,7 @@ or forfeited in the final settlement, employee view. Attendance is mocked. Every
 
     python manage.py shell -c "exec(open('scripts/test_batch40.py').read())"
 """
+import re
 import sys
 import traceback
 from datetime import date, timedelta
@@ -199,7 +200,7 @@ def run():
           and not BonusPayout.objects.filter(plan_id=diwali["id"]).exists(), body)
     s, body = post(CP, "bonus/payouts/prepare/", {"plan_id": diwali["id"], "title": "Diwali bonus", "due_on": str(m3)})
     pay = body.get("data") or {}
-    check("payout created: BON number, PENDING, 2 employees", s == 201 and pay["number"].startswith("BON-")
+    check("payout created: BON number, PENDING, 2 employees", s == 201 and re.match(r"^BON\d{6}$", pay["number"])
           and pay["status"] == "PENDING" and pay["employees"] == 2, body)
     s, body = post(CH, "bonus/balances/", {"plan_id": diwali["id"]})
     bal = {r["employee"]["id"]: r for r in body["data"]}

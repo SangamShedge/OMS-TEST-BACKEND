@@ -196,7 +196,7 @@ class TicketListAPIView(CustomerBase):
             qs = qs.filter(category=str(request.data.get("category")).upper())
         if request.data.get("search"):
             s = str(request.data.get("search")).strip()
-            qs = qs.filter(Q(subject__icontains=s) | Q(number__icontains=s))
+            qs = qs.filter(Q(subject__icontains=s) | Q(number__codecontains=s))
         try:
             rows, pagination = paginate(request, qs)
         except PaginationError as exc:
@@ -350,7 +350,7 @@ class SuTicketListAPIView(SupportBase):
             qs = qs.filter(svc.overdue_q())
         if d.get("search"):
             s = str(d.get("search")).strip()
-            qs = qs.filter(Q(subject__icontains=s) | Q(number__icontains=s)
+            qs = qs.filter(Q(subject__icontains=s) | Q(number__codecontains=s)
                            | Q(organization__organization_name__icontains=s))
         order = str(d.get("order") or "activity")
         if order == "due":

@@ -8,6 +8,7 @@ Run after the settings / urls lines, makemigrations (loans payroll disbursements
 seed_org_access --update-defaults:
     python manage.py shell -c "exec(open('scripts/test_batch39.py').read())"
 """
+import re
 import sys
 import traceback
 from datetime import date, timedelta
@@ -215,7 +216,7 @@ def run():
     s, body = post(CA, "loans/my/apply/", {"policy_id": adv_pol["id"], "amount": "15000", "installments": 3,
                                            "reason": "Medical"})
     adv = body.get("data") or {}
-    check("advance requested: ADV number, PENDING, approval block", s == 201 and adv["number"].startswith("ADV-")
+    check("advance requested: ADV number, PENDING, approval block", s == 201 and re.match(r"^ADV\d{6}$", adv["number"])
           and adv["status"] == "PENDING" and adv["approval"]["levels"] == 1, body)
     s, body = post(CA, "loans/my/apply/", {"policy_id": adv_pol["id"], "amount": "1000", "installments": 1})
     check("second open request under the same policy -> 400 (max_active 1)", s == 400, body)

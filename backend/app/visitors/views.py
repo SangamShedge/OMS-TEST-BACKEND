@@ -131,7 +131,7 @@ class VisitCreateAPIView(VisitorBaseAPIView):
         with transaction.atomic():
             visit = Visit.objects.create(
                 organization=organization,
-                visit_code=generate_visit_code(),
+                visit_code=generate_visit_code(organization),
                 visitor_name=data["visitor_name"].strip(),
                 visitor_mobile=data["visitor_mobile"].strip(),
                 visitor_count=data.get("visitor_count") or 1,
@@ -194,7 +194,7 @@ class VisitListAPIView(VisitorBaseAPIView):
         search = (data.get("search") or "").strip()
         if search:
             qs = qs.filter(
-                Q(visit_code__icontains=search) | Q(visitor_name__icontains=search)
+                Q(visit_code__codecontains=search) | Q(visitor_name__icontains=search)
                 | Q(visitor_mobile__icontains=search) | Q(visitor_company__icontains=search)
                 | Q(badge_number__icontains=search)
             )

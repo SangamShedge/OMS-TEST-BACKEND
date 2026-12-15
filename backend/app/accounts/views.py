@@ -481,7 +481,8 @@ class ChangePasswordAPIView(APIView):
 
         # Update password
         user.set_password(new_password)
-        user.save(update_fields=["password", "updated_at"])
+        user.password_is_temporary = False          # batch 51
+        user.save(update_fields=["password", "password_is_temporary", "updated_at"])
         # Batch 21: every refresh token of this user stops working; the
         # response already says "Please login again".
         logout_all_sessions(user)
@@ -568,7 +569,8 @@ class ForgotPasswordAPIView(APIView):
                     return not_verified
 
                 user.set_password(new_password)
-                user.save(update_fields=["password", "updated_at"])
+                user.password_is_temporary = False          # batch 51
+                user.save(update_fields=["password", "password_is_temporary", "updated_at"])
 
                 # Single use: every verified reset OTP of this email is spent.
                 EmailOTP.objects.filter(email__iexact=email, is_verified=True).filter(
@@ -666,6 +668,8 @@ def build_access_profile(request, user):
     }
 
     organization, error = get_user_organization(request)
+    # Batch 51: still on the temporary password from the welcome email -> app shows a tip
+    profile["password_is_temporary"] = bool(getattr(user, "password_is_temporary", False))
     # Batch 50: company status (ACTIVE / SUSPENDED / CLOSED) for the screen to show
     from .org_status import inactive_membership_org, status_brief
     if organization is not None:
@@ -1420,6 +1424,10 @@ class OrganizationCreateAPIView(APIView):
         data = request.data.copy()
         logo = request.FILES.get("logo")
         data.pop("logo", None)
+        # Batch 51: company letters (optional; suggested from the name when empty)
+        code_letters = data.pop("code_letters", None)
+        if isinstance(code_letters, list):
+            code_letters = code_letters[0] if code_letters else None
 
         serializer = OrganizationSerializer(data=data)
 
@@ -1433,6 +1441,14 @@ class OrganizationCreateAPIView(APIView):
                 status=status.HTTP_400_BAD_REQUEST,
             )
 
+        from common.numbering import CodeError
+        try:
+            org_code, letters = generate_organization_code(serializer.validated_data.get("organization_name"),
+                                                           code_letters)
+        except CodeError as exc:
+            return Response({"status": False, "message": "Validation failed.", "errors": {"code_letters": [str(exc)]}},
+                            status=status.HTTP_400_BAD_REQUEST)
+
         logo_path = None
 
         try:
@@ -1443,7 +1459,8 @@ class OrganizationCreateAPIView(APIView):
                 )
 
             organization = serializer.save(
-                organization_code=generate_organization_code(),
+                organization_code=org_code,
+                code_prefix=letters,
                 owner=None,
                 created_by=request.user,
                 updated_by=request.user,
@@ -2889,3 +2906,182 @@ class SuOrganizationStatusHistoryAPIView(_OrgStatusBase):
         data["requests"] = [svc.request_row(r) for r in org.status_requests.select_related(
             "requested_by", "reviewed_by")[:50]]
         return self.ok("Company status history fetched successfully.", data)
+
+
+# =========================================================
+# BATCH 51: COMPANY LETTERS / CODES (super admin only)
+#   #SU organization/su/code-check/         {letters, organization_id?} -> available?, suggestion
+#   #SU organization/su/set-code/           {organization_id, letters, confirm?} -> preview / change
+#   #SU organization/su/renumber-employees/ {organization_id, confirm?} -> preview / renumber (before first
+#        finalised payroll only)
+# =========================================================
+
+class SuCompanyCodeCheckAPIView(_OrgStatusBase):
+    """#SU {letters, organization_id?} or {name} for a suggestion."""
+
+    def post(self, request):
+        if (err := self.su(request)):
+            return err
+        from common.numbering import CodeError, clean_letters, letters_problem, suggest_letters
+        org = Organization.objects.filter(id=request.data.get("organization_id") or 0).first()
+        name = request.data.get("name") or (org.organization_name if org else "")
+        letters = clean_letters(request.data.get("letters"))
+        try:
+            suggestion = suggest_letters(name, org) if name else None
+        except CodeError:
+            suggestion = None
+        problem = letters_problem(letters, org) if letters else "Type 2 to 4 letters."
+        return self.ok("Checked.", {"letters": letters or None, "available": problem is None, "reason": problem,
+                                    "suggestion": suggestion})
+
+
+class SuCompanyCodeSetAPIView(_OrgStatusBase):
+    """#SU {organization_id, letters, confirm}. Without confirm: preview (new company code, employees who keep
+    their codes). Existing employee codes never change here."""
+
+    def post(self, request):
+        if (err := self.su(request)):
+            return err
+        from app.employees.models import Employee
+        from common.numbering import CodeError, clean_letters, company_code, letters_problem, set_letters
+        org = Organization.objects.filter(id=request.data.get("organization_id") or 0).first()
+        if org is None:
+            return self.fail("Organization not found.", http_status=status.HTTP_404_NOT_FOUND)
+        letters = clean_letters(request.data.get("letters"))
+        problem = letters_problem(letters, org)
+        if problem:
+            return self.fail("Validation failed.", {"letters": [problem]})
+        keep = Employee.objects.filter(organization=org).count()
+        preview = {"organization_id": org.id, "old_letters": org.code_prefix, "letters": letters,
+                   "old_company_code": org.organization_code,
+                   "company_code": company_code(letters, org.created_at or timezone.now()),
+                   "employees_keeping_old_codes": keep, "next_employee_code": f"{letters}001" if not org.code_prefix
+                   or org.code_prefix != letters else None,
+                   "warning": (f"{keep} employee(s) keep their current codes (they are their login names); "
+                               f"new employees get {letters}...") if keep else None}
+        if str(request.data.get("confirm")).lower() not in ("1", "true", "yes"):
+            return self.ok("Preview. Send confirm: true to change.", preview)
+        from app.accounts.models import CodeSequence
+        try:
+            with transaction.atomic():
+                old = org.code_prefix
+                set_letters(org, letters)
+                if old != letters:          # new letters start a new employee series
+                    CodeSequence.objects.filter(organization=org, key="EMPLOYEE", year=0).delete()
+        except CodeError as exc:
+            return self.fail("Validation failed.", {"letters": [str(exc)]})
+        log_activity(request=request, action="UPDATE", module="ORGANIZATION", object_type="Organization",
+                     object_id=org.id, description=f"Company letters of '{org.organization_name}' set to {letters}.")
+        preview["company_code"] = org.organization_code
+        return self.ok("Company letters changed.", preview)
+
+
+class SuRenumberEmployeesAPIView(_OrgStatusBase):
+    """#SU {organization_id, confirm}. Gives every employee a new code (letters + counter, in joining order) and
+    the same username. Only before the company's first finalised payroll. Each employee is told."""
+
+    def post(self, request):
+        if (err := self.su(request)):
+            return err
+        from app.employees.models import Employee
+        from app.payroll.models import PayrollRun
+        from common.numbering import ensure_letters
+        org = Organization.objects.filter(id=request.data.get("organization_id") or 0).first()
+        if org is None:
+            return self.fail("Organization not found.", http_status=status.HTTP_404_NOT_FOUND)
+        if PayrollRun.objects.filter(organization=org, status="FINALIZED").exists():
+            return self.fail("This company already has a finalised payroll; employee codes can no longer change.")
+        letters = org.code_prefix or ensure_letters(org, save=False)
+        emps = list(Employee.objects.filter(organization=org).select_related("user")
+                    .order_by("joining_date", "created_at", "id"))
+        plan, n = [], 0
+        for e in emps:
+            n += 1
+            plan.append((e, f"{letters}{n:03d}"))
+        clash = set(Employee.objects.filter(employee_code__in=[c for _e, c in plan])
+                    .exclude(organization=org).values_list("employee_code", flat=True))
+        rows = [{"employee_id": e.id, "name": e.get_full_name() if hasattr(e, "get_full_name") else
+                 f"{e.first_name} {e.last_name}".strip(), "old_code": e.employee_code, "new_code": c,
+                 "has_login": bool(e.user_id)} for e, c in plan]
+        if clash:
+            return self.fail("Some new codes are used by another company; change the letters first.",
+                             {"codes": sorted(clash)})
+        if str(request.data.get("confirm")).lower() not in ("1", "true", "yes"):
+            return self.ok("Preview. Send confirm: true to renumber.", {"letters": letters, "employees": rows})
+        from django.contrib.auth import get_user_model
+
+        from app.accounts.models import CodeSequence
+        from app.communications.notification_service import notify
+        User = get_user_model()
+        with transaction.atomic():
+            if not org.code_prefix:
+                ensure_letters(org)
+            # two passes so a new code never collides with an old one inside the company
+            for e, _c in plan:
+                Employee.objects.filter(pk=e.pk).update(employee_code=f"RN{e.pk}")
+            for e, c in plan:
+                Employee.objects.filter(pk=e.pk).update(employee_code=c)
+                if e.user_id:
+                    User.objects.filter(pk=e.user_id).update(username=c)
+            seq, _ = CodeSequence.objects.get_or_create(organization=org, key="EMPLOYEE", year=0)
+            seq.last_value = len(plan)
+            seq.save(update_fields=["last_value"])
+            for e, c in plan:
+                if e.user_id:
+                    transaction.on_commit(lambda u=e.user, code=c: notify(
+                        users=u, event_code="EMPLOYEE_CODE_CHANGED", title="Your employee code has changed",
+                        body=f"Your new employee code and username is {code}. Your password stays the same.",
+                        reference_type="employee", reference_id=None))
+        log_activity(request=request, action="UPDATE", module="ORGANIZATION", object_type="Organization",
+                     object_id=org.id, description=f"{len(plan)} employee codes of '{org.organization_name}' renumbered.")
+        return self.ok(f"{len(plan)} employee(s) renumbered.", {"letters": letters, "employees": rows})
+
+
+# =========================================================
+# BATCH 51: SET-PASSWORD LINK (public page from the welcome email)
+#   #PUB accounts/set-password/<token>/   GET form, POST {password, confirm_password}
+# =========================================================
+from django.shortcuts import render as _render
+from django.views import View as _View
+
+
+class SetPasswordPublicView(_View):
+    template_name = "set_password.html"
+
+    def _ctx(self, t, **extra):
+        user = t.user if t else None
+        org = None
+        if user is not None:
+            from app.employees.models import Employee
+            e = Employee.objects.select_related("organization").filter(user=user).first()
+            org = e.organization if e else None
+        ctx = {"username": user.username if user else None, "first_name": user.first_name if user else None,
+               "company_name": org.organization_name if org else None}
+        try:
+            from common.branding import load_organization_logo
+            if org is not None:
+                logo, _n, mime = load_organization_logo(org, as_base64=True)
+                if logo:
+                    ctx.update({"logo_data": logo, "logo_mime": mime or "image/png"})
+        except Exception:
+            pass
+        ctx.update(extra)
+        return ctx
+
+    def get(self, request, token):
+        from .password_setup import find
+        t, state = find(token)
+        return _render(request, self.template_name, self._ctx(t, state=state),
+                       status={"OPEN": 200, "MISSING": 404}.get(state, 410))
+
+    def post(self, request, token):
+        from .password_setup import SetupError, find, use
+        try:
+            user = use(token, request.POST.get("password", ""), request.POST.get("confirm_password", ""))
+        except SetupError as exc:
+            t, state = find(token)
+            return _render(request, self.template_name, self._ctx(t, state=state, error=str(exc)),
+                           status=400 if state == "OPEN" else 410)
+        frontend = (getattr(settings, "FRONTEND_URL", None) or "").rstrip("/")
+        return _render(request, self.template_name, {"state": "DONE", "username": user.username,
+                                                     "login_url": f"{frontend}/login" if frontend else ""})

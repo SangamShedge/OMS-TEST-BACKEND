@@ -63,7 +63,7 @@ class GatePass(models.Model):
 
     organization = models.ForeignKey("accounts.Organization", on_delete=models.CASCADE, related_name="gate_passes")
     employee = models.ForeignKey("employees.Employee", on_delete=models.CASCADE, related_name="gate_passes")
-    pass_number = models.CharField(max_length=30, unique=True)
+    pass_number = models.CharField(max_length=30, db_index=True)  # batch 51: unique per company
     pass_type = models.CharField(max_length=10, choices=TYPE_CHOICES, default="PERSONAL")
     pass_date = models.DateField()
     out_time = models.TimeField()
@@ -122,6 +122,7 @@ class GatePass(models.Model):
             models.Index(fields=["organization", "pass_date", "status"], name="gatepass_org_date_status_idx"),
             models.Index(fields=["organization", "employee", "pass_date"], name="gatepass_org_emp_date_idx"),
         ]
+        constraints = [models.UniqueConstraint(fields=["organization", "pass_number"], name="uniq_gatepass_pass_number_org")]
 
     def __str__(self):
         return f"{self.pass_number} ({self.status})"

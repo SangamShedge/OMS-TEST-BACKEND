@@ -10,6 +10,7 @@ Monthly statutory returns from one payroll run (batch 31).
   lwf      labour welfare fund: wages, employee and employer contribution.
 Every report also comes back as JSON / Excel; ECR also as the text file to upload.
 """
+from django.db.models.functions import Length  # batch 51: QS999 before QS1000
 from decimal import ROUND_HALF_UP, Decimal
 
 from ..models import PayrollRecord
@@ -25,7 +26,7 @@ def r0(v):
 def _records(run):
     return list(PayrollRecord.objects.filter(payroll_run=run, generation_status="GENERATED")
                 .select_related("employee", "employee__work_state").prefetch_related("line_items")
-                .order_by("employee__employee_code"))
+                .order_by(Length("employee__employee_code"), "employee__employee_code"))
 
 
 def _line(rec, code):
@@ -137,7 +138,8 @@ def pt(run):
         rows.append({"employee_code": e.employee_code, "name": _name(e), "state": det.get("pt_state") or
                      (e.work_state.state_name if e.work_state_id else ""), "gross": r0(_earned(rec)),
                      "pt": str(rec.pt), "slab": det.get("slab") or ""})
-    rows.sort(key=lambda r: (r["state"], r["employee_code"]))
+    from common.numbering import code_sort_key
+    rows.sort(key=lambda r: (r["state"], code_sort_key(r["employee_code"])))
     columns = [("state", "State", "text"), ("employee_code", "Employee code", "text"), ("name", "Name", "text"),
                ("gross", "Gross wages", "money"), ("slab", "Slab", "text"), ("pt", "Professional tax", "money")]
     by_state = {}

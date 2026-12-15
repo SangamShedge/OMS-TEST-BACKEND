@@ -52,8 +52,9 @@ class UserSerializer(serializers.ModelSerializer):
             "date_joined",
             "created_at",
             "updated_at",
+            "password_is_temporary",
         ]
-        read_only_fields = ["id", "date_joined", "created_at", "updated_at"]
+        read_only_fields = ["id", "date_joined", "created_at", "updated_at", "password_is_temporary"]
 
 
 # ---------- User creation ----------

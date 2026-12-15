@@ -1,3 +1,4 @@
+from django.db.models.functions import Length  # batch 51: QS999 before QS1000
 from collections import defaultdict
 from datetime import timedelta
 from decimal import ROUND_HALF_UP, Decimal
@@ -911,7 +912,7 @@ def carry_forward_leave_balances(
             employee__is_active=True, employee__employment_status="ACTIVE",
         )
         .select_related("employee", "leave_type")
-        .order_by("employee__employee_code", "leave_type__name")
+        .order_by(Length("employee__employee_code"), "employee__employee_code", "leave_type__name")
     )
 
     for old in old_balances:

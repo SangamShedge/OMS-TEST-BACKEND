@@ -54,3 +54,7 @@ POST /support/su/settings/       {} = get; {"first_response_hours": {"URGENT": 2
 Notifications (reference_type "platform_ticket"): PLATFORM_TICKET_NEW (all super admins),
 PLATFORM_TICKET_REPLY (customer <-> assignee / all super admins), PLATFORM_TICKET_ASSIGNED,
 PLATFORM_TICKET_STATUS. Files: S3 under platform_support/<org>/<ticket>/, max 5 x 5 MB.
+
+BATCH 51
+  New category COMPANY_SETTINGS ("Company settings") — e.g. ask the super admin to change the company letters.
+  Ticket numbers: PT + year + counter (PT260001), no hyphen.

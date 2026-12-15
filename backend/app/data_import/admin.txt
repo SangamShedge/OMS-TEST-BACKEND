@@ -1,0 +1,39 @@
+DATA IMPORT (batch 51)  — base: /imports/   all POST, envelope {status, message, data}
+================================================================================
+Kinds and permissions
+  EMPLOYEES       employee.update  (+ employee.create_user when create_logins is true)
+  LEAVE_BALANCES  settings.manage
+  SALARY          salary.assign    (payroll settings must exist; effective_from must be a payroll cycle start)
+Files: .xlsx (sheet "Data", or the first sheet) or .csv; max 2000 rows, 5 MB. Headers are matched ignoring case,
+spaces and punctuation; unknown columns are listed in ignored_columns. Departments, designations, branches,
+access roles, leave types and salary structures must already exist (nothing is auto-created).
+
+POST templates/    {kind}                     -> xlsx file: Data (headers), Help (meaning + example), Lists (dropdowns)
+POST preview/      multipart {kind, file, create_logins? (EMPLOYEES only)}  -> 201 job (status PREVIEW)
+                   Nothing is saved. data = job row + errors [{row, label, errors {field: [msg]}}] (500 max)
+                   + sample [{row, label, data}] (first 20 good rows) + results [].
+                   400 for an unreadable file / missing required columns / too many rows.
+POST confirm/      {job_id}   only PREVIEW jobs; runs in the background (QUEUED -> RUNNING -> DONE / FAILED).
+                   Only rows without errors are saved, each on its own (one bad row never stops the rest).
+POST cancel/       {job_id}   PREVIEW jobs only -> CANCELLED
+POST list/         {kind?, status?, page?, page_size?}   history, newest first (job rows)
+POST detail/       {job_id}   job row + errors + sample + results
+POST result-file/  {job_id}   xlsx: every row with status DONE / FAILED / SKIPPED and the message
+Job row: {id, kind, kind_label, status, status_label, file_name, create_logins, total_rows, valid_rows,
+          error_rows, done_rows, failed_rows, error, ignored_columns, created_by_name, created_at,
+          started_at, finished_at}
+results row: {row, status DONE|FAILED|SKIPPED, label, message?, ref? (EMPLOYEES: {employee_id, employee_code, login})}
+
+EMPLOYEES columns (required *): First name*, Middle name, Last name*, Mobile*, Email, Date of birth, Gender,
+  Joining date*, Department, Designation, Branch, Access role, Reporting manager, Employment type,
+  Old staff number, PAN, PF UAN, ESI number, Tax regime, bank fields, address fields, emergency contact fields.
+  Employee codes are given automatically (QS001 ...). Reporting manager = employee code or old staff number,
+  also of a row above in the same file. Same mobile / email / old staff number in the company or file = error.
+  create_logins: each new employee gets a login + welcome email (temporary password + set-password link);
+  rows without an email are errors then.
+LEAVE_BALANCES: Employee* (code or old staff number), Leave type* (code or name), Opening balance*, Leave year.
+  Sets the opening balance and adds a CARRY_FORWARD entry in the leave ledger.
+SALARY: Employee*, Salary structure* (name), Effective from*, Annual CTC or Monthly gross (one required).
+  Same checks as salary bulk assign (no overlapping assignment).
+When a job ends the person who started it is told (IMPORT_FINISHED).
+Dates: YYYY-MM-DD, DD-MM-YYYY, DD/MM/YYYY or Excel dates.

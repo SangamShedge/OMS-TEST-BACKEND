@@ -11,6 +11,7 @@ All org-scoped views use get_user_organization.
 All writes call log_activity.
 """
 
+from django.db.models.functions import Length  # batch 51: QS999 before QS1000
 from datetime import date as date_type
 from decimal import Decimal, InvalidOperation
 
@@ -1481,7 +1482,7 @@ class PayrollRunDetailAPIView(PayrollBaseAPIView):
         run_data = PayrollRunSerializer(run).data
         records = run.records.select_related("employee").prefetch_related(
             "line_items", "payments",
-        ).order_by("employee__employee_code")
+        ).order_by(Length("employee__employee_code"), "employee__employee_code")
         run_data["records"] = PayrollRecordSerializer(records, many=True).data
 
         return self.success("Payroll run fetched.", run_data)

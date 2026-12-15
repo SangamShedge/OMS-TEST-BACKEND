@@ -1,4 +1,5 @@
 """Assets report (batch 18): asset register, holders, issue / return history."""
+from django.db.models.functions import Length  # batch 51: QS999 before QS1000
 from datetime import timedelta
 
 from django.db.models import Q
@@ -45,9 +46,9 @@ def assets_report(request, organization, data, features):
         if data.get("employee_id"):
             qs = qs.filter(employee_id=data.get("employee_id"))
         if search:
-            qs = qs.filter(Q(asset__asset_code__icontains=search) | Q(asset__name__icontains=search)
+            qs = qs.filter(Q(asset__asset_code__codecontains=search) | Q(asset__name__icontains=search)
                            | Q(employee__first_name__icontains=search) | Q(employee__last_name__icontains=search)
-                           | Q(employee__employee_code__icontains=search))
+                           | Q(employee__employee_code__codecontains=search))
         rows = []
         for a in qs:
             end = a.returned_on or today
@@ -91,9 +92,9 @@ def assets_report(request, organization, data, features):
         if search:
             held = held.filter(Q(current_holder__first_name__icontains=search)
                                | Q(current_holder__last_name__icontains=search)
-                               | Q(current_holder__employee_code__icontains=search))
+                               | Q(current_holder__employee_code__codecontains=search))
         people = {}
-        for a in held.order_by("current_holder__employee_code", "asset_code"):
+        for a in held.order_by(Length("current_holder__employee_code"), "current_holder__employee_code", "asset_code"):
             e = a.current_holder
             p = people.setdefault(e.id, {"employee_code": e.employee_code, "employee": emp_name(e),
                                          "department": dept_name(e), "assets_held": 0, "value": 0.0,
@@ -134,7 +135,7 @@ def assets_report(request, organization, data, features):
             raise ReportError("warranty_expiring_days must be a whole number >= 0.")
         reg = reg.filter(warranty_until__gte=today, warranty_until__lte=today + timedelta(days=days))
     if search:
-        reg = reg.filter(Q(asset_code__icontains=search) | Q(name__icontains=search)
+        reg = reg.filter(Q(asset_code__codecontains=search) | Q(name__icontains=search)
                          | Q(serial_number__icontains=search) | Q(brand__icontains=search))
     reg = reg.select_related("category", "branch", "current_holder").order_by("category__name", "asset_code")
     open_since = dict(

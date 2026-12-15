@@ -53,10 +53,8 @@ class VendorCreateAPIView(RequiredPermsMixin, APIView):
             organization=organization,
             created_by=request.user,
             updated_by=request.user,
+            vendor_code=generate_vendor_code(organization),     # batch 51: given at save time
         )
-
-        vendor.vendor_code = generate_vendor_code()
-        vendor.save(update_fields=["vendor_code", "updated_at"])
 
         log_activity(
             request=request,
@@ -120,7 +118,7 @@ class VendorListAPIView(RequiredPermsMixin, APIView):
             search = search.strip()
 
             vendors = vendors.filter(
-                Q(vendor_code__icontains=search)
+                Q(vendor_code__codecontains=search)
                 | Q(vendor_name__icontains=search)
                 | Q(company_name__icontains=search)
                 | Q(email__icontains=search)

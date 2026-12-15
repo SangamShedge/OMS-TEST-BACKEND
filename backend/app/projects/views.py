@@ -112,10 +112,8 @@ class ProjectCreateAPIView(RequiredPermsMixin, APIView):
             organization=organization,
             created_by=request.user,
             updated_by=request.user,
+            project_code=generate_project_code(organization),     # batch 51: given at save time
         )
-
-        project.project_code = generate_project_code()
-        project.save(update_fields=["project_code", "updated_at"])
 
         files = request.FILES.getlist("documents")
         uploaded_documents = []
@@ -714,7 +712,7 @@ class ProjectTeamAllocationListAPIView(RequiredPermsMixin, APIView):
             allocations = allocations.filter(
                 Q(project__project_name__icontains=search)
                 | Q(project__project_type__icontains=search)
-                | Q(employee__employee_code__icontains=search)
+                | Q(employee__employee_code__codecontains=search)
                 | Q(employee__first_name__icontains=search)
                 | Q(employee__middle_name__icontains=search)
                 | Q(employee__last_name__icontains=search)

@@ -30,7 +30,7 @@ class Visit(models.Model):
     ]
 
     organization = models.ForeignKey("accounts.Organization", on_delete=models.CASCADE, related_name="visits")
-    visit_code = models.CharField(max_length=30, unique=True, db_index=True)
+    visit_code = models.CharField(max_length=30, db_index=True)  # batch 51: unique per company
     branch = models.ForeignKey("accounts.Branch", on_delete=models.SET_NULL, null=True, blank=True, related_name="visits")
 
     visitor_name = models.CharField(max_length=150)
@@ -63,6 +63,7 @@ class Visit(models.Model):
     class Meta:
         db_table = "visits"
         ordering = ["-check_in_at", "-created_at"]
+        constraints = [models.UniqueConstraint(fields=["organization", "visit_code"], name="uniq_visit_visit_code_org")]
 
     def __str__(self):
         return f"{self.visit_code} - {self.visitor_name}"

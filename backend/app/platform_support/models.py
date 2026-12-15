@@ -36,7 +36,8 @@ class PlatformSupportSettings(models.Model):
 class PlatformTicket(models.Model):
     CATEGORY_CHOICES = [("BILLING", "Billing / subscription"), ("BUG", "Something is not working"),
                         ("FEATURE_REQUEST", "Feature request"), ("DATA_CORRECTION", "Data correction"),
-                        ("ACCESS", "Access / login"), ("OTHER", "Other")]
+                        ("ACCESS", "Access / login"), ("COMPANY_SETTINGS", "Company settings"),   # batch 51
+                        ("OTHER", "Other")]
     PRIORITY_CHOICES = [("LOW", "Low"), ("NORMAL", "Normal"), ("HIGH", "High"), ("URGENT", "Urgent")]
     STATUS_CHOICES = [("OPEN", "Open"), ("IN_PROGRESS", "In progress"),
                       ("WAITING_ON_CUSTOMER", "Waiting on customer"), ("RESOLVED", "Resolved"), ("CLOSED", "Closed")]

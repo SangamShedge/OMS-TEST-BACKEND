@@ -270,5 +270,5 @@ def org_filter(qs, status=None, q=None):
     if status:
         qs = qs.filter(status=status) if status != "ACTIVE" else qs.filter(is_active=True)
     if q:
-        qs = qs.filter(Q(organization_name__icontains=q) | Q(organization_code__icontains=q))
+        qs = qs.filter(Q(organization_name__icontains=q) | Q(organization_code__codecontains=q))
     return qs

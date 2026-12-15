@@ -137,6 +137,7 @@ class EmployeeCreateSerializer(serializers.ModelSerializer):
             "first_name",
             "middle_name",
             "last_name",
+            "old_staff_number",
             "date_of_birth",
             "gender",
             "mobile",
@@ -179,6 +180,35 @@ class EmployeeCreateSerializer(serializers.ModelSerializer):
         _start_probation_if_set(employee, None)
         return employee
 
+    # Batch 51: these checks sat outside the class (inside _start_probation_if_set) and never ran on create.
+    def validate(self, attrs):
+        # Batch 46: an end date (internship / contract) cannot be before the joining date.
+        attrs = super().validate(attrs)
+        inst = getattr(self, "instance", None)
+        end = attrs.get("employment_end_date", getattr(inst, "employment_end_date", None))
+        joined = attrs.get("joining_date", getattr(inst, "joining_date", None))
+        if end and joined and end < joined:
+            raise serializers.ValidationError({"employment_end_date": ["Cannot be before the joining date."]})
+        # Batch 51: old staff number unique within the company
+        old_no = (attrs.get("old_staff_number") or "").strip()
+        if "old_staff_number" in attrs:
+            attrs["old_staff_number"] = old_no
+        org = getattr(inst, "organization", None) or self.context.get("organization")
+        if old_no and org is not None:
+            dup = Employee.objects.filter(organization=org, old_staff_number__iexact=old_no)
+            if inst is not None:
+                dup = dup.exclude(pk=inst.pk)
+            if dup.exists():
+                raise serializers.ValidationError({"old_staff_number": ["Another employee already has this number."]})
+        return attrs
+
+    def validate_vpf_percentage(self, value):
+        if value is None:
+            return 0
+        if value < 0 or value > 88:
+            raise serializers.ValidationError("VPF must be between 0 and 88 percent.")
+        return value
+
 
 def _start_probation_if_set(employee, old_end, user=None):
     """Batch 29: a probation end date puts a not-yet-confirmed employee on probation."""
@@ -193,23 +223,6 @@ def _start_probation_if_set(employee, old_end, user=None):
 # =========================================================
 # EMPLOYEE LIST SERIALIZER
 # =========================================================
-
-    def validate(self, attrs):
-        # Batch 46: an end date (internship / contract) cannot be before the joining date.
-        attrs = super().validate(attrs)
-        inst = getattr(self, "instance", None)
-        end = attrs.get("employment_end_date", getattr(inst, "employment_end_date", None))
-        joined = attrs.get("joining_date", getattr(inst, "joining_date", None))
-        if end and joined and end < joined:
-            raise serializers.ValidationError({"employment_end_date": ["Cannot be before the joining date."]})
-        return attrs
-
-    def validate_vpf_percentage(self, value):
-        if value is None:
-            return 0
-        if value < 0 or value > 88:
-            raise serializers.ValidationError("VPF must be between 0 and 88 percent.")
-        return value
 
 
 class EmployeeListSerializer(_EmployeeMaskMixin, EmployeeOrgLinksMixin, serializers.ModelSerializer):
@@ -226,6 +239,7 @@ class EmployeeListSerializer(_EmployeeMaskMixin, EmployeeOrgLinksMixin, serializ
             'confirmed_on',
             'id',
             'employee_code',
+            'old_staff_number',
             'full_name',
             'first_name',
             'middle_name',
@@ -289,15 +303,23 @@ class EmployeeDetailSerializer(_EmployeeMaskMixin, EmployeeOrgLinksMixin, serial
     has_user_account = serializers.SerializerMethodField()
     exit = serializers.SerializerMethodField()      # batch 31
 
+    login_status = serializers.SerializerMethodField()   # batch 51
+
+    def get_login_status(self, obj):
+        from .services import login_status
+        return login_status(obj)
+
     class Meta:
         model = Employee
         fields = [
+            'login_status',
             'exit',
             'confirmation_status',
             'probation_end_date',
             'confirmed_on',
             'id',
             'employee_code',
+            'old_staff_number',
             'full_name',
             'first_name',
             'middle_name',
@@ -375,6 +397,7 @@ class EmployeeUpdateSerializer(IgnoreMaskedInputMixin, serializers.ModelSerializ
             'first_name',
             'middle_name',
             'last_name',
+            'old_staff_number',
             'date_of_birth',
             'gender',
             'mobile',
@@ -427,6 +450,17 @@ class EmployeeUpdateSerializer(IgnoreMaskedInputMixin, serializers.ModelSerializ
         joined = attrs.get("joining_date", getattr(inst, "joining_date", None))
         if end and joined and end < joined:
             raise serializers.ValidationError({"employment_end_date": ["Cannot be before the joining date."]})
+        # Batch 51: old staff number unique within the company
+        old_no = (attrs.get("old_staff_number") or "").strip()
+        if "old_staff_number" in attrs:
+            attrs["old_staff_number"] = old_no
+        org = getattr(inst, "organization", None) or self.context.get("organization")
+        if old_no and org is not None:
+            dup = Employee.objects.filter(organization=org, old_staff_number__iexact=old_no)
+            if inst is not None:
+                dup = dup.exclude(pk=inst.pk)
+            if dup.exists():
+                raise serializers.ValidationError({"old_staff_number": ["Another employee already has this number."]})
         return attrs
 
     def validate_vpf_percentage(self, value):
@@ -469,6 +503,7 @@ class MyEmployeeProfileSerializer(EmployeeOrgLinksMixin, serializers.ModelSerial
         fields = [
             "id",
             "employee_code",
+            "old_staff_number",
             "full_name",
             "first_name",
             "middle_name",

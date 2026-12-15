@@ -44,7 +44,7 @@ class Applicant(models.Model):
     GENDER_CHOICES = [("MALE", "Male"), ("FEMALE", "Female"), ("OTHER", "Other")]
 
     organization = models.ForeignKey("accounts.Organization", on_delete=models.CASCADE, related_name="applicants")
-    applicant_code = models.CharField(max_length=30, unique=True, db_index=True)
+    applicant_code = models.CharField(max_length=30, db_index=True)  # batch 51: unique per company
 
     # ---- Personal ----
     first_name = models.CharField(max_length=100)
@@ -119,6 +119,7 @@ class Applicant(models.Model):
             models.Index(fields=["organization", "stage", "status"]),
             models.Index(fields=["organization", "email"]),
         ]
+        constraints = [models.UniqueConstraint(fields=["organization", "applicant_code"], name="uniq_applicant_applicant_co_org")]
 
     def __str__(self):
         return f"{self.applicant_code} - {self.first_name} {self.last_name}"

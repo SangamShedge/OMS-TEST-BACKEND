@@ -279,7 +279,7 @@ class ApplicantListAPIView(ApplicantBaseAPIView):
         search = (request.data.get("search") or "").strip()
         if search:
             qs = qs.filter(
-                Q(applicant_code__icontains=search) | Q(first_name__icontains=search)
+                Q(applicant_code__codecontains=search) | Q(first_name__icontains=search)
                 | Q(last_name__icontains=search) | Q(email__icontains=search)
                 | Q(mobile__icontains=search) | Q(position_title__icontains=search)
                 | Q(designation__name__icontains=search) | Q(skills__icontains=search)

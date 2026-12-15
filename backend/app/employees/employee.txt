@@ -289,3 +289,6 @@ BATCH 45
 
 BATCH 46: my-profile shows employment_type / employment_end_date; my-history/ lists joining, promotions,
   transfers and conversions. Certificates issued by HR appear in my-documents/.
+
+BATCH 51
+  my-profile + old_staff_number. Username = employee code (capitals).

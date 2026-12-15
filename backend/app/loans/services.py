@@ -209,7 +209,8 @@ def create_request(organization, employee, data, user, by_admin=False):
         organization=organization, employee=employee, policy=policy, loan_type=policy.loan_type,
         amount_requested=amount, installments_requested=installments, amount=amount, installments=installments,
         interest_rate=policy.interest_rate, reason=str(data.get("reason") or "")[:2000], requested_by=user)
-    loan.number = f"{'ADV' if policy.loan_type == 'ADVANCE' else 'LN'}-{timezone.localdate():%Y}-{loan.id:05d}"
+    from common.numbering import document_number     # batch 51: LN260001 / ADV260001
+    loan.number = document_number(organization, "ADV" if policy.loan_type == "ADVANCE" else "LN", EmployeeLoan, "number")
     loan.emi = q2(Decimal(preview(amount, installments, policy.interest_rate)["emi"]))
     loan.save(update_fields=["number", "emi"])
     return loan

@@ -1,0 +1,12 @@
+DATA IMPORT — UI (batch 51), admin website
+  Entry points: Employees > "Import employees"; Leave settings > "Import opening balances";
+  Payroll > Salary assignments > "Import salaries"; Settings > "Import history" (list/).
+  Steps (one screen, 3 steps):
+   1. Download template (templates/) — explain "fill the Data sheet; see Help and Lists".
+   2. Upload (preview/) — show totals (ready / with errors), the error table (row, name, column: message),
+      the first good rows, ignored columns. For employees a checkbox "Create logins and email them".
+      Buttons: "Import N rows" (confirm/, disabled when valid_rows is 0), "Upload again", "Cancel" (cancel/).
+   3. Progress — poll detail/ every 3 s while QUEUED / RUNNING; then done / failed counts and
+      "Download result" (result-file/).
+  A bell notification (IMPORT_FINISHED) also arrives; reference_type "import_job", reference_id = job id.
+  Hide each entry point when the user lacks that kind's permission.

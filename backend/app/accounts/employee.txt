@@ -669,3 +669,9 @@ BATCH 50: if your company is suspended / closed, sign-in answers 403 "Your compa
 (closed). Contact your administrator." (data.organization_status). Show that message on the sign-in screen.
 Already signed in: company endpoints answer 403 with the same message -> sign out to the sign-in screen.
 Notification ORGANIZATION_REACTIVATED when it is active again.
+
+BATCH 51 — FIRST SIGN-IN
+  Username = employee code in capitals (e.g. QS001); sign-in ignores case.
+  login/ and my-profile/ + password_is_temporary (true until the person sets his own password via
+  change-password/, forgot password, or the "Set your password" link in the welcome email).
+  The welcome email has the temporary password and the link (one use, 72 h).
