@@ -14,7 +14,10 @@ class CodeContains(Lookup):
         lhs, lhs_params = self.process_lhs(compiler, connection)
         plain = re.sub(r"[\s\-]", "", str(self.rhs or "")).upper()
         plain = plain.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
-        return f"UPPER(REPLACE({lhs}, '-', '')) LIKE %s ESCAPE '\\'", list(lhs_params) + [f"%{plain}%"]
+        # MySQL / MariaDB / PostgreSQL already use backslash as the LIKE escape (as Django's icontains does);
+        # writing ESCAPE '\\' there breaks the SQL on MySQL (the backslash escapes the closing quote).
+        escape = " ESCAPE '\\'" if connection.vendor == "sqlite" else ""
+        return f"UPPER(REPLACE({lhs}, '-', '')) LIKE %s{escape}", list(lhs_params) + [f"%{plain}%"]
 
 
 def register():
