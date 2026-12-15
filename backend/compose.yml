@@ -1,25 +1,41 @@
+# DB_HOST comes from .env:
+#   - Amazon RDS / another server: its address (e.g. mydb.xxxx.ap-south-1.rds.amazonaws.com)
+#   - MySQL installed on the same EC2 machine: host.docker.internal (works through extra_hosts below)
+x-app: &app
+  build: .
+  restart: unless-stopped
+  env_file:
+    - .env
+  environment:
+    CELERY_BROKER_URL: redis://redis:6379/0
+    CELERY_RESULT_BACKEND: redis://redis:6379/1
+  extra_hosts:
+    - "host.docker.internal:host-gateway"
+  depends_on:
+    redis:
+      condition: service_healthy
 
 services:
   web:
-    build: .
+    <<: *app
     container_name: erp_web
-    restart: unless-stopped
-    env_file:
-      - .env
-    environment:
-      DB_HOST: host.docker.internal
-      CELERY_BROKER_URL: redis://redis:6379/0
-      CELERY_RESULT_BACKEND: redis://redis:6379/1
-      ALLOWED_HOSTS: localhost,127.0.0.1
     ports:
-      - "8000:8000"
-    depends_on:
-      redis:
-        condition: service_healthy
+      - "127.0.0.1:8000:8000"   # only Nginx on this machine reaches it; open 80/443, not 8000
     command: >
       gunicorn config.wsgi:application
       --bind 0.0.0.0:8000
       --workers 3
+      --timeout 120
+
+  celery_worker:
+    <<: *app
+    container_name: erp_celery_worker
+    command: celery -A config worker -l INFO
+
+  celery_beat:
+    <<: *app
+    container_name: erp_celery_beat
+    command: celery -A config beat -l INFO
 
   redis:
     image: redis:7-alpine
@@ -32,38 +48,6 @@ services:
       interval: 5s
       timeout: 3s
       retries: 10
-
-  celery_worker:
-    build: .
-    container_name: erp_celery_worker
-    restart: unless-stopped
-    env_file:
-      - .env
-    environment:
-      DB_HOST: host.docker.internal
-      CELERY_BROKER_URL: redis://redis:6379/0
-      CELERY_RESULT_BACKEND: redis://redis:6379/1
-      ALLOWED_HOSTS: localhost,127.0.0.1
-    depends_on:
-      redis:
-        condition: service_healthy
-    command: celery -A config worker -l INFO
-
-  celery_beat:
-    build: .
-    container_name: erp_celery_beat
-    restart: unless-stopped
-    env_file:
-      - .env
-    environment:
-      DB_HOST: host.docker.internal
-      CELERY_BROKER_URL: redis://redis:6379/0
-      CELERY_RESULT_BACKEND: redis://redis:6379/1
-      ALLOWED_HOSTS: localhost,127.0.0.1
-    depends_on:
-      redis:
-        condition: service_healthy
-    command: celery -A config beat -l INFO
 
 volumes:
   redis_data:

@@ -11,8 +11,8 @@ BASE_DIR = Path(__file__).resolve().parent.parent
 load_dotenv(BASE_DIR / ".env")
 
 
-SECRET_KEY = 'django-insecure-x_6_st^-9dnc!m0^r+8wpn&ps3jhsb5sa4p1g((+h(h&mx55-g'
-DEBUG = True
+SECRET_KEY = config("SECRET_KEY")
+DEBUG = config("DEBUG", default=True, cast=bool)
 ALLOWED_HOSTS = ['*']
 
 
