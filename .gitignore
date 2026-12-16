@@ -83,3 +83,6 @@ pip-wheel-metadata/
 celerybeat-schedule*
 documents/
 backend/data/outputs/
+
+AWS.txt
+sync_to_live.py
