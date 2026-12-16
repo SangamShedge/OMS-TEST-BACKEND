@@ -67,3 +67,11 @@ BATCH 51 — CODES, FIRST SIGN-IN
   - Super admin: Company create form + "Letters" (2-4, check with code-check/ while typing, offer suggestion);
     company page "Change letters" (preview warning, then confirm) and "Renumber employees" (preview table, then
     confirm; hide / show the 400 message after first finalised payroll).
+
+BATCH 52 — SUPER ADMIN: PLATFORM SETUP PAGE
+  - Checklist from platform/setup/status/: one row per item, badge by status (ok green, missing / warning amber,
+    info grey), detail text under it. Button "Fill in missing" -> platform/setup/run/ {confirm: true}; show the
+    returned "added" lines. If statutory_rates is a warning, offer "Update PF ceiling" -> run {confirm, fix_outdated}.
+  - Company page: "Apply defaults" -> preview (apply-defaults/ without confirm, checkbox "include starter data"),
+    then confirm.
+  - Renumber (only useful on the PC before an export): preview table, then confirm; show the 403 message as is.

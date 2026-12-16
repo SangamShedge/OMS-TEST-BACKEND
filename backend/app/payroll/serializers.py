@@ -1011,6 +1011,7 @@ class StatutorySlabSerializer(serializers.ModelSerializer):
             "rate_percentage",
             "is_february_override",
             "additional_amount",
+            "gender",
             "frequency",
             "effective_from",
             "effective_to",

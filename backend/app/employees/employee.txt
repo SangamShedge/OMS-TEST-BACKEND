@@ -292,3 +292,10 @@ BATCH 46: my-profile shows employment_type / employment_end_date; my-history/ li
 
 BATCH 51
   my-profile + old_staff_number. Username = employee code (capitals).
+
+BATCH 52 — COLLEAGUE SEARCH
+POST employees/colleagues/   #E any employee
+  {search? (2+ letters: name, employee code or old staff number; hyphens ignored), department_id?, page?, page_size? (max 20)}
+  search or department_id is required. Active colleagues of my own company, me left out.
+  -> data [{id, employee_code, name, designation, department, profile_photo}] + pagination {page, page_size, total, total_pages}
+  400: 1 letter / neither search nor department_id.

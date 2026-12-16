@@ -1,3 +1,4 @@
+from common.pagination import page_or_cap
 from django.db import transaction
 from django.db.models import Q
 
@@ -143,13 +144,14 @@ class VendorListAPIView(RequiredPermsMixin, APIView):
         if taluka:
             vendors = vendors.filter(taluka__iexact=taluka.strip())
 
+        _rows, _pagination = page_or_cap(request, vendors)  # batch 52: page / safety cap
         serializer = VendorListSerializer(
-            vendors,
+            _rows,
             many=True,
             context={"request": request},
         )
 
-        return Response(
+        _resp = Response(
             {
                 "status": True,
                 "message": "Vendors fetched successfully.",
@@ -157,6 +159,9 @@ class VendorListAPIView(RequiredPermsMixin, APIView):
             },
             status=status.HTTP_200_OK,
         )
+        if _pagination:
+            _resp.data["pagination"] = _pagination
+        return _resp
 
 
 # =========================================================

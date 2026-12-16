@@ -1,3 +1,4 @@
+from common.pagination import page_or_cap
 from datetime import date
 from decimal import Decimal, InvalidOperation
 
@@ -436,16 +437,20 @@ class OrganizationLeaveBalanceListAPIView(LeaveBaseAPIView):
 
             queryset = queryset.filter(leave_year=leave_year)
 
+        _rows, _pagination = page_or_cap(request, queryset)  # batch 52: page / safety cap
         serializer = EmployeeLeaveBalanceSerializer(
-            queryset,
+            _rows,
             many=True,
         )
 
-        return self.success(
+        _resp = self.success(
             "Organization leave balances fetched successfully.",
             serializer.data,
             extra={"scope_applied": scope.scope},
         )
+        if _pagination:
+            _resp.data["pagination"] = _pagination
+        return _resp
 
 
 # =========================================================
@@ -733,15 +738,19 @@ class MyLeaveApplicationListAPIView(LeaveBaseAPIView):
 
             queryset = queryset.filter(status=application_status)
 
+        _rows, _pagination = page_or_cap(request, queryset)  # batch 52: page / safety cap
         serializer = LeaveApplicationSerializer(
-            queryset,
+            _rows,
             many=True,
         )
 
-        return self.success(
+        _resp = self.success(
             "Your leave applications fetched successfully.",
             serializer.data,
         )
+        if _pagination:
+            _resp.data["pagination"] = _pagination
+        return _resp
 
 
 # =========================================================
@@ -1102,15 +1111,19 @@ class OrganizationLeaveTransactionListAPIView(LeaveBaseAPIView):
                 transaction_type=transaction_type,
             )
 
+        _rows, _pagination = page_or_cap(request, queryset)  # batch 52: page / safety cap
         serializer = LeaveBalanceTransactionSerializer(
-            queryset,
+            _rows,
             many=True,
         )
 
-        return self.success(
+        _resp = self.success(
             "Leave balance transactions fetched successfully.",
             serializer.data,
         )
+        if _pagination:
+            _resp.data["pagination"] = _pagination
+        return _resp
 
 
 # =========================================================

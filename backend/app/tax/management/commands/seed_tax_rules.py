@@ -43,6 +43,44 @@ RULES = {
 }
 
 
+def seed_tax_year(year=None, update=False):
+    """Add the year's rules and slab bands when missing (batch 52: shared with the super admin setup API).
+    Returns [(text, added?)]."""
+    from app.payroll.models import StatutorySlab
+    from app.tax.engine import tax_year_for, year_label
+    from app.tax.models import TaxRule
+
+    year = year or tax_year_for(timezone.localdate())
+    start = date(year, 4, 1)
+    out = []
+    for regime, values in RULES.items():
+        rule = TaxRule.objects.filter(tax_year=year, regime=regime).first()
+        if rule is None:
+            TaxRule.objects.create(tax_year=year, regime=regime, **values)
+            out.append((f"{year_label(year)} {regime}: rule added.", True))
+        elif update:
+            for k, v in values.items():
+                setattr(rule, k, v)
+            rule.save()
+            out.append((f"{year_label(year)} {regime}: rule updated.", True))
+        else:
+            out.append((f"{year_label(year)} {regime}: rule exists, kept.", False))
+
+        slab_type = f"TDS_{regime}_REGIME"
+        exists = StatutorySlab.objects.filter(slab_type=slab_type, state__isnull=True, effective_from__lte=start) \
+            .filter(Q(effective_to__isnull=True) | Q(effective_to__gte=start)).exists()
+        if exists:
+            out.append((f"{year_label(year)} {regime}: slab bands exist, kept.", False))
+            continue
+        for lo, hi, rate in (NEW_SLABS if regime == "NEW" else OLD_SLABS):
+            StatutorySlab.objects.create(slab_type=slab_type, income_from=D(lo),
+                                         income_to=D(hi) if hi is not None else None,
+                                         rate_percentage=D(rate), frequency="ANNUAL", effective_from=start,
+                                         notes=f"Income tax {year_label(year)}, {regime.lower()} regime")
+        out.append((f"{year_label(year)} {regime}: slab bands added.", True))
+    return out
+
+
 class Command(BaseCommand):
     help = "Add the income tax rules and slab bands of a tax year when missing."
 
@@ -52,34 +90,5 @@ class Command(BaseCommand):
 
     @transaction.atomic
     def handle(self, *args, **opts):
-        from app.payroll.models import StatutorySlab
-        from app.tax.engine import tax_year_for, year_label
-        from app.tax.models import TaxRule
-
-        year = opts["year"] or tax_year_for(timezone.localdate())
-        start = date(year, 4, 1)
-        for regime, values in RULES.items():
-            rule = TaxRule.objects.filter(tax_year=year, regime=regime).first()
-            if rule is None:
-                TaxRule.objects.create(tax_year=year, regime=regime, **values)
-                self.stdout.write(f"{year_label(year)} {regime}: rule added.")
-            elif opts["update"]:
-                for k, v in values.items():
-                    setattr(rule, k, v)
-                rule.save()
-                self.stdout.write(f"{year_label(year)} {regime}: rule updated.")
-            else:
-                self.stdout.write(f"{year_label(year)} {regime}: rule exists, kept.")
-
-            slab_type = f"TDS_{regime}_REGIME"
-            exists = StatutorySlab.objects.filter(slab_type=slab_type, state__isnull=True, effective_from__lte=start) \
-                .filter(Q(effective_to__isnull=True) | Q(effective_to__gte=start)).exists()
-            if exists:
-                self.stdout.write(f"{year_label(year)} {regime}: slab bands exist, kept.")
-                continue
-            for lo, hi, rate in (NEW_SLABS if regime == "NEW" else OLD_SLABS):
-                StatutorySlab.objects.create(slab_type=slab_type, income_from=D(lo),
-                                             income_to=D(hi) if hi is not None else None,
-                                             rate_percentage=D(rate), frequency="ANNUAL", effective_from=start,
-                                             notes=f"Income tax {year_label(year)}, {regime.lower()} regime")
-            self.stdout.write(f"{year_label(year)} {regime}: slab bands added.")
+        for text, _added in seed_tax_year(opts["year"], opts["update"]):
+            self.stdout.write(text)

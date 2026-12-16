@@ -85,7 +85,17 @@ def get_statutory_rate(component_code, as_of_date, organization=None):
     )
 
 
-def get_pt_slab_amount(state, monthly_gross, as_of_date, is_february=False):
+def pt_slab_gender(state, gender, as_of_date):
+    """Batch 52: '' (slabs for everyone) unless the state has slabs for this gender on that date."""
+    if not gender:
+        return ""
+    has = StatutorySlab.objects.filter(slab_type="PT", state=state, gender=gender,
+                                       effective_from__lte=as_of_date) \
+        .filter(Q(effective_to__isnull=True) | Q(effective_to__gte=as_of_date)).exists()
+    return gender if has else ""
+
+
+def get_pt_slab_amount(state, monthly_gross, as_of_date, is_february=False, gender=None):
     """
     Return PT amount for a state, gross and month.
 
@@ -107,7 +117,7 @@ def get_pt_slab_amount(state, monthly_gross, as_of_date, is_february=False):
         income_from__lte=monthly_gross,
     ).filter(
         Q(income_to__isnull=True) | Q(income_to__gte=monthly_gross),
-    )
+    ).filter(gender=pt_slab_gender(state, gender, as_of_date))
 
     normal_slab = (
         base_qs.filter(is_february_override=False)

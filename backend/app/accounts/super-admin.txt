@@ -832,3 +832,53 @@ POST organization/su/renumber-employees/ {organization_id, confirm?}
   (EMPLOYEE_CODE_CHANGED notification). 400 once the company has a finalised payroll run.
 Owners ask for a change through a platform ticket, category COMPANY_SETTINGS ("Company settings").
 After deploying: python manage.py assign_company_codes [--dry-run]   (letters + code for companies without them)
+
+BATCH 52 — COMPANY DEFAULTS, PLATFORM SETUP, RENUMBER (all #SU, all POST, all safe to repeat)
+New company (organization/create/): settings records + starter data are created automatically, see admin.txt.
+
+POST organization/su/apply-defaults/   {organization_id, starter_data?, confirm?}
+  Missing settings records always; starter data only with starter_data true and only into EMPTY lists
+  (a company with its own shifts keeps them, no "General" is added). Without confirm: preview.
+  -> {organization_id, settings: [labels], starter_data: [labels] | null, applied}
+
+POST platform/setup/status/            {fix_outdated?}  checklist, changes nothing (same as run without confirm)
+POST platform/setup/run/               {confirm?, fix_outdated?}  adds only what is missing; never deletes or changes
+  -> {applied, items: [{key, label, status, detail, added: []}], to_add, added, warnings}
+     status: ok | missing (preview) | added | warning | info
+  items:
+    roles             Role Admin, Employee
+    permissions       permission catalog synced from the code (run after each deploy: picks up new permissions)
+    tax_rules         income tax rules + TDS slabs of the current tax year (old + new)
+    statutory_rates   platform PF 12% + 12% (EPS 8.33%), EDLI 0.5%: ceiling 15,000 (1 Sep 2014 - 16 Sep 2026),
+                      25,000 from 17 Sep 2026 (S.O. 5109(E)); ESI 0.75% / 3.25%, wage limit 21,000.
+                      An open PF row with another ceiling -> warning; fix_outdated true closes it on 16 Sep 2026 and
+                      adds the 25,000 row from 17 Sep 2026 (the only change to existing rows, opt-in).
+    pt_maharashtra    Maharashtra PT (needs Maharashtra in the location master): everyone/men 0-7,500 nil,
+                      7,501-10,000 175, above 10,000 200 (300 in Feb); women 0-25,000 nil, above 25,000 200 (300 Feb)
+    lwf               info only: Maharashtra LWF is a fixed half-yearly amount; payroll supports only a %, keep LWF off
+    support_settings, storage_policies, company_settings (every company's settings records)
+    user_links        imported tax / statutory rows whose created_by / updated_by user is missing -> cleared
+    location          info only: counts (location is imported by SQL)
+
+POST platform/renumber/   #DEV       {tables? "all" (default) | "location" | "platform", confirm?}
+  Ids of the SQL-export tables -> 1, 2, 3 ... (MySQL only). Rows that are exported come first:
+    state_master, district_master, taluka_master, pincode_office (all rows)
+    tax_rules (current tax year and later first), statutory_rate_configs (platform rows in force first),
+    statutory_slabs (rows in force first)
+  Every reference follows the new ids. Without confirm: preview {tables: [{table, rows, max_id, ids_changing}],
+  references: [{table, column, rows}], changes}. Only these 7 tables, never the rest of the database.
+  confirm works only while DEBUG is True (your PC); 403 otherwise. Never on live once companies use it.
+  Command: renumber_location_master [--all] [--apply].
+
+GO-LIVE ORDER
+  1. live: python manage.py migrate
+  2. PC: platform/renumber/ (confirm) or the command, then export by SQL:
+       mysqldump -u root -p --no-create-info --skip-triggers office_management_db state_master district_master taluka_master pincode_office > location_master.sql
+       mysqldump -u root -p --no-create-info --skip-triggers office_management_db tax_rules --where="tax_year>=2026" > p_tax_rules.sql
+       mysqldump -u root -p --no-create-info --skip-triggers office_management_db statutory_rate_configs --where="organization_id IS NULL AND effective_to IS NULL" > p_rates.sql
+       mysqldump -u root -p --no-create-info --skip-triggers office_management_db statutory_slabs --where="effective_to IS NULL" > p_slabs.sql
+  3. live: import location_master.sql, p_tax_rules.sql, p_rates.sql, p_slabs.sql (in this order)
+  4. live: python manage.py createsuperuser
+  5. super admin: platform/setup/status/ then platform/setup/run/ {confirm: true} (fills roles, permissions and
+     anything not imported; clears the imported rows' user links)
+  6. create the first company (its defaults come automatically)

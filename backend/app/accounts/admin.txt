@@ -739,3 +739,28 @@ First sign-in: new logins get a random temporary password AND a one-time "Set yo
 Celery beat (daily): "temp-password-reminder": app.accounts.tasks.temp_password_reminder_task
 Commands: python manage.py ensure_memberships [--dry-run]   (a login linked to an employee but missing its company
           membership gets it back; fixes "No active organization membership" for such users)
+
+BATCH 52 — WHAT A NEW COMPANY GETS AUTOMATICALLY (organization/create/, nothing to press)
+  - every settings record (attendance, payroll, statutory - PF/ESI/PT/LWF off, payroll accounting, tax, gate pass,
+    exits, work log, reporting manager, performance, engagement, referrals, direct pay). Auto-absent and punch
+    reminders work from day 1.
+  - shift "General" 09:00-18:00 with Sunday weekly off (assign it to employees; no one is assigned automatically)
+  - leave types Casual Leave CL 12, Sick Leave SL 6, Earned Leave EL 15 (carry forward up to 30), prorated for
+    joiners; plus Comp Off as before
+  - categories: helpdesk IT / HR / Payroll / Admin; assets Laptop / Mobile / ID card / Other;
+    work log DEV Development / MEET Meeting / SUP Support / OTHER Other
+  - salary structures "Standard" (Basic 50% of gross, PF; HRA 40% of Basic; Special allowance = balance) and
+    "Consolidated" (one part = gross, no PF). Nobody is assigned; HR picks a structure + gross / CTC per person.
+  Everything can be edited or deactivated afterwards. Expense types are fixed in the code (no list to fill).
+  Companies created earlier: the super admin fills missing parts (organization/su/apply-defaults/).
+
+BATCH 52 — LISTS NEVER RETURN MORE THAN 500 ROWS WITHOUT "page"
+  page / page_size (max 200) work on the growing lists below; without "page" they return everything as before,
+  but at most 500 rows (optional setting LIST_SAFETY_CAP, default 500). When the cap is hit the response adds
+  "pagination": {page: 1, page_size: 500, total, total_pages, truncated: true}.
+  Lists: accounts user/list, organization/list, database/backup/list; attendance my-attendance, corrections/list,
+  shift-assignments/list; payroll my/payslips, records/list, payments/list, assignments/list, runs/list;
+  leave transactions/list, applications/my, balances/list; recruitment applicant/list; projects list, task/list,
+  task/my-tasks, team-allocation/list; clients list; vendors list; payments project/payment-list;
+  expenses reimbursements/my; communications announcements/list, announcements/my; helpdesk ticket/my-tickets;
+  social_media publications/list.

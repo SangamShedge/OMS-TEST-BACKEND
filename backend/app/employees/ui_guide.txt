@@ -107,3 +107,7 @@ BATCH 51
   - Employee page: login box from login_status: "Login: QS001 - email sent 12 Mar - still temporary password"
     with a "Resend login email" button (resend-login/, confirm first: "A new password will be emailed").
   - Add "Import employees" next to "Add employee" (imports screens, data_import/ui_guide.txt).
+
+BATCH 52
+  - Kudos "Give to" picker (and any person picker for employees): type-ahead on employees/colleagues/ after 2 letters
+    (debounce ~300 ms), optional department filter; show photo, name, designation · department.

@@ -30,3 +30,22 @@ def paginate(request, queryset, default_size=DEFAULT_PAGE_SIZE, max_size=MAX_PAG
     rows = queryset[start:start + size]
     return rows, {"page": page, "page_size": size, "total": total,
                   "total_pages": (total + size - 1) // size if total else 0}
+
+
+def page_or_cap(request, queryset, default_size=DEFAULT_PAGE_SIZE, max_size=MAX_PAGE_SIZE):
+    """
+    Batch 52: "page" sent -> one page (as paginate). No "page" -> everything as before, but never more than
+    settings.LIST_SAFETY_CAP rows (default 500); when the cap is hit the second value is
+    {"page": 1, "page_size": cap, "total": N, "total_pages": ..., "truncated": True}, otherwise None.
+    """
+    rows, pagination = paginate(request, queryset, default_size, max_size)
+    if pagination is not None:
+        return rows, pagination
+    from django.conf import settings
+    cap = int(getattr(settings, "LIST_SAFETY_CAP", 500) or 500)
+    head = list(queryset[:cap + 1])
+    if len(head) <= cap:
+        return head, None
+    total = len(queryset) if isinstance(queryset, list) else queryset.count()
+    return head[:cap], {"page": 1, "page_size": cap, "total": total,
+                        "total_pages": (total + cap - 1) // cap, "truncated": True}

@@ -1,3 +1,4 @@
+from common.pagination import page_or_cap
 from django.db import transaction
 from django.db.models import Q
 from django.utils import timezone
@@ -1335,13 +1336,14 @@ class EmployeeReimbursementMyListAPIView(APIView):
                 | Q(description__icontains=search)
             )
 
+        _rows, _pagination = page_or_cap(request, reimbursements)  # batch 52: page / safety cap
         serializer = EmployeeReimbursementListSerializer(
-            reimbursements,
+            _rows,
             many=True,
             context={"request": request},
         )
 
-        return Response(
+        _resp = Response(
             {
                 "status": True,
                 "message": "Reimbursements fetched successfully.",
@@ -1349,6 +1351,9 @@ class EmployeeReimbursementMyListAPIView(APIView):
             },
             status=status.HTTP_200_OK,
         )
+        if _pagination:
+            _resp.data["pagination"] = _pagination
+        return _resp
 
 
 # =========================================================

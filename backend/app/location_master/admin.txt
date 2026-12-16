@@ -398,3 +398,19 @@ COMMAND: export_location_master (read-only)
   python manage.py export_location_master --format csv           -> backend/data/outputs/location_master_YYYYMMDD/
   --only states,districts   --include-inactive   --state-id 21   --district-id 300
   Same layout as the export API, so the file can be edited and uploaded to import/.
+
+BATCH 51c / 52 — CLEAN IDS FOR GO-LIVE (MySQL only, run on your PC)
+  python manage.py renumber_location_master            dry run: counts, current max ids, references that follow
+  python manage.py renumber_location_master --apply    renumbers to 1, 2, 3 ... (backup first)
+  --all  also tax_rules, statutory_rate_configs, statutory_slabs (rows that are exported numbered first)
+  #DEV API: accounts/platform/renumber/ (same; confirm only while DEBUG is True), see accounts/super-admin.txt
+  Order: states by name; districts by state then name; talukas by district then name; pincodes by pincode then name.
+  Every column pointing at these tables follows the new ids (district/taluka/pincode links, branches.state,
+  employees.work_state, company PT/LWF state, statutory slabs ...). AUTO_INCREMENT reset to max + 1. Safe to run
+  again (nothing to do). Never run it on live once companies use it.
+
+  Copy to live (after `migrate` on the live database, tables still empty):
+    PC:   mysqldump -u root -p --no-create-info --skip-triggers office_management_db ^
+              state_master district_master taluka_master pincode_office > location_master.sql
+    live: mysql -u <user> -p <live_db> < location_master.sql
+  The ids arrive exactly as exported; MySQL continues new rows from max + 1.

@@ -37,6 +37,7 @@ firebase-service-account.json
 
 # SQL FILE
 office_manage_db.sql
+office_management_db.sql
 
 # FRONTEND (Entire Folder)
 frontend/

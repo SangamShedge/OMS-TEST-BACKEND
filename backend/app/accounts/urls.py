@@ -12,6 +12,7 @@ from .views import (
     SuOrganizationStatusRequestListAPIView, SuOrganizationStatusRequestReviewAPIView, SuOrganizationSetStatusAPIView,
     SuOrganizationStatusHistoryAPIView,
     SuCompanyCodeCheckAPIView, SuCompanyCodeSetAPIView, SuRenumberEmployeesAPIView, SetPasswordPublicView,
+    SuApplyDefaultsAPIView, PlatformSetupStatusAPIView, PlatformSetupRunAPIView, PlatformRenumberAPIView,
     OrganizationAssignOwnerAPIView, OrganizationAssignUserAPIView, MyOrganizationsAPIView,
     DatabaseBackupCreateAPIView, DatabaseBackupListAPIView, DatabaseBackupDownloadAPIView, DatabaseBackupRestoreAPIView,
 )
@@ -76,6 +77,10 @@ urlpatterns = [
     path("organization/su/code-check/", SuCompanyCodeCheckAPIView.as_view()),                          #SU
     path("organization/su/set-code/", SuCompanyCodeSetAPIView.as_view()),                              #SU  preview / confirm
     path("organization/su/renumber-employees/", SuRenumberEmployeesAPIView.as_view()),                 #SU  before first finalised payroll
+    path("organization/su/apply-defaults/", SuApplyDefaultsAPIView.as_view()),                         #SU  missing settings + optional starter data; preview / confirm
+    path("platform/setup/status/", PlatformSetupStatusAPIView.as_view()),                              #SU  checklist, changes nothing
+    path("platform/setup/run/", PlatformSetupRunAPIView.as_view()),                                    #SU  fill missing platform data; preview / confirm
+    path("platform/renumber/", PlatformRenumberAPIView.as_view()),                                     #DEV #SU  ids 1, 2, 3 ... of the 7 SQL-export tables only; confirm only while DEBUG
     path("set-password/<str:token>/", SetPasswordPublicView.as_view(), name="set-password-public"),   #PUB  page from the welcome email
 
     path("organization/assign-owner/", OrganizationAssignOwnerAPIView.as_view()),    #SU

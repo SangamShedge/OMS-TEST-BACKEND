@@ -10,6 +10,8 @@ All POST. All return {status, message, data?, errors?}.
 All org-scoped views use get_user_organization.
 All writes call log_activity.
 """
+from common.pagination import page_or_cap
+
 
 from django.db.models.functions import Length  # batch 51: QS999 before QS1000
 from datetime import date as date_type
@@ -969,8 +971,12 @@ class SalaryAssignmentListAPIView(PayrollBaseAPIView):
 
         queryset = queryset.order_by("-effective_from")
 
-        serializer = EmployeeSalaryAssignmentSerializer(queryset, many=True)
-        return self.success("Salary assignments fetched.", serializer.data)
+        _rows, _pagination = page_or_cap(request, queryset)  # batch 52: page / safety cap
+        serializer = EmployeeSalaryAssignmentSerializer(_rows, many=True)
+        _resp = self.success("Salary assignments fetched.", serializer.data)
+        if _pagination:
+            _resp.data["pagination"] = _pagination
+        return _resp
 
 
 class SalaryAssignmentCreateAPIView(PayrollBaseAPIView):
@@ -1446,8 +1452,12 @@ class PayrollRunListAPIView(PayrollBaseAPIView):
 
         queryset = queryset.order_by("-period_start")
 
-        serializer = PayrollRunSerializer(queryset, many=True)
-        return self.success("Payroll runs fetched.", serializer.data)
+        _rows, _pagination = page_or_cap(request, queryset)  # batch 52: page / safety cap
+        serializer = PayrollRunSerializer(_rows, many=True)
+        _resp = self.success("Payroll runs fetched.", serializer.data)
+        if _pagination:
+            _resp.data["pagination"] = _pagination
+        return _resp
 
 
 class PayrollRunDetailAPIView(PayrollBaseAPIView):
@@ -1722,8 +1732,12 @@ class PayrollRecordListAPIView(PayrollBaseAPIView):
             "-payroll_run__period_start", "employee__employee_code",
         )
 
-        serializer = PayrollRecordSerializer(queryset, many=True)
-        return self.success("Payroll records fetched.", serializer.data)
+        _rows, _pagination = page_or_cap(request, queryset)  # batch 52: page / safety cap
+        serializer = PayrollRecordSerializer(_rows, many=True)
+        _resp = self.success("Payroll records fetched.", serializer.data)
+        if _pagination:
+            _resp.data["pagination"] = _pagination
+        return _resp
 
 
 class PayrollRecordUpdateDeductionsAPIView(PayrollBaseAPIView):
@@ -2071,8 +2085,12 @@ class PaymentListAPIView(PayrollBaseAPIView):
 
         queryset = queryset.order_by("-payment_date", "-created_at")
 
-        serializer = PayrollPaymentSerializer(queryset, many=True)
-        return self.success("Payments fetched.", serializer.data)
+        _rows, _pagination = page_or_cap(request, queryset)  # batch 52: page / safety cap
+        serializer = PayrollPaymentSerializer(_rows, many=True)
+        _resp = self.success("Payments fetched.", serializer.data)
+        if _pagination:
+            _resp.data["pagination"] = _pagination
+        return _resp
 
 
 
@@ -2154,8 +2172,12 @@ class MyPayslipListAPIView(PayrollBaseAPIView):
             "line_items", "payments",
         ).order_by("-payroll_run__period_start")
 
-        serializer = PayrollRecordSerializer(queryset, many=True)
-        return self.success("Your payslips fetched.", serializer.data)
+        _rows, _pagination = page_or_cap(request, queryset)  # batch 52: page / safety cap
+        serializer = PayrollRecordSerializer(_rows, many=True)
+        _resp = self.success("Your payslips fetched.", serializer.data)
+        if _pagination:
+            _resp.data["pagination"] = _pagination
+        return _resp
 
 
 class MyPayslipDetailAPIView(PayrollBaseAPIView):

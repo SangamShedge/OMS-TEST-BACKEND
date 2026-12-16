@@ -1,3 +1,4 @@
+from common.pagination import page_or_cap
 from django.db import transaction
 from django.db.models import Q
 
@@ -149,9 +150,10 @@ class ClientListAPIView(RequiredPermsMixin, APIView):
             )
 
         clients = clients.order_by("-created_at")
-        serializer = ClientListSerializer(clients, many=True, context={"request": request})
+        _rows, _pagination = page_or_cap(request, clients)  # batch 52: page / safety cap
+        serializer = ClientListSerializer(_rows, many=True, context={"request": request})
 
-        return Response(
+        _resp = Response(
             {
                 "status": True,
                 "message": "Clients fetched successfully.",
@@ -159,6 +161,9 @@ class ClientListAPIView(RequiredPermsMixin, APIView):
             },
             status=status.HTTP_200_OK,
         )
+        if _pagination:
+            _resp.data["pagination"] = _pagination
+        return _resp
 
 
 # =========================================================

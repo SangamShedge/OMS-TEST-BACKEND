@@ -426,6 +426,11 @@ class StatutorySlab(models.Model):
     is_february_override = models.BooleanField(default=False)
     additional_amount = models.DecimalField(max_digits=10, decimal_places=2, default=ZERO)
 
+    # Batch 52: PT slabs that apply to one gender only (Maharashtra: women exempt up to 25,000).
+    # Blank = everyone. An employee uses the slabs of their own gender when the state has any, else the blank ones.
+    GENDER_CHOICES = [("", "Everyone"), ("MALE", "Male"), ("FEMALE", "Female")]
+    gender = models.CharField(max_length=10, choices=GENDER_CHOICES, blank=True, default="")
+
     frequency = models.CharField(max_length=20, choices=FREQUENCY_CHOICES, default="MONTHLY")
 
     effective_from = models.DateField()

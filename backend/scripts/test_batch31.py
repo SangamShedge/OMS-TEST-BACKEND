@@ -119,7 +119,8 @@ def run():
     PayrollSettings.objects.filter(organization=org).delete()
     PayrollSettings.objects.create(organization=org, cycle_start_day=1, payslip_mode="FULL", salary_basis="CALENDAR_DAYS")
     CompanyStatutorySettings.objects.filter(organization=org).delete()
-    CompanyStatutorySettings.objects.create(organization=org, is_pf_applicable=True, is_esi_applicable=True)
+    CompanyStatutorySettings.objects.create(organization=org, is_pf_applicable=True, is_esi_applicable=True,
+                                            pf_contribution_type="COMPANY_SPECIFIC")  # batch 52: own rates, whatever platform rates exist
     for code, rate, ceiling, base in (("PF_EMPLOYEE", "12", "15000", "PF_ELIGIBLE"),
                                       ("PF_EMPLOYER", "12", "15000", "PF_ELIGIBLE"),
                                       ("EPS", "8.33", "15000", "PF_ELIGIBLE"), ("EDLI", "0.5", "15000", "PF_ELIGIBLE"),

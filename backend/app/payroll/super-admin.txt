@@ -218,3 +218,14 @@ POST /payroll/statutory-slabs/list/
   "state_id": 19
 }
 Expected: 4 records.
+
+BATCH 52 — PT SLABS BY GENDER, PLATFORM RATES
+  statutory-slabs create / update / list + "gender": "" (everyone, default) | "MALE" | "FEMALE".
+  An employee uses the slabs of their own gender when the state has any for that date, else the "" slabs.
+  Existing slabs are "" -> nothing changes. Maharashtra: "" slabs for men / everyone, FEMALE slabs for the women's
+  exemption up to 25,000 (platform/setup/run/ adds them when missing).
+  statutory/effective/ pt_slabs rows + gender.
+  PF wage ceiling 25,000 from 17 Sep 2026 (S.O. 5109(E)); 15,000 before. platform/setup/run/ adds / fixes it
+  (see accounts/super-admin.txt). September 2026 is a split month by law; payroll uses the ceiling in force on the
+  period end date.
+  LWF: payroll computes a % of PF wages; Maharashtra LWF is a fixed half-yearly amount -> keep LWF off.

@@ -145,6 +145,9 @@ Check container status	                docker compose ps
 
 
 
+
+
+
 Terminal	Command (in backend, venv active)
 1. Django	python manage.py runserver
 2. Celery worker	celery -A config worker -l info --pool=solo
@@ -166,6 +169,9 @@ sudo service redis-server status
 
 
 python manage.py seed_org_access --update-defaults
+
+SECRET_KEY                      python -c "import secrets; print(secrets.token_urlsafe(50))"
+DISBURSEMENTS_ENCRYPTION_KEY    python -c "from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())"
 
 set TEST_BATCHES=
 python manage.py shell -c "exec(open('scripts/run_all_tests.py').read())"

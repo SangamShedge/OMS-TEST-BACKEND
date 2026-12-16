@@ -1,3 +1,4 @@
+from common.pagination import page_or_cap
 import secrets
 
 from django.conf import settings
@@ -1077,10 +1078,14 @@ class SocialPublicationListAPIView(APIView):
         if post_id:
             queryset = queryset.filter(post_id=post_id)
 
-        data = SocialPublicationSerializer(queryset, many=True).data
-        return success_response(
+        _rows, _pagination = page_or_cap(request, queryset)  # batch 52: page / safety cap
+        data = SocialPublicationSerializer(_rows, many=True).data
+        _resp = success_response(
             message="Publications fetched successfully.", data=data
         )
+        if _pagination:
+            _resp.data["pagination"] = _pagination
+        return _resp
 
 
 # PUBLICATION DETAIL

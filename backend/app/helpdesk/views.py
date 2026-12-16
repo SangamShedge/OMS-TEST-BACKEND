@@ -10,6 +10,8 @@ Helpdesk API (all POST, envelope {status, message, data, errors?}).
   ticket/detail/ | status-update/ | comment/    raiser, handler, assignee or manager
   ticket/assign/ | update/             handler, assignee or manager
 """
+from common.pagination import page_or_cap
+
 from datetime import datetime, time, timedelta
 
 from django.db.models import Count, Q
@@ -332,7 +334,11 @@ class MyTicketListAPIView(HelpdeskBaseAPIView):
         value = request.data.get("status")
         if value:
             qs = qs.filter(status=str(value).upper())
-        return self.ok("Tickets fetched.", TicketListSerializer(qs.order_by("-created_at"), many=True).data)
+        _rows, _pagination = page_or_cap(request, qs.order_by("-created_at"))  # batch 52: page / safety cap
+        _resp = self.ok("Tickets fetched.", TicketListSerializer(_rows, many=True).data)
+        if _pagination:
+            _resp.data["pagination"] = _pagination
+        return _resp
 
 
 # =========================================================

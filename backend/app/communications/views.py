@@ -1,3 +1,4 @@
+from common.pagination import page_or_cap
 from datetime import timedelta
 
 from django.db import transaction
@@ -572,13 +573,14 @@ class AnnouncementListAPIView(APIView):
                 | Q(description__icontains=search)
             )
 
+        _rows, _pagination = page_or_cap(request, queryset)  # batch 52: page / safety cap
         serializer = AnnouncementSerializer(
-            queryset,
+            _rows,
             many=True,
             context={"request": request},
         )
 
-        return Response(
+        _resp = Response(
             {
                 "status": True,
                 "message": "Announcements fetched successfully.",
@@ -586,6 +588,9 @@ class AnnouncementListAPIView(APIView):
             },
             status=status.HTTP_200_OK,
         )
+        if _pagination:
+            _resp.data["pagination"] = _pagination
+        return _resp
 
 
 # =========================================================
@@ -844,13 +849,14 @@ class MyAnnouncementsAPIView(APIView):
         if priority:
             queryset = queryset.filter(priority=priority)
 
+        _rows, _pagination = page_or_cap(request, queryset)  # batch 52: page / safety cap
         serializer = MyAnnouncementSerializer(
-            queryset,
+            _rows,
             many=True,
             context={"request": request},
         )
 
-        return Response(
+        _resp = Response(
             {
                 "status": True,
                 "message": "Announcements fetched successfully.",
@@ -858,6 +864,9 @@ class MyAnnouncementsAPIView(APIView):
             },
             status=status.HTTP_200_OK,
         )
+        if _pagination:
+            _resp.data["pagination"] = _pagination
+        return _resp
 
 
 # =========================================================

@@ -2656,3 +2656,8 @@ POST accounting/settings/  (payroll.finalize | settings.manage)
                              "component_ledgers": {"OT": "Overtime Wages", "LOAN": "Staff Loans"}}  (empty = remove)
   heads: SALARY_EXPENSE, PF_EXPENSE, ESI_EXPENSE, LWF_EXPENSE, SALARY_ADJUSTMENT, SALARY_PAYABLE, PF_PAYABLE,
          ESI_PAYABLE, PT_PAYABLE, TDS_PAYABLE, LWF_PAYABLE, OTHER_DEDUCTIONS.
+
+BATCH 52
+  New companies get two salary structures: Standard (BASIC 50% of gross, HRA 40% of BASIC, SPECIAL = balance) and
+  Consolidated (CONSOL = gross, apply_pf off). Edit them under salary structures; assign per employee as usual.
+  PT: women in Maharashtra pay nil up to 25,000 (gender on the employee profile is used).

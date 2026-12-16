@@ -337,6 +337,7 @@ def run():
 
         # ================= imports: salary
         from app.payroll.models import PayrollSettings
+        PayrollSettings.objects.filter(organization=org).delete()   # batch 52: new companies get them automatically
         s, body = post(CO, "imports/preview/", {"kind": "SALARY", "file": xlsx(
             ["Employee", "Salary structure", "Effective from", "Monthly gross"], [["ST-100", "Std", "2026-04-01", "1"]])},
             fmt="multipart")

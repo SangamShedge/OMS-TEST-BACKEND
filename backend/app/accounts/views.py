@@ -1,3 +1,4 @@
+from common.pagination import page_or_cap
 import os
 import logging
 import secrets
@@ -1011,8 +1012,9 @@ class UserListAPIView(APIView):
 
     def post(self, request):
         users = User.objects.filter(is_active=True).select_related("role").order_by("-id")
-        serializer = UserSerializer(users, many=True)
-        return Response(
+        _rows, _pagination = page_or_cap(request, users)  # batch 52: page / safety cap
+        serializer = UserSerializer(_rows, many=True)
+        _resp = Response(
             {
                 "status": True,
                 "message": "Accounts fetched successfully.",
@@ -1020,6 +1022,9 @@ class UserListAPIView(APIView):
             },
             status=status.HTTP_200_OK,
         )
+        if _pagination:
+            _resp.data["pagination"] = _pagination
+        return _resp
 
 
 class UserDetailAPIView(APIView):
@@ -1471,6 +1476,10 @@ class OrganizationCreateAPIView(APIView):
             # Department Manager, Payroll Manager).
             seed_organization_defaults(organization, created_by=request.user)
 
+            # Batch 52: every settings record + starter data (shift, leave types, categories, salary structures).
+            from .company_defaults import defaults_for_new_company
+            defaults_for_new_company(organization, request.user)
+
             log_activity(
                 request=request,
                 action="CREATE",
@@ -1533,12 +1542,13 @@ class OrganizationListAPIView(APIView):
 
         organizations = organizations.order_by("-id")
 
+        _rows, _pagination = page_or_cap(request, organizations)  # batch 52: page / safety cap
         serializer = OrganizationSerializer(
-            organizations,
+            _rows,
             many=True,
         )
 
-        return Response(
+        _resp = Response(
             {
                 "status": True,
                 "message": "Organizations fetched successfully.",
@@ -1546,6 +1556,9 @@ class OrganizationListAPIView(APIView):
             },
             status=status.HTTP_200_OK,
         )
+        if _pagination:
+            _resp.data["pagination"] = _pagination
+        return _resp
 
 
 
@@ -2211,12 +2224,13 @@ class DatabaseBackupListAPIView(APIView):
             "-created_at"
         )
 
+        _rows, _pagination = page_or_cap(request, backups)  # batch 52: page / safety cap
         serializer = DatabaseBackupSerializer(
-            backups,
+            _rows,
             many=True
         )
 
-        return Response(
+        _resp = Response(
             {
                 "status": True,
                 "message": "Database backups fetched successfully.",
@@ -2227,6 +2241,9 @@ class DatabaseBackupListAPIView(APIView):
             },
             status=status.HTTP_200_OK,
         )
+        if _pagination:
+            _resp.data["pagination"] = _pagination
+        return _resp
 
 
 class DatabaseBackupDownloadAPIView(APIView):
@@ -3085,3 +3102,107 @@ class SetPasswordPublicView(_View):
         frontend = (getattr(settings, "FRONTEND_URL", None) or "").rstrip("/")
         return _render(request, self.template_name, {"state": "DONE", "username": user.username,
                                                      "login_url": f"{frontend}/login" if frontend else ""})
+
+
+# =========================================================
+# Batch 52: company defaults, platform setup, renumber (#SU)
+# =========================================================
+def _yes(value):
+    return str(value or "").strip().lower() in ("true", "1", "yes")
+
+
+class SuApplyDefaultsAPIView(_OrgStatusBase):
+    """#SU {organization_id, starter_data?, confirm?}. Missing settings records always; starter data (shift, leave
+    types, categories, salary structures) only with starter_data true and only into empty lists. Without confirm:
+    preview. Never changes or deletes anything that exists."""
+
+    def post(self, request):
+        err = self.su(request)
+        if err:
+            return err
+        org = Organization.objects.filter(id=request.data.get("organization_id")).first()
+        if org is None:
+            return self.fail("Company not found.", {"organization_id": ["Company not found."]},
+                             http_status=status.HTTP_404_NOT_FOUND)
+        from .company_defaults import apply_company_defaults
+        apply = _yes(request.data.get("confirm"))
+        result = apply_company_defaults(org, request.user, starter_data=_yes(request.data.get("starter_data")),
+                                        apply=apply)
+        result["organization_id"] = org.id
+        count = len(result["settings"]) + len(result["starter_data"] or [])
+        if apply:
+            if count:
+                log_activity(request=request, action="UPDATE", module="ORGANIZATION", object_type="Organization",
+                             object_id=org.id, description=f"Company defaults applied to '{org.organization_name}'.",
+                             new_data=result)
+            return self.ok(f"{count} item(s) added." if count else "Nothing was missing.", result)
+        return self.ok(f"Preview: {count} item(s) would be added. Send confirm: true to add them."
+                       if count else "Nothing is missing.", result)
+
+
+class PlatformSetupStatusAPIView(_OrgStatusBase):
+    """#SU Checklist of platform data: present / missing / warning. Changes nothing."""
+
+    def post(self, request):
+        err = self.su(request)
+        if err:
+            return err
+        from .platform_setup import run_setup
+        result = run_setup(apply=False, fix_outdated=_yes(request.data.get("fix_outdated")))
+        msg = (f"{result['to_add']} item(s) can be filled in." if result["to_add"] else "Nothing is missing.")
+        if result["warnings"]:
+            msg += f" {result['warnings']} warning(s)."
+        return self.ok(msg, result)
+
+
+class PlatformSetupRunAPIView(_OrgStatusBase):
+    """#SU {confirm?, fix_outdated?}. Adds what is missing (roles, permissions, tax rules, statutory rates, PT
+    Maharashtra, support settings, storage rules, company settings records; clears links to missing users).
+    Without confirm: preview. Safe to run again."""
+
+    def post(self, request):
+        err = self.su(request)
+        if err:
+            return err
+        from .platform_setup import run_setup
+        apply = _yes(request.data.get("confirm"))
+        result = run_setup(apply=apply, fix_outdated=_yes(request.data.get("fix_outdated")))
+        if not apply:
+            return self.ok(f"Preview: {result['to_add']} item(s) would be added. Send confirm: true to add them."
+                           if result["to_add"] else "Nothing is missing.", result)
+        if result["added"]:
+            log_activity(request=request, action="UPDATE", module="PLATFORM", object_type="PlatformSetup",
+                         description=f"Platform setup: {result['added']} item(s) filled in.",
+                         new_data={"items": [i for i in result["items"] if i["added"]]})
+        return self.ok(f"{result['added']} item(s) filled in." if result["added"] else "Nothing was missing.", result)
+
+
+class PlatformRenumberAPIView(_OrgStatusBase):
+    """#DEV #SU {tables? "location" | "platform" | "all" (default all), confirm?}. Renumbers ONLY the 7 tables copied
+    to live by SQL to 1, 2, 3 ... (MySQL). Preview without confirm. confirm works only while DEBUG is True (your PC);
+    never use it on live once companies use it."""
+
+    def post(self, request):
+        err = self.su(request)
+        if err:
+            return err
+        from django.conf import settings as dj_settings
+        from app.location_master.renumber import LOCATION_KEYS, PLATFORM_KEYS, RenumberError, renumber
+        which = str(request.data.get("tables") or "all").lower()
+        keys = {"location": LOCATION_KEYS, "platform": PLATFORM_KEYS}.get(which, LOCATION_KEYS + PLATFORM_KEYS)
+        apply = _yes(request.data.get("confirm"))
+        if apply and not dj_settings.DEBUG:
+            return self.fail("Renumbering is a development tool: it works only while DEBUG is True (your own PC).",
+                             http_status=status.HTTP_403_FORBIDDEN)
+        try:
+            report = renumber(apply=apply, keys=keys)
+        except RenumberError as exc:
+            return self.fail(str(exc))
+        if report["applied"]:
+            log_activity(request=request, action="UPDATE", module="PLATFORM", object_type="Renumber",
+                         description=f"Ids renumbered ({which}).", new_data={"tables": report["tables"]})
+            return self.ok("Done: numbered 1, 2, 3 ... and all references follow.", report)
+        if report["changes"] == 0:
+            return self.ok("Already numbered 1, 2, 3 ... nothing to do.", report)
+        return self.ok(f"Preview: {report['changes']} id(s) would change. Send confirm: true to do it "
+                       "(take a database backup first).", report)

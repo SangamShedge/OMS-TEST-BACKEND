@@ -79,10 +79,10 @@ def _explain(name, *args):
         return {}
 
 
-def _explain_pt(state, gross, amount, as_of_date):
+def _explain_pt(state, gross, amount, as_of_date, gender=None):
     try:
         from .explain import pt_details
-        return pt_details(state, gross, amount, as_of_date, as_of_date.month == 2)
+        return pt_details(state, gross, amount, as_of_date, as_of_date.month == 2, gender)
     except Exception:
         return {}
 
@@ -189,6 +189,7 @@ def _compute_pt(statutory_settings, employee, gross_earned, as_of_date, month):
         monthly_gross=gross_earned,
         as_of_date=as_of_date,
         is_february=(month == 2),
+        gender=getattr(employee, "gender", None),
     )
 
 
@@ -841,7 +842,8 @@ def compute_payslip_data(employee, organization, period_start, period_end, inclu
                         if state_used else None
                     ),
                     "is_february": period_end.month == 2,
-                    **_explain_pt(state_used, q2(full_gross - lop_amount), pt_amount, period_end),
+                    **_explain_pt(state_used, q2(full_gross - lop_amount), pt_amount, period_end,
+                                   getattr(employee, "gender", None)),
                 },
             })
 

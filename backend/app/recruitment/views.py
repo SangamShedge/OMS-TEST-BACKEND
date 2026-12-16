@@ -15,6 +15,8 @@ Who sees which applicants: users with any recruitment write code (or the
 owner) see all; users with only applicant.view see applicants assigned to
 them or where they are an interviewer.
 """
+from common.pagination import page_or_cap
+
 import json
 
 from django.db.models import Count, Q
@@ -307,14 +309,18 @@ class ApplicantListAPIView(ApplicantBaseAPIView):
 
         by_stage = dict(summary_qs.order_by().values_list("stage").annotate(n=Count("id", distinct=True)))
         by_status = dict(summary_qs.order_by().values_list("status").annotate(n=Count("id", distinct=True)))
-        body = ApplicantListSerializer(qs, many=True).data
+        _rows, _pagination = page_or_cap(request, qs)  # batch 52: page / safety cap
+        body = ApplicantListSerializer(_rows, many=True).data
         response = self.ok("Applicants fetched successfully.", body)
         response.data["summary"] = {
             "total": sum(by_stage.values()),
             "by_stage": {k: by_stage.get(k, 0) for k, _ in Applicant.STAGE_CHOICES},
             "by_status": {k: by_status.get(k, 0) for k, _ in Applicant.STATUS_CHOICES},
         }
-        return response
+        _resp = response
+        if _pagination:
+            _resp.data["pagination"] = _pagination
+        return _resp
 
 
 # =========================================================

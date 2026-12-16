@@ -1,3 +1,4 @@
+from common.pagination import page_or_cap
 from decimal import Decimal
 
 from django.db import transaction
@@ -278,13 +279,14 @@ class ProjectPaymentListAPIView(RequiredPermsMixin, APIView):
             "-created_at",
         )
 
+        _rows, _pagination = page_or_cap(request, payments)  # batch 52: page / safety cap
         serializer = ProjectPaymentListSerializer(
-            payments,
+            _rows,
             many=True,
             context={"request": request},
         )
 
-        return Response(
+        _resp = Response(
             {
                 "status": True,
                 "message": "Project payments fetched successfully.",
@@ -292,6 +294,9 @@ class ProjectPaymentListAPIView(RequiredPermsMixin, APIView):
             },
             status=status.HTTP_200_OK,
         )
+        if _pagination:
+            _resp.data["pagination"] = _pagination
+        return _resp
 
 
 # =========================================================

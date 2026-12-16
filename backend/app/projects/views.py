@@ -1,3 +1,4 @@
+from common.pagination import page_or_cap
 from django.db import transaction
 from django.db.models import Q
 from django.utils import timezone
@@ -223,13 +224,14 @@ class ProjectListAPIView(RequiredPermsMixin, APIView):
 
         projects = projects.order_by("-created_at")
 
+        _rows, _pagination = page_or_cap(request, projects)  # batch 52: page / safety cap
         serializer = ProjectListSerializer(
-            projects,
+            _rows,
             many=True,
             context={"request": request},
         )
 
-        return Response(
+        _resp = Response(
             {
                 "status": True,
                 "message": "Projects fetched successfully.",
@@ -237,6 +239,9 @@ class ProjectListAPIView(RequiredPermsMixin, APIView):
             },
             status=status.HTTP_200_OK,
         )
+        if _pagination:
+            _resp.data["pagination"] = _pagination
+        return _resp
 
 
 # =========================================================
@@ -753,13 +758,14 @@ class ProjectTeamAllocationListAPIView(RequiredPermsMixin, APIView):
             "-created_at"
         )
 
+        _rows, _pagination = page_or_cap(request, allocations)  # batch 52: page / safety cap
         serializer = ProjectTeamAllocationListSerializer(
-            allocations,
+            _rows,
             many=True,
             context={"request": request}
         )
 
-        return Response(
+        _resp = Response(
             {
                 "status": True,
                 "message": (
@@ -770,6 +776,9 @@ class ProjectTeamAllocationListAPIView(RequiredPermsMixin, APIView):
             },
             status=status.HTTP_200_OK,
         )
+        if _pagination:
+            _resp.data["pagination"] = _pagination
+        return _resp
 
 
 # =========================================================
@@ -1798,11 +1807,12 @@ class TaskListAPIView(APIView):
 
         tasks = tasks.order_by("-created_at")
 
+        _rows, _pagination = page_or_cap(request, tasks)  # batch 52: page / safety cap
         serializer = TaskListSerializer(
-            tasks, many=True, context={"request": request}
+            _rows, many=True, context={"request": request}
         )
 
-        return Response(
+        _resp = Response(
             {
                 "status": True,
                 "message": "Tasks fetched successfully.",
@@ -1810,6 +1820,9 @@ class TaskListAPIView(APIView):
             },
             status=status.HTTP_200_OK,
         )
+        if _pagination:
+            _resp.data["pagination"] = _pagination
+        return _resp
 
 
 # =========================================================
@@ -2386,11 +2399,12 @@ class MyTasksAPIView(APIView):
                 | Q(description__icontains=search)
             )
 
+        _rows, _pagination = page_or_cap(request, tasks)  # batch 52: page / safety cap
         serializer = TaskEmployeeSerializer(
-            tasks, many=True, context={"request": request}
+            _rows, many=True, context={"request": request}
         )
 
-        return Response(
+        _resp = Response(
             {
                 "status": True,
                 "message": "My tasks fetched successfully.",
@@ -2401,6 +2415,9 @@ class MyTasksAPIView(APIView):
             },
             status=status.HTTP_200_OK,
         )
+        if _pagination:
+            _resp.data["pagination"] = _pagination
+        return _resp
 
 
 # =========================================================

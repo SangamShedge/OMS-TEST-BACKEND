@@ -76,12 +76,14 @@ def lwf_details(statutory_settings, base, amount, as_of_date):
     }
 
 
-def pt_details(state, gross, amount, as_of_date, is_february):
+def pt_details(state, gross, amount, as_of_date, is_february, gender=None):
     from ..models import StatutorySlab
+    from .common import pt_slab_gender
     if state is None:
         return {}
     slab = (StatutorySlab.objects.filter(slab_type="PT", state=state, effective_from__lte=as_of_date,
-                                         is_february_override=False, income_from__lte=gross)
+                                         is_february_override=False, income_from__lte=gross,
+                                         gender=pt_slab_gender(state, gender, as_of_date))
             .filter(Q(effective_to__isnull=True) | Q(effective_to__gte=as_of_date))
             .filter(Q(income_to__isnull=True) | Q(income_to__gte=gross))
             .order_by("-effective_from").first())
@@ -130,11 +132,12 @@ def effective_rates(organization, as_of_date):
     pt = []
     for s in (StatutorySlab.objects.filter(slab_type="PT", state_id__in=states, effective_from__lte=as_of_date)
               .filter(Q(effective_to__isnull=True) | Q(effective_to__gte=as_of_date))
-              .select_related("state").order_by("state__state_name", "income_from", "is_february_override")):
+              .select_related("state").order_by("state__state_name", "gender", "income_from", "is_february_override")):
         pt.append({"state": getattr(s.state, "state_name", None), "income_from": str(s.income_from),
                    "income_to": str(s.income_to) if s.income_to is not None else None,
                    "amount": str(s.fixed_amount) if s.fixed_amount is not None else None,
                    "february_override": s.is_february_override,
-                   "additional_amount": str(s.additional_amount), "effective_from": s.effective_from})
+                   "additional_amount": str(s.additional_amount), "effective_from": s.effective_from,
+                   "gender": s.gender})
     return {"as_of_date": as_of_date, "applies": applies, "rates": rows, "pt_slabs": pt,
             "pt_default_state": getattr(getattr(st, "pt_state", None), "state_name", None) if st else None}

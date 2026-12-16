@@ -1,0 +1,38 @@
+On AWS the file exists only on the server, never in git. But you don't write its content yourself: it's the same JSON file you already have on your PC, and you put a copy of it on the server.
+
+Way 1: copy it from your PC (PowerShell on Windows):
+
+ssh -i C:\path\key.pem ubuntu@<server-ip> "mkdir -p ~/oms/backend/secrets"
+scp -i C:\path\key.pem D:\S_Projects\Backend_Pr\project_management\backend\secrets\firebase-service-account.json ubuntu@<server-ip>:~/oms/backend/secrets/
+
+Way 2: create it on the server and paste the content:
+
+mkdir -p ~/oms/backend/secrets
+nano ~/oms/backend/secrets/firebase-service-account.json
+
+Open your local file in Notepad, copy everything, paste it into nano, then save (Ctrl+O, Enter) and exit (Ctrl+X). Pasting can break the long private_key line, so Way 1 is safer.
+
+Check it on the server:
+
+ls -l ~/oms/backend/secrets/
+python3 -m json.tool ~/oms/backend/secrets/firebase-service-account.json > /dev/null && echo OK
+
+The server .env keeps the same line as your local one: FIREBASE_CREDENTIALS_PATH=secrets/firebase-service-account.json.
+
+To sum up:
+
+Your PC: keep your copy for local testing.
+AWS: copy it once. git pull never touches it, because git ignores the secrets/ folder.
+Git: it must never go into the repo.
+
+If you ever lose the file, download a new one from the Firebase console: Project settings > Service accounts > Generate new private key.
+
+
+
+
+
+
+
+
+
+

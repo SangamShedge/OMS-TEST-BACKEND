@@ -2693,3 +2693,69 @@ class EmployeeResendLoginAPIView(APIView):
         return Response({"status": True, "message": "New sign-in details emailed.",
                          "data": {"employee_id": employee.id, "employee_code": employee.employee_code,
                                   "login_status": login_status(employee)}})
+
+
+# =========================================================
+# Batch 52: colleague search (kudos picker and any "pick a person" box)
+# =========================================================
+class ColleagueSearchAPIView(OrgAPIView):
+    """
+    #E Active colleagues of my own company: name, code, designation, department, photo only.
+    {search? (2+ letters: name, employee code or old staff number, hyphens ignored), department_id?, page?, page_size? (max 20)}
+    Without search, department_id is needed (browse one department). I am left out.
+    """
+    MAX_PAGE = 20
+
+    def post(self, request):
+        from django.db.models import Value
+        from django.db.models.functions import Concat
+        organization, err = get_user_organization(request)
+        if err:
+            return err
+        search = str(request.data.get("search") or "").strip()
+        dept = request.data.get("department_id")
+        if search and len(search) < 2:
+            return self.fail("Type at least 2 letters.", {"search": ["Type at least 2 letters."]})
+        if not search and not dept:
+            return self.fail("Send search (2+ letters) or department_id.",
+                             {"search": ["Send search (2+ letters) or department_id."]})
+        qs = (Employee.objects.filter(organization=organization, is_active=True)
+              .exclude(user=request.user)
+              .select_related("designation_ref", "department_ref"))
+        if dept:
+            try:
+                qs = qs.filter(department_ref_id=int(dept))
+            except (TypeError, ValueError):
+                return self.fail("department_id must be a number.", {"department_id": ["Must be a number."]})
+        if search:
+            qs = qs.annotate(_full=Concat("first_name", Value(" "), "last_name"))
+            q = Q(first_name__icontains=search) | Q(last_name__icontains=search) | Q(_full__icontains=search) \
+                | Q(employee_code__codecontains=search) | Q(old_staff_number__codecontains=search)
+            qs = qs.filter(q)
+        qs = qs.order_by("first_name", "last_name", "id")
+        try:
+            page = max(int(request.data.get("page") or 1), 1)
+            size = min(max(int(request.data.get("page_size") or self.MAX_PAGE), 1), self.MAX_PAGE)
+        except (TypeError, ValueError):
+            return self.fail("page and page_size must be numbers.")
+        total = qs.count()
+        rows = []
+        for e in qs[(page - 1) * size: page * size]:
+            photo = None
+            if e.profile_photo:
+                try:
+                    from common.s3_utils import get_s3_file_url
+                    photo = get_s3_file_url(e.profile_photo.name)
+                except Exception:
+                    photo = None
+            rows.append({
+                "id": e.id, "employee_code": e.employee_code,
+                "name": " ".join(p for p in (e.first_name, e.middle_name, e.last_name) if p),
+                "designation": e.designation_ref.name if e.designation_ref_id else e.designation,
+                "department": e.department_ref.name if e.department_ref_id else e.department,
+                "profile_photo": photo,
+            })
+        body = self.ok("Colleagues fetched.", rows)
+        body.data["pagination"] = {"page": page, "page_size": size, "total": total,
+                                   "total_pages": (total + size - 1) // size if total else 0}
+        return body

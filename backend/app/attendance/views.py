@@ -1,3 +1,4 @@
+from common.pagination import page_or_cap
 from django.db.models.functions import Length  # batch 51: QS999 before QS1000
 from datetime import date, datetime, timedelta
 
@@ -450,16 +451,20 @@ class EmployeeShiftAssignmentListAPIView(AttendanceBaseAPIView):
                 models_q_assignment_active_on(parsed_date)
             )
 
+        _rows, _pagination = page_or_cap(request, queryset)  # batch 52: page / safety cap
         serializer = EmployeeShiftAssignmentSerializer(
-            queryset,
+            _rows,
             many=True,
             context={"organization": organization},
         )
 
-        return self.success(
+        _resp = self.success(
             "Shift assignments fetched successfully.",
             serializer.data,
         )
+        if _pagination:
+            _resp.data["pagination"] = _pagination
+        return _resp
 
 
 def models_q_assignment_active_on(target_date):
@@ -1234,15 +1239,19 @@ class MyAttendanceListAPIView(AttendanceBaseAPIView):
         except ValueError as exc:
             return self.failure(str(exc))
 
+        _rows, _pagination = page_or_cap(request, queryset)  # batch 52: page / safety cap
         serializer = AttendanceRecordSerializer(
-            queryset,
+            _rows,
             many=True,
         )
 
-        return self.success(
+        _resp = self.success(
             "Your attendance fetched successfully.",
             serializer.data,
         )
+        if _pagination:
+            _resp.data["pagination"] = _pagination
+        return _resp
 
 
 # =========================================================
@@ -1519,17 +1528,21 @@ class AttendanceCorrectionListAPIView(AttendanceBaseAPIView):
         except ValueError as exc:
             return self.failure(str(exc))
 
+        _rows, _pagination = page_or_cap(request, queryset)  # batch 52: page / safety cap
         serializer = AttendanceCorrectionSerializer(
-            queryset,
+            _rows,
             many=True,
             context={"organization": organization},
         )
 
-        return self.success(
+        _resp = self.success(
             "Attendance corrections fetched successfully.",
             serializer.data,
             extra={"scope_applied": scope.scope},
         )
+        if _pagination:
+            _resp.data["pagination"] = _pagination
+        return _resp
 
 
 # =========================================================
