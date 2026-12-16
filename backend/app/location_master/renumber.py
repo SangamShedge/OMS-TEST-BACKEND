@@ -64,6 +64,12 @@ def _specs():
     ]
 
 
+def _links(model):
+    """Every foreign key / one-to-one pointing at model, hidden ones (related_name="+") included."""
+    return [r.field for r in model._meta.get_fields(include_hidden=True)
+            if r.auto_created and not r.concrete and (r.one_to_many or r.one_to_one)]
+
+
 def renumber(apply=False, keys=LOCATION_KEYS + PLATFORM_KEYS):
     """Report {"tables": [...], "references": [...], "applied", "changes"}. apply=True renumbers.
     The location maps are always built (the slab order needs the new state ids)."""
@@ -94,10 +100,7 @@ def renumber(apply=False, keys=LOCATION_KEYS + PLATFORM_KEYS):
             changes += int(changed)
             tables.append({"table": model._meta.db_table, "rows": int(n), "max_id": int(mx),
                            "ids_changing": int(changed)})
-            for rel in model._meta.related_objects:
-                f = rel.field
-                if getattr(f, "many_to_many", False):
-                    continue
+            for f in _links(model):
                 cur.execute(f"SELECT COUNT(*) FROM {_q(f.model._meta.db_table)} x JOIN {mp} m "
                             f"ON m.old_id = x.{_q(f.column)} WHERE m.old_id <> m.new_id")
                 refs.append({"table": f.model._meta.db_table, "column": f.column, "map": mp,
@@ -142,8 +145,7 @@ def renumber(apply=False, keys=LOCATION_KEYS + PLATFORM_KEYS):
             n, mx, mn = cur.fetchone()
             if n and (mx != n or mn != 1):
                 bad.append(model._meta.db_table)
-            for rel in model._meta.related_objects:
-                f = rel.field
+            for f in _links(model):
                 cur.execute(f"SELECT COUNT(*) FROM {_q(f.model._meta.db_table)} x LEFT JOIN {t} p "
                             f"ON p.id = x.{_q(f.column)} WHERE x.{_q(f.column)} IS NOT NULL AND p.id IS NULL")
                 if cur.fetchone()[0]:

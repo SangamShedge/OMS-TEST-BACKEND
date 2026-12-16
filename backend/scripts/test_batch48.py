@@ -50,6 +50,7 @@ def run():
     from app.storage_manager import services as svc
     from app.storage_manager import tasks as stasks
     from app.storage_manager.models import StorageCleanupLog, StoragePolicy, StorageUsageSnapshot
+    manual_before = StorageCleanupLog.objects.filter(run_type="MANUAL").count()   # real runs already in the DB
     from app.visitors.models import Visit
 
     admin_role, _ = Role.objects.get_or_create(name="Admin", defaults={"is_active": True})
@@ -274,7 +275,7 @@ def run():
 
         # ================= log
         s, body = post(CS, "storage/su/logs/", {"run_type": "MANUAL", "page": 1, "page_size": 10})
-        check("log: manual runs listed with size + who", s == 200 and body["pagination"]["total"] == 3
+        check("log: manual runs listed with size + who", s == 200 and body["pagination"]["total"] == manual_before + 3
               and body["data"][0]["started_by_name"] and "size_freed" in body["data"][0], body)
         s, body = post(CS, "storage/su/logs/", {"run_type": "AUTO"})
         check("log: auto runs say System (daily)", s == 200 and body["data"]

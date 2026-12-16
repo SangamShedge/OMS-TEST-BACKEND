@@ -158,6 +158,16 @@ Terminal	Command (in backend, venv active)
 >> mkdir app\reports 
 >> python manage.py startapp reports app\reports  
 
+
+python manage.py renumber_location_master --apply
+# renumbers the 4 location tables: state_master, district_master, taluka_master, pincode_office. Adding --all also renumbers tax_rules, statutory_rate_configs and statutory_slabs.
+
+Preview the renumber (changes nothing):
+python manage.py renumber_location_master --all
+Renumber:
+python manage.py renumber_location_master --all --apply
+
+
 celery -A config worker -l info --pool=solo
 celery -A config beat -l info
 
