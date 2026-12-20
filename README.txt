@@ -159,6 +159,19 @@ Terminal	Command (in backend, venv active)
 >> python manage.py startapp reports app\reports  
 
 
+
+Updating the live repo folder (C:\MAIN\My-Office-HRMs). Put sync_to_live.py in D:\S_Projects\Backend_Pr\project_management first, if it isn't there yet. Then, from the same project folder you cd ..'d into:
+
+python sync_to_live.py
+python sync_to_live.py --apply
+cd /d C:\MAIN\My-Office-HRMs
+git status
+git add .
+git commit -m "update backend: batch 52"
+git push
+
+
+
 python manage.py renumber_location_master --apply
 # renumbers the 4 location tables: state_master, district_master, taluka_master, pincode_office. Adding --all also renumbers tax_rules, statutory_rate_configs and statutory_slabs.
 

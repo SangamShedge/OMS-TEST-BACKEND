@@ -14,6 +14,20 @@ load_dotenv(BASE_DIR / ".env")
 SECRET_KEY = config("SECRET_KEY")
 DEBUG = config("DEBUG", default=True, cast=bool)
 ALLOWED_HOSTS = ['*']
+CORS_ALLOW_ALL_ORIGINS = True
+CORS_ALLOW_CREDENTIALS = True
+
+# HTTPS behind Nginx
+SECURE_PROXY_SSL_HEADER = ("HTTP_X_FORWARDED_PROTO", "https")
+USE_X_FORWARDED_HOST = True
+
+# Trusted origins
+CSRF_TRUSTED_ORIGINS = [
+    "https://myofficehrms.com",
+    "https://www.myofficehrms.com",
+    "http://localhost:5173",
+    "http://127.0.0.1:5173",
+]
 
 
 # Application definition
