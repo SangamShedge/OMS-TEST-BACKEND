@@ -786,3 +786,7 @@ APPROVAL WORKFLOWS (batch 28)
   (a different person). Request bodies are unchanged; responses gain an
   "approval" block and the first approve keeps the record pending. Full
   details: app/approvals/admin.txt.
+
+BATCH 53
+  Fix: the update endpoint accepts JSON as well as multipart. The list of document / attachment ids to remove
+  can be a JSON list, a comma-separated text, or repeated form keys (JSON used to give a server error).

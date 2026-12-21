@@ -451,3 +451,7 @@ The organization owner has every code. Codes come from the caller's access role.
   create|update|deactivate/      client.manage
   list|detail/                   client.manage | project.manage | payment.manage
                                  (project and payment forms need the client dropdown)
+
+BATCH 53
+  Fix: the update endpoint accepts JSON as well as multipart. The list of document / attachment ids to remove
+  can be a JSON list, a comma-separated text, or repeated form keys (JSON used to give a server error).

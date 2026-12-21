@@ -19,6 +19,7 @@ from common.services import get_user_organization
 from common.s3_utils import upload_to_s3, delete_from_s3
 from common.code_generators import generate_client_code
 from app.audit.services import log_activity
+from common.services import data_list  # batch 53
 
 
 
@@ -279,7 +280,7 @@ class ClientUpdateAPIView(RequiredPermsMixin, APIView):
 
         client = serializer.save(updated_by=request.user)
 
-        remove_document_ids = request.data.getlist("remove_document_ids")
+        remove_document_ids = data_list(request.data, "remove_document_ids", ints=True)
         removed_documents = []
 
         for document_id in remove_document_ids:

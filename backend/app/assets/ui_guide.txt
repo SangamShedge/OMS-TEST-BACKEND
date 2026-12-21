@@ -38,3 +38,7 @@ RULES TO SHOW IN UI
 
 EXCEL
   - "Download" on the asset register: same request as asset/list/ + "format": "xlsx".
+
+BATCH 53
+  Assets list: multi-select available assets -> "Issue" (pick a person per asset, or one person for all)
+  -> asset/bulk-assign/. Employee / exit page: "Return all assets" -> asset/bulk-return/ {employee_id}.

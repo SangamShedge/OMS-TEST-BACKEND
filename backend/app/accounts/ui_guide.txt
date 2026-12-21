@@ -75,3 +75,8 @@ BATCH 52 — SUPER ADMIN: PLATFORM SETUP PAGE
   - Company page: "Apply defaults" -> preview (apply-defaults/ without confirm, checkbox "include starter data"),
     then confirm.
   - Renumber (only useful on the PC before an export): preview table, then confirm; show the 403 message as is.
+
+BATCH 53
+  Super admin: "Find a login" box (email / mobile / username) -> user/lookup/; show the companies and employee
+  records. Company page: "Send owner new sign-in details" -> organization/su/owner-login/.
+  Owner (admin website): "Add existing login" form with email or mobile -> organization/assign-user/.

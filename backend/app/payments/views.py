@@ -34,6 +34,7 @@ from common.s3_utils import upload_to_s3, delete_from_s3
 from app.audit.services import log_activity
 
 from .services import send_project_payment_reminder_emails, generate_project_invoice_pdf
+from common.services import data_list  # batch 53
 
 
 
@@ -419,7 +420,7 @@ class ProjectPaymentUpdateAPIView(RequiredPermsMixin, APIView):
             ],
         }
 
-        delete_document_ids = request.data.getlist("delete_document_ids")
+        delete_document_ids = data_list(request.data, "delete_document_ids", ints=True)
 
         serializer = ProjectPaymentUpdateSerializer(payment, data=request.data, partial=True)
         if not serializer.is_valid():

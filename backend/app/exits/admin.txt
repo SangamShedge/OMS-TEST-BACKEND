@@ -88,3 +88,8 @@ BATCH 42: employee withdraws a pending resignation (my/withdraw/) -> the approve
   (EXIT_WITHDRAWN_BY_EMPLOYEE, with the employee's note; final approvers too when the workflow has 2 levels).
 
 BATCH 44 (44b): off-day extra pay is part of the last period's salary in F&F (no separate line).
+
+BATCH 53
+  detail/ (and every response with the full exit) + direct_reports {count, employees (first 20),
+  pending_requests {label: n}, pending_total}: people who report to the leaver. Move them before the last
+  day with employees/manager-handover/.

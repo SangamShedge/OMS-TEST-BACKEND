@@ -368,3 +368,98 @@ BATCH 52 — FRONTEND CHANGES (colleague search, company defaults, platform setu
    4. PUBLIC / KIOSK (#PUB, #KIOSK)
    ================================================================================
    - No changes.
+
+
+BATCH 52d — FRONTEND CHANGES (platform accounts: security + reactivate)
+   ================================================================================
+   1. EMPLOYEE APP (#E, #RM)
+   ================================================================================
+   - No changes. (If the app ever called accounts/user/... or accounts/role/..., it now gets 403: use
+     accounts/my-profile/ for the signed-in person.)
+
+   ================================================================================
+   2. ADMIN WEBSITE (#A, perm)
+   ================================================================================
+   - accounts/user/list/, user/detail/, user/update/, user/deactivate/, role/... and register/ now answer 403 for
+     company admins (they are platform super admin tools). Employees are managed with employees/... as before
+     (employees/list inactive_only, employees/reactivate/). Remove any call to the accounts/user or role endpoints.
+
+   ================================================================================
+   3. SUPER ADMIN (#SU)
+   ================================================================================
+   - accounts/user/list/ + {status: "ACTIVE" (default) | "INACTIVE" | "ALL", search?}: add a status filter
+     (Active / Inactive / All) and a search box to the accounts screen; inactive rows show an "Inactive" badge.
+   - NEW POST accounts/user/reactivate/ {id, reason?}: "Reactivate" button on inactive accounts (optional reason).
+     Show the 400 message as is: it explains when to reactivate the employee (company side) or the company first.
+   - accounts/user/deactivate/: new 400 messages "You cannot deactivate your own account." and "This is the last
+     active super admin ...". Confirm text: "The person is signed out everywhere and cannot sign in until reactivated."
+   - accounts/register/ now needs the super admin's token (it was public).
+
+   ================================================================================
+   4. PUBLIC / KIOSK (#PUB, #KIOSK)
+   ================================================================================
+   - register/ is no longer public: any public sign-up page that used it stops working (company owners are created
+     by the super admin; employees through employees/create-user/).
+
+
+BATCH 53 — FRONTEND CHANGES (gap fixes + bulk tools)
+   All changes are additive: existing calls and response keys keep working.
+
+   ================================================================================
+   1. EMPLOYEE APP (#E, #RM)
+   ================================================================================
+   - Reporting managers (no access role): gatepass/list/ + detail/ and worklog/list/ + detail/ now return
+     actions.can_review = true for their team's items at their step, and gatepass/list/ {awaiting_me: true}
+     works for them. Show Approve / Reject (Verify / Return) from actions.can_review; remove any app-side
+     workaround that guessed it.
+   - attendance corrections rows: + paired_correction_id (only on a missed-day request). Show the pair as one item.
+
+   ================================================================================
+   2. ADMIN WEBSITE (#A, perm)
+   ================================================================================
+   Fixes
+   - employees/update/ now saves probation_end_date (before probation starts only). On probation the field is
+     read-only: use Extend / Confirm. 400 errors.probation_end_date otherwise.
+   - clients/update/, projects/update/, expenses/update/, expenses/recurring/entries/update/,
+     payments/project/payment-update/, communications/announcements/update/ accept JSON. remove_document_ids /
+     delete_document_ids / remove_attachment_ids may be a JSON list. The app-side workaround can be removed.
+   - Gate passes / work diary: see 1. (reporting managers get can_review).
+   - Imports (employees): mobile is required and must be 10 digits (+91 / spaces removed). Errors per row as before.
+   - attendance corrections: paired_correction_id on both halves of a missed-day request (key absent otherwise);
+     the app no longer needs to match pairs itself.
+   - Payroll accounting journal / export: LOP is no longer posted to Salary Adjustments / Other deductions.
+   NEW
+   - employees/bulk-transfer/ {employee_ids, designation_id? department_id? branch_id? reports_to_id?
+     access_role_id? event_type? effective_date? note? apply?}: preview first (apply false), then apply.
+     rows[].status READY / CHANGED / NO_CHANGE / ERROR (+ changes, errors).
+   - employees/manager-handover/ {from_employee_id, to_employee_id, employee_ids?, note?, apply?}: preview shows
+     rows + pending_requests {label: n}; apply moves them.
+   - employees/deactivate/ + data.direct_reports {count, employees, pending_requests, pending_total} and
+     exits/detail/ + direct_reports: show "N people report to X" with a "Hand over team" button.
+   - employees/bulk-create-logins/ {employee_ids | all_without_login, apply?} and
+     employees/bulk-resend-login/ {employee_ids | not_signed_in}: multi-select actions on the Employees list.
+   - employees/export/ {status? ACTIVE|INACTIVE|ALL, department_id?, branch_id?, designation_id?} -> xlsx download.
+   - projects/team-allocation/bulk-create/ {project, employee_ids, project_role?, allocation_percentage?,
+     start_date?, end_date?, notes?}: "Add people" with multi-select on the project team.
+   - assets/asset/bulk-assign/ JSON {items: [{asset_id, employee_id, condition?, note?}], assigned_on?} and
+     assets/asset/bulk-return/ {asset_ids | employee_id, returned_on?, condition?, note?, status_after?}.
+   - engagement/surveys/admin-detail/ {survey_id}: load a survey (drafts too) for the edit / view page:
+     questions, audience names, audience_size, responses, response_rate, can_edit.
+   - recruitment/applicant/detail/ + preboarding_sent_at, preboarding_submitted_at, preboarding_status
+     (NOT_SENT | SENT | SUBMITTED): show the pre-joining link status.
+   - accounts/organization/assign-user/ (owner): {organization_id, email | mobile, role_id?} — "Add existing
+     login" by email or mobile; role defaults to Employee. (Fixes the "no user list" gap.)
+
+   ================================================================================
+   3. SUPER ADMIN (#SU)
+   ================================================================================
+   - NEW accounts/user/lookup/ {email | mobile | username}: "Find a login" box; shows companies (owner flag,
+     company status) and employee records.
+   - NEW accounts/organization/su/owner-login/ {organization_id}: "Send owner new sign-in details" on the
+     company page (temporary password + link emailed; owner signed out everywhere).
+   - accounts/organization/assign-user/ also takes email / mobile instead of user_id; role_id optional.
+
+   ================================================================================
+   4. PUBLIC / KIOSK (#PUB, #KIOSK)
+   ================================================================================
+   - No changes.

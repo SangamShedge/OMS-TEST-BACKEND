@@ -40,6 +40,7 @@ from common.s3_utils import upload_to_s3, delete_from_s3
 from common.code_generators import generate_project_code
 from app.communications.notification_service import notify
 from app.audit.services import log_activity
+from common.services import data_list  # batch 53
 
 
 
@@ -388,7 +389,7 @@ class ProjectUpdateAPIView(RequiredPermsMixin, APIView):
 
         project = serializer.save(updated_by=request.user)
 
-        remove_document_ids = request.data.getlist("remove_document_ids")
+        remove_document_ids = data_list(request.data, "remove_document_ids", ints=True)
         removed_documents = []
 
         for document_id in remove_document_ids:
@@ -2476,3 +2477,69 @@ class TaskRateAPIView(APIView):
                                                  reference_type="task", reference_id=task.id))
         return Response({"status": True, "message": "Task rated.",
                          "data": TaskDetailSerializer(task, context={"request": request}).data})
+
+
+# =========================================================
+# BATCH 53: ADD MANY PEOPLE TO A PROJECT TEAM AT ONCE
+# =========================================================
+class ProjectTeamAllocationBulkCreateAPIView(RequiredPermsMixin, APIView):
+    """#A {project, employee_ids, project_role?, allocation_percentage?, start_date?, end_date?, notes?}
+    perm project.manage. Same rules as team-allocation/create/ per person (max 200); people already on the
+    team or not allowed are skipped and listed. Project head: use team-allocation/assign-head/."""
+    required_perms = ("project.manage",)
+    permission_classes = [IsAuthenticated]
+    MAX = 200
+
+    def post(self, request):
+        organization, error_response = get_user_organization(request)
+        if error_response:
+            return error_response
+        project = Project.objects.filter(id=request.data.get("project") or 0, organization=organization,
+                                         is_active=True).first()
+        if project is None:
+            return Response({"status": False, "message": "Project not found in your organization."},
+                            status=status.HTTP_404_NOT_FOUND)
+        ids = list(dict.fromkeys(data_list(request.data, "employee_ids", ints=True)))
+        if not ids or len(ids) > self.MAX:
+            return Response({"status": False, "message": "Validation failed.",
+                             "errors": {"employee_ids": [f"Pick 1 to {self.MAX} employees."]}},
+                            status=status.HTTP_400_BAD_REQUEST)
+        from app.employees.models import Employee
+        found = {e.id: e for e in Employee.objects.filter(id__in=ids, organization=organization)}
+        common = {k: request.data.get(k) for k in ("project_role", "allocation_percentage", "start_date",
+                                                     "end_date", "notes") if request.data.get(k) not in (None, "")}
+        added, rows = [], []
+        with transaction.atomic():
+            for eid in ids:
+                emp = found.get(eid)
+                if emp is None:
+                    rows.append({"employee_id": eid, "status": "ERROR",
+                                 "errors": {"employee": ["Employee not found in your organization."]}})
+                    continue
+                brief = {"employee_id": emp.id, "employee_code": emp.employee_code,
+                         "name": f"{emp.first_name} {emp.last_name or ''}".strip()}
+                s = ProjectTeamAllocationSerializer(data={**common, "project": project.id, "employee": emp.id})
+                if not s.is_valid():
+                    errs = {k: [str(x) for x in (v if isinstance(v, list) else [v])] for k, v in s.errors.items()}
+                    already = any("already actively allocated" in x for v in errs.values() for x in v)
+                    rows.append({**brief, "status": "SKIPPED" if already else "ERROR", "errors": errs})
+                    continue
+                allocation = s.save(allocated_by=request.user)
+                added.append(allocation)
+                rows.append({**brief, "status": "ADDED", "allocation_id": allocation.id})
+            if added:
+                log_activity(request=request, action="CREATE", module="PROJECT_TEAM",
+                             object_type="Project", object_id=project.id,
+                             description=f"{len(added)} people added to project {project.project_name} (bulk).",
+                             new_data={"employee_ids": [a.employee_id for a in added], **common})
+                users = [a.employee.user for a in added if a.employee.user_id]
+                if users:
+                    role = common.get("project_role")
+                    transaction.on_commit(lambda: notify(
+                        users=users, event_code="PROJECT_TEAM_ALLOCATED", title="Added to a project",
+                        body=f"You have been added to project '{project.project_name}'"
+                             + (f" as {role}." if role else "."),
+                        reference_type="project", reference_id=project.id, priority="NORMAL"))
+        summary = {k: sum(1 for r in rows if r["status"] == k) for k in ("ADDED", "SKIPPED", "ERROR")}
+        return Response({"status": True, "message": f"{summary['ADDED']} added to the team.",
+                         "data": {"summary": summary, "rows": rows}}, status=status.HTTP_200_OK)

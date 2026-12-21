@@ -111,3 +111,14 @@ BATCH 51
 BATCH 52
   - Kudos "Give to" picker (and any person picker for employees): type-ahead on employees/colleagues/ after 2 letters
     (debounce ~300 ms), optional department filter; show photo, name, designation · department.
+
+BATCH 53
+  Employees list: multi-select -> "Transfer" (bulk-transfer/: pick department / designation / branch /
+    manager / access role; show the preview table, then "Apply"), "Create logins", "Resend login".
+  Employees banner: "Export" (export/, xlsx download; status filter).
+  Employee page of a manager: "Hand over team" (manager-handover/) when direct_reports.count > 0; show the
+    preview (people + waiting requests by type), pick the new manager, "Apply".
+  After deactivate: if data.direct_reports.count > 0, show "N people still report to X" + "Hand over team".
+  Employee form: probation date is editable while confirmation_status is NOT_APPLICABLE; read-only otherwise
+    (use Extend / Confirm on the Probation tab).
+  "Not signed in yet" filter idea: bulk-resend-login/ {not_signed_in: true}.

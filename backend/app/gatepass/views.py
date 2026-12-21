@@ -482,6 +482,6 @@ class DeskMarkInAPIView(DeskMarkOutAPIView):
 # Batch 32: reporting-manager rights (#RM). A reporting manager without a role
 # has these codes on these endpoints only, for their own team (common.permissions).
 # =========================================================
-GatePassListAPIView.rm_codes = ('gatepass.view_team',)
-GatePassDetailAPIView.rm_codes = ('gatepass.view_team',)
+GatePassListAPIView.rm_codes = ('gatepass.view_team', 'gatepass.approve')   # batch 53: can_review / awaiting_me
+GatePassDetailAPIView.rm_codes = ('gatepass.view_team', 'gatepass.approve')  # batch 53
 GatePassReviewAPIView.rm_codes = ('gatepass.view_team', 'gatepass.approve')

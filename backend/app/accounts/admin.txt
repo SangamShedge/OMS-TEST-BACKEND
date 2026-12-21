@@ -764,3 +764,8 @@ BATCH 52 — LISTS NEVER RETURN MORE THAN 500 ROWS WITHOUT "page"
   task/my-tasks, team-allocation/list; clients list; vendors list; payments project/payment-list;
   expenses reimbursements/my; communications announcements/list, announcements/my; helpdesk ticket/my-tickets;
   social_media publications/list.
+
+BATCH 53
+  POST /accounts/organization/assign-user/  (company owner) {organization_id, user_id | email | mobile, role_id?}
+  The login can now be named by its exact email or mobile (owners have no user list); role_id defaults to the
+  Employee role. Same rules as before: the login must not belong to another active company.

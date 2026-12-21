@@ -550,6 +550,18 @@ class AttendanceCorrectionSerializer(ApprovalBlockMixin, serializers.ModelSerial
         source="attendance.work_date",
         read_only=True,
     )
+    # Batch 53: the other half of a missed-day request (check-in + check-out sent together).
+    paired_correction_id = serializers.SerializerMethodField()
+
+    def get_paired_correction_id(self, obj):
+        return missed_day_pair_id(obj)
+
+    def to_representation(self, instance):
+        # Batch 53: the key is present only for a missed-day pair (as review/ has done since batch 14).
+        data = super().to_representation(instance)
+        if data.get("paired_correction_id") is None:
+            data.pop("paired_correction_id", None)
+        return data
 
     class Meta:
         model = AttendanceCorrection
@@ -572,6 +584,7 @@ class AttendanceCorrectionSerializer(ApprovalBlockMixin, serializers.ModelSerial
             "review_note",
             "created_at",
             "updated_at",
+            "paired_correction_id",
         ]
         read_only_fields = [
             "id",
@@ -850,3 +863,20 @@ def correction_approval_key(correction):
     if correction.field_name in ("CHECK_IN", "CHECK_OUT") and not att.check_in and not att.check_out:
         return f"A{att.id}"
     return str(correction.pk)
+
+
+def missed_day_pair_id(correction):
+    """Batch 53: id of the other correction sent in the same missed-day request, or None.
+    Works for pending and decided requests (same day, same person, same reason, sent together)."""
+    from datetime import timedelta
+    from .models import AttendanceCorrection
+    if correction.field_name not in ("CHECK_IN", "CHECK_OUT") or correction.old_value not in (None, ""):
+        return None
+    other = "CHECK_OUT" if correction.field_name == "CHECK_IN" else "CHECK_IN"
+    qs = AttendanceCorrection.objects.filter(
+        attendance_id=correction.attendance_id, field_name=other, requested_by_id=correction.requested_by_id,
+        reason=correction.reason, old_value__isnull=True).exclude(pk=correction.pk)
+    if correction.created_at:
+        qs = qs.filter(created_at__gte=correction.created_at - timedelta(seconds=10),
+                       created_at__lte=correction.created_at + timedelta(seconds=10))
+    return qs.order_by("-id").values_list("id", flat=True).first()

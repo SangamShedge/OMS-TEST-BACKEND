@@ -977,3 +977,7 @@ BATCH 51 — FACE ENGINE SETTING (server)
   dlib is stricter on its own score scale, so its check uses the company threshold + FACE_DLIB_THRESHOLD_OFFSET
   (default 5, so 35% becomes 40%). Punch / photo responses + face engine name in the verification result
   ("engine"). No API change.
+
+BATCH 53
+  corrections list / detail rows + paired_correction_id (only on a missed-day request: the id of the other
+  half, check-in <-> check-out). Pending and decided requests. Show the pair as one item.

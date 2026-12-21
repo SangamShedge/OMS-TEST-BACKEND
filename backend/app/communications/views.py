@@ -42,6 +42,7 @@ from .serializers import (
     ProjectChatSettingsSerializer,
 )
 from .notification_service import notify
+from common.services import data_list  # batch 53
 
 
 # =========================================================
@@ -670,9 +671,7 @@ class AnnouncementUpdateAPIView(APIView):
         announcement = serializer.save(updated_by=request.user)
 
         # Remove attachments
-        remove_attachment_ids = request.data.getlist(
-            "remove_attachment_ids"
-        )
+        remove_attachment_ids = data_list(request.data, "remove_attachment_ids", ints=True)
 
         removed_attachment_ids = []
 

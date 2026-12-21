@@ -97,6 +97,9 @@ def exit_row(ex, detail=False):
                     "checklist": [checklist_row(i) for i in items],
                     "checklist_pending": sum(1 for i in items if i.status == "PENDING"),
                     "settlement": settlement_row(s)})
+        # Batch 53: people who report to the leaver (move them before the last day: employees/manager-handover/)
+        from app.employees.services import direct_reports_info
+        row["direct_reports"] = direct_reports_info(e)
     return row
 
 

@@ -430,6 +430,8 @@ class EmployeeUpdateSerializer(IgnoreMaskedInputMixin, serializers.ModelSerializ
             "bank_name",
             "bank_branch",
             "upi_id",
+            # Batch 53: was missing, so edits silently dropped it.
+            "probation_end_date",
         ]
         extra_kwargs = {
             'first_name': {'required': False},
@@ -450,6 +452,17 @@ class EmployeeUpdateSerializer(IgnoreMaskedInputMixin, serializers.ModelSerializ
         joined = attrs.get("joining_date", getattr(inst, "joining_date", None))
         if end and joined and end < joined:
             raise serializers.ValidationError({"employment_end_date": ["Cannot be before the joining date."]})
+        # Batch 53: probation date on edit. Only before probation starts; after that use extend / confirm.
+        if "probation_end_date" in attrs and inst is not None and attrs["probation_end_date"] != inst.probation_end_date:
+            if inst.confirmation_status == "CONFIRMED":
+                raise serializers.ValidationError(
+                    {"probation_end_date": ["This employee is already confirmed."]})
+            if inst.confirmation_status == "ON_PROBATION":
+                raise serializers.ValidationError(
+                    {"probation_end_date": ["This employee is on probation. Use Extend or Confirm instead."]})
+            pe = attrs["probation_end_date"]
+            if pe and joined and pe < joined:
+                raise serializers.ValidationError({"probation_end_date": ["Cannot be before the joining date."]})
         # Batch 51: old staff number unique within the company
         old_no = (attrs.get("old_staff_number") or "").strip()
         if "old_staff_number" in attrs:

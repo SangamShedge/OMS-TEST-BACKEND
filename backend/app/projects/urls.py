@@ -1,5 +1,6 @@
 from django.urls import path
 from .views import (
+    ProjectTeamAllocationBulkCreateAPIView,  # batch 53
     ProjectCreateAPIView,
     ProjectListAPIView,
     ProjectDetailAPIView,
@@ -55,6 +56,7 @@ urlpatterns = [
     path("team-allocation/employee-projects/", EmployeeProjectsAPIView.as_view(), name="employee-projects"),                             #A  perm: project.manage
 
     path("team-allocation/assign-head/", ProjectHeadAssignAPIView.as_view(), name="project-head-assign"),                                #A  perm: project.manage
+    path("team-allocation/bulk-create/", ProjectTeamAllocationBulkCreateAPIView.as_view()),  #A  perm: project.manage  {project, employee_ids, role / % / dates / notes} (batch 53)
 
     # Employee self-service
     path("my-projects/", MyProjectsAPIView.as_view(), name="project-my-projects"),                                                       #E

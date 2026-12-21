@@ -102,3 +102,7 @@ APPROVAL WORKFLOWS (batch 28)
   (a different person). Request bodies are unchanged; responses gain an
   "approval" block and the first approve keeps the record pending. Full
   details: app/approvals/admin.txt.
+
+BATCH 53
+  Fix: a reporting manager without an access role now gets actions.can_review = true on list/ and detail/
+  for their team's submitted entries (review/ already accepted them).

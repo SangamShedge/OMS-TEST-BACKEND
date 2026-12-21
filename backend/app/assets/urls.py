@@ -1,6 +1,7 @@
 from django.urls import path
 
 from .views import (
+    AssetBulkAssignAPIView, AssetBulkReturnAPIView,  # batch 53
     AssetAssignAPIView,
     AssetCategoryCreateAPIView,
     AssetCategoryDeactivateAPIView,
@@ -37,6 +38,8 @@ urlpatterns = [
     path("asset/update/", AssetUpdateAPIView.as_view(), name="asset-update"),                                  #A  perm: asset.manage
     path("asset/assign/", AssetAssignAPIView.as_view(), name="asset-assign"),                                  #A  perm: asset.manage
     path("asset/return/", AssetReturnAPIView.as_view(), name="asset-return"),                                  #A  perm: asset.manage
+    path("asset/bulk-assign/", AssetBulkAssignAPIView.as_view(), name="asset-bulk-assign"),                    #A  perm: asset.manage  JSON items [{asset_id, employee_id}] (batch 53)
+    path("asset/bulk-return/", AssetBulkReturnAPIView.as_view(), name="asset-bulk-return"),                    #A  perm: asset.manage  asset_ids | employee_id (batch 53)
     path("asset/deactivate/", AssetDeactivateAPIView.as_view(), name="asset-deactivate"),                      #A  perm: asset.manage
     path("asset/my-assets/", MyAssetListAPIView.as_view(), name="asset-my-assets"),                            #E  any employee
 ]

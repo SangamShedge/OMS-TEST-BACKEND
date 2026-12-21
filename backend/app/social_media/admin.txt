@@ -1,0 +1,3 @@
+
+BATCH 53
+  media_type may also be sent as a JSON list / comma-separated text (upload endpoints stay multipart).

@@ -4,7 +4,7 @@ from .views import (
     BadgesAPIView, FeedAPIView, GiveAPIView, LeaderboardAPIView, LikeAPIView, MyRecognitionAPIView,
     MySurveysAPIView, RecognitionHideAPIView, RecognitionListAPIView, RecognitionReportAPIView, SettingsAPIView,
     SurveyCloseAPIView, SurveyDeleteAPIView, SurveyDetailAPIView, SurveyListAPIView, SurveyPublishAPIView,
-    SurveyResultsAPIView, SurveySaveAPIView, SurveySubmitAPIView,
+    SurveyResultsAPIView, SurveyAdminDetailAPIView, SurveySaveAPIView, SurveySubmitAPIView,
 )
 
 # ---------------------------------------------------------------------------
@@ -18,6 +18,7 @@ urlpatterns = [
     path("surveys/close/", SurveyCloseAPIView.as_view()),                  #A  perm: engagement.manage
     path("surveys/delete/", SurveyDeleteAPIView.as_view()),                #A  perm: engagement.manage  drafts only
     path("surveys/results/", SurveyResultsAPIView.as_view()),              #A  perm: engagement.manage  json | xlsx
+    path("surveys/admin-detail/", SurveyAdminDetailAPIView.as_view()),     #A  perm: engagement.manage  any status; questions, audience, response rate (batch 53)
     path("recognition/list/", RecognitionListAPIView.as_view()),           #A  perm: engagement.manage  incl. private / hidden
     path("recognition/hide/", RecognitionHideAPIView.as_view()),           #A  perm: engagement.manage  moderation
     path("recognition/report/", RecognitionReportAPIView.as_view()),       #A  perm: engagement.manage

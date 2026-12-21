@@ -104,3 +104,7 @@ BATCH 29 — approval levels live in the approval engine
   2 levels: each decision is mirrored into an approval request (approvals/inbox, detail).
   Owner override (approvals/workflows owner_override) decides whether the owner may approve
   both stages. Cancel / expiry closes the open approval request.
+
+BATCH 53
+  Fix: a reporting manager without an access role now gets actions.can_review = true on list/ and detail/
+  for their team's passes at their step, and awaiting_me works for them (review/ already accepted them).

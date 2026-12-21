@@ -103,3 +103,10 @@ summary follows "search" only.
 11. POST /assets/asset/deactivate/        asset.manage
     { "asset_id": 4 }  Removes a wrong entry; refused while ASSIGNED.
     (A real disposal is status RETIRED, which keeps it in reports.)
+
+BATCH 53
+  POST asset/bulk-assign/ JSON {items: [{asset_id, employee_id, condition?, note?}] (max 200), assigned_on?}
+       perm asset.manage. Same rules as asset/assign/ per item; the same asset twice is refused.
+       -> {summary {ASSIGNED, ERROR}, rows [{item, asset_id, asset_code?, employee_id?, status, errors?}]}
+  POST asset/bulk-return/ {asset_ids | employee_id (everything this person holds), returned_on?, condition?,
+       note?, status_after? AVAILABLE}  perm asset.manage -> {summary {RETURNED, ERROR}, rows}

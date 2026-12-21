@@ -641,3 +641,29 @@ BATCH 51 — CODES, OLD STAFF NUMBER, LOGINS, IMPORT
        (old link stops working). 400 when the employee has no login or no email.
   Bulk add employees: see app/data_import/admin.txt (imports/ ...).
   Fix: the end-date-before-joining and VPF 0-88 checks now also run on create/ (they ran only on update).
+
+BATCH 53 — BULK TOOLS, MANAGER HANDOVER, PROBATION DATE ON EDIT, MASTER EXPORT
+  Fix: update/ now accepts probation_end_date (it was silently dropped). Allowed only before probation starts
+       (NOT_APPLICABLE -> starts probation, as on create). On probation: use probation/extend/ or confirm/.
+       Confirmed: refused. Not before the joining date.
+  POST bulk-transfer/ {employee_ids (max 500), designation_id?, department_id?, branch_id?, reports_to_id?,
+       access_role_id?, event_type?, effective_date?, note?, apply? (false)}  perm employee.update
+       (+ access.manage when access_role_id is sent). Same rules as job-change/ per person (one history row,
+       person told); reporting loops refused. Preview by default (nothing saved).
+       -> {applied, summary {READY|CHANGED, NO_CHANGE, ERROR}, rows [{id, employee_code, name, status, changes, errors}]}
+       Rows that fail are skipped; the others are saved.
+  POST manager-handover/ {from_employee_id (may be inactive), to_employee_id, employee_ids? (default: all
+       active direct reports), note?, apply? (false)}  perm employee.update. Each moved person gets a
+       MANAGER_CHANGE history row; both sides are told. Waiting requests (leave, corrections, gate passes,
+       diary ...) follow the reporting line, so they go to the new manager.
+       -> {applied, from, to, summary {ready, moved, errors}, pending_requests {label: n}, pending_total, rows}
+  deactivate/ response + data.direct_reports {count, employees (first 20), pending_requests, pending_total};
+       the message says when people still report to them. Same block in exits/detail/ (see exits).
+  POST bulk-create-logins/ {employee_ids (max 200) | all_without_login: true, apply? (false)}
+       perm employee.create_user. Login + company membership + email per person (same as create-user/).
+       -> rows status READY (preview) | CREATED | SKIPPED (has a login) | ERROR (e.g. no mobile / email in use)
+  POST bulk-resend-login/ {employee_ids (max 200) | not_signed_in: true}  perm employee.create_user.
+       New temporary password + link for each -> rows SENT | ERROR.
+  POST export/ {status? ACTIVE (default) | INACTIVE | ALL, department_id?, branch_id?, designation_id?}
+       perm employee.update | view_all | view_team (scope applies) -> xlsx: every employee field (personal,
+       job, statutory, bank, emergency contact, login). PAN / account / UPI in full only with employee.update.

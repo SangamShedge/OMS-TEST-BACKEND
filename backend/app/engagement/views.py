@@ -525,3 +525,35 @@ class LeaderboardAPIView(EngBase):
         data = svc.leaderboard(organization, start, end)
         data["from"], data["to"] = start, end
         return self.ok("Leaderboard fetched successfully.", data)
+
+
+# =========================================================
+# BATCH 53: ADMIN SURVEY DETAIL (any status, incl. drafts, to edit or review)
+# =========================================================
+class SurveyAdminDetailAPIView(EngBase):
+    """#A {survey_id} perm engagement.manage: the survey with questions, audience names, audience size,
+    responses and response rate. Results stay on surveys/results/."""
+    required_perms = MANAGE
+
+    def post(self, request):
+        from app.accounts.models import Branch
+        from app.employees.models import Department
+        organization, err = self.org(request)
+        if err:
+            return err
+        svc.close_expired(organization)
+        s, err = self.survey(request, organization)
+        if err:
+            return err
+        data = survey_row(s, hr=True)
+        data["questions"] = questions(s)
+        ids = [int(x) for x in (s.audience_ids or []) if str(x).isdigit()]
+        model = {"DEPARTMENTS": Department, "BRANCHES": Branch}.get(s.audience_type)
+        data["audience"] = ([{"id": o.id, "name": o.name}
+                             for o in model.objects.filter(organization=organization, id__in=ids)] if model else [])
+        size = svc.audience_qs(s).count()
+        data["audience_size"] = size
+        data["response_rate"] = round(data["responses"] * 100 / size, 1) if size else None
+        data["can_edit"] = s.status == "DRAFT"
+        data["updated_at"] = getattr(s, "updated_at", None)
+        return self.ok("Survey fetched successfully.", data)

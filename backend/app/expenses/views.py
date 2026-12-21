@@ -38,6 +38,7 @@ from common.code_generators import (
 )
 from app.communications.notification_service import notify
 from app.audit.services import log_activity
+from common.services import data_list  # batch 53
 
 
 # =========================================================
@@ -372,7 +373,7 @@ class ExpenseUpdateAPIView(RequiredPermsMixin, APIView):
             )
         expense = serializer.save(updated_by=request.user)
 
-        remove_document_ids = request.data.getlist("remove_document_ids")
+        remove_document_ids = data_list(request.data, "remove_document_ids", ints=True)
         removed_documents = []
         for document_id in remove_document_ids:
             document = ExpenseDocument.objects.filter(id=document_id, expense=expense).first()
@@ -1019,7 +1020,7 @@ class RecurringExpenseEntryUpdateAPIView(RequiredPermsMixin, APIView):
                 )
             raise
 
-        remove_document_ids = request.data.getlist("remove_document_ids")
+        remove_document_ids = data_list(request.data, "remove_document_ids", ints=True)
         removed_documents = []
         for document_id in remove_document_ids:
             document = RecurringExpenseEntryDocument.objects.filter(

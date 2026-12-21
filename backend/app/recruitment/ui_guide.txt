@@ -78,3 +78,7 @@ EMPLOYEE APP
   reward status.
 PUBLIC
   recruitment/preboarding/<token>/ is a server page (no frontend work).
+
+BATCH 53
+  Applicant page: pre-joining chip from preboarding_status (Not sent / Sent on <date> / Filled on <date>);
+  "Resend link" uses applicant/preboarding/send/.

@@ -1211,15 +1211,21 @@ class EmployeeDeactivateAPIView(APIView):
         # RESPONSE
         # -------------------------------------------------
 
+        # Batch 53: people still reporting to this employee (move them with employees/manager-handover/).
+        from .services import direct_reports_info
+        reports = direct_reports_info(employee)
         return Response(
             {
                 "status": True,
-                "message": "Employee deactivated successfully.",
+                "message": "Employee deactivated successfully." + (
+                    f" {reports['count']} people still report to this employee; move them with Manager handover."
+                    if reports["count"] else ""),
                 "data": {
                     "last_working_day": str(last_working_day),
                     **closed,
                     "login_disabled": login_disabled,
                     "assets_held": assets_held,
+                    "direct_reports": reports,
                 },
             },
             status=status.HTTP_200_OK,
@@ -2759,3 +2765,385 @@ class ColleagueSearchAPIView(OrgAPIView):
         body.data["pagination"] = {"page": page, "page_size": size, "total": total,
                                    "total_pages": (total + size - 1) // size if total else 0}
         return body
+
+
+# =========================================================
+# BATCH 53: BULK TRANSFER / MANAGER HANDOVER / BULK LOGINS / MASTER EXPORT
+# =========================================================
+from common.services import data_list as _data_list, would_create_reporting_cycle as _cycle  # noqa: E402
+
+BULK_MAX = 500
+BULK_LOGIN_MAX = 200
+JOB_KEYS = ("designation_id", "department_id", "branch_id", "reports_to_id")
+
+
+def _bulk_ids(request, key="employee_ids", limit=BULK_MAX):
+    ids = _data_list(request.data, key, ints=True)
+    if not ids:
+        return None, {key: ["Pick at least one employee."]}
+    if len(ids) > limit:
+        return None, {key: [f"At most {limit} at a time."]}
+    return list(dict.fromkeys(ids)), None
+
+
+def _job_summary(changes):
+    return [{"field": f, "label": _lc.LABELS.get(f, f), "old": c.get("old"), "new": c.get("new")}
+            for f, c in (changes or {}).items()]
+
+
+def _change_one(employee, data, user, access_role=None, can_assign_access=False):
+    """Apply job keys (one history row) and access role to one employee. Returns (status, changes, errors)."""
+    changes, errors = [], {}
+    job = {k: data[k] for k in JOB_KEYS if k in data}
+    mgr_id = job.get("reports_to_id")
+    if mgr_id not in (None, ""):
+        mgr = Employee.objects.filter(id=mgr_id, organization=employee.organization, is_active=True).first()
+        if mgr is not None and mgr.id != employee.id and _cycle(employee, mgr):
+            return "ERROR", [], {"reports_to_id": ["This reporting manager would create a reporting loop."]}
+    if job:
+        for k in ("event_type", "effective_date", "note"):
+            if data.get(k):
+                job[k] = data[k]
+        try:
+            employee, event = _lc.job_change(employee, job, user)
+            changes += _job_summary(event.changes)
+        except _lc.LifecycleError as exc:
+            if str(exc) != "Nothing changes.":
+                return "ERROR", [], exc.errors or {"detail": [str(exc)]}
+    if "access_role_id" in data:
+        found, errs = resolve_org_assignments({"access_role_id": data["access_role_id"]}, employee.organization,
+                                              employee, can_assign_access=can_assign_access)
+        if errs:
+            return "ERROR", [], errs
+        new = found.get("access_role")
+        if (new.id if new else None) != employee.access_role_id:
+            old_name = employee.access_role.name if employee.access_role_id else None
+            apply_org_assignments(employee, found)
+            changes.append({"field": "access_role", "label": "Access role", "old": old_name,
+                            "new": new.name if new else None})
+    return ("CHANGED" if changes else "NO_CHANGE"), changes, {}
+
+
+class EmployeeBulkTransferAPIView(_B45):
+    """#A {employee_ids, designation_id?, department_id?, branch_id?, reports_to_id?, access_role_id?,
+    event_type?, effective_date?, note?, apply? (false = preview)} perm employee.update (+ access.manage for
+    access_role_id). One job-history row per person; rows that fail are skipped and listed."""
+    required_perms = ("employee.update",)
+
+    def post(self, request):
+        organization, err = self.org(request)
+        if err:
+            return err
+        ids, errors = _bulk_ids(request)
+        if errors:
+            return self.fail("Validation failed.", errors)
+        sent = [k for k in JOB_KEYS + ("access_role_id",) if k in request.data]
+        if not sent:
+            return self.fail("Validation failed.", {"detail": ["Send at least one of " + ", ".join(
+                JOB_KEYS + ("access_role_id",)) + "."]})
+        can_access = has_perm(request, organization, "access.manage")
+        if "access_role_id" in sent and not can_access:
+            return self.fail("Validation failed.", {"access_role_id": [
+                "You do not have permission to assign access roles."]})
+        apply = self.parse_bool(request.data.get("apply"))
+        data = {k: request.data.get(k) for k in sent + ["event_type", "effective_date", "note"]
+                if k in request.data}
+        found = {e.id: e for e in Employee.objects.filter(id__in=ids, organization=organization, is_active=True)
+                 .select_related("user", "access_role")}
+        rows, done = [], []
+        with transaction.atomic():
+            for eid in ids:
+                emp = found.get(eid)
+                if emp is None:
+                    rows.append({"employee_id": eid, "status": "ERROR", "errors": {"employee_id": [
+                        "Active employee not found."]}})
+                    continue
+                sid = transaction.savepoint()
+                state, changes, errs = _change_one(emp, data, request.user, can_assign_access=can_access)
+                if state == "ERROR" or not apply:
+                    transaction.savepoint_rollback(sid)
+                else:
+                    transaction.savepoint_commit(sid)
+                    if state == "CHANGED":
+                        done.append((emp, changes))
+                if state == "CHANGED" and not apply:
+                    state = "READY"                    # preview: would change
+                rows.append({**_emp_brief(emp), "employee_id": emp.id, "status": state, "changes": changes,
+                             "errors": errs})
+            if apply:
+                for emp, changes in done:
+                    self.audit(request, "UPDATE", "Employee", emp.id, f"Bulk transfer for {emp.employee_code}.",
+                               new={c["field"]: c["new"] for c in changes})
+                    if emp.user_id:
+                        _tell([emp.user], "JOB_CHANGE", "Job details updated", "Your job details were updated: "
+                              + ", ".join(f"{c['label']} {c['new'] or '-'}" for c in changes) + ".",
+                              "employee", emp.id)
+        keys = ("CHANGED" if apply else "READY", "NO_CHANGE", "ERROR")
+        summary = {k: sum(1 for r in rows if r["status"] == k) for k in keys}
+        return self.ok(("Applied." if apply else "Preview: nothing saved yet."),
+                       {"applied": bool(apply), "summary": summary, "rows": rows})
+
+
+class ManagerHandoverAPIView(_B45):
+    """#A {from_employee_id, to_employee_id, employee_ids? (default: all active direct reports), note?,
+    apply? (false = preview)} perm employee.update. Moves the people who report to one manager to another
+    (one MANAGER_CHANGE history row each). Their waiting requests go to the new manager."""
+    required_perms = ("employee.update",)
+
+    def post(self, request):
+        from .services import pending_requests_for
+        organization, err = self.org(request)
+        if err:
+            return err
+        old = Employee.objects.filter(id=request.data.get("from_employee_id") or 0, organization=organization).first()
+        if old is None:
+            return self.fail("Validation failed.", {"from_employee_id": ["Employee not found."]})
+        new = Employee.objects.filter(id=request.data.get("to_employee_id") or 0, organization=organization,
+                                      is_active=True).first()
+        if new is None:
+            return self.fail("Validation failed.", {"to_employee_id": ["Pick an active employee."]})
+        if new.id == old.id:
+            return self.fail("Validation failed.", {"to_employee_id": ["Pick a different manager."]})
+        reports = Employee.objects.filter(reports_to=old, is_active=True, organization=organization) \
+            .select_related("user").order_by("first_name", "last_name", "id")
+        if "employee_ids" in request.data:
+            ids, errors = _bulk_ids(request)
+            if errors:
+                return self.fail("Validation failed.", errors)
+            reports = reports.filter(id__in=ids)
+        reports = list(reports)
+        if not reports:
+            return self.fail("Nobody (from the ones picked) reports to this employee.")
+        apply = self.parse_bool(request.data.get("apply"))
+        note = str(request.data.get("note") or "").strip() or f"Handover from {old.employee_code}."
+        pending, pending_total = pending_requests_for([r.id for r in reports])
+        rows, moved = [], []
+        with transaction.atomic():
+            for emp in reports:
+                if emp.id == new.id:
+                    rows.append({**_emp_brief(emp), "status": "ERROR",
+                                 "errors": {"to_employee_id": ["Cannot report to themselves."]}})
+                    continue
+                sid = transaction.savepoint()
+                state, changes, errs = _change_one(emp, {"reports_to_id": new.id, "event_type": "MANAGER_CHANGE",
+                                                         "note": note}, request.user)
+                if state == "ERROR" or not apply:
+                    transaction.savepoint_rollback(sid)
+                else:
+                    transaction.savepoint_commit(sid)
+                    moved.append(emp)
+                rows.append({**_emp_brief(emp), "status": ("MOVED" if apply else "READY") if state == "CHANGED"
+                             else state, "errors": errs})
+            if apply and moved:
+                self.audit(request, "UPDATE", "Employee", old.id,
+                           f"Manager handover {old.employee_code} -> {new.employee_code}: {len(moved)} people.",
+                           new={"employee_ids": [e.id for e in moved], "to": new.id})
+                _tell([e.user for e in moved if e.user_id], "JOB_CHANGE", "New reporting manager",
+                      f"You now report to {_emp_brief(new)['name']}.", "employee", new.id)
+                if new.user_id:
+                    _tell([new.user], "JOB_CHANGE", "New team members",
+                          f"{len(moved)} people now report to you (from {_emp_brief(old)['name']}).",
+                          "employee", new.id)
+        summary = {"moved": sum(1 for r in rows if r["status"] == "MOVED"),
+                   "ready": sum(1 for r in rows if r["status"] == "READY"),
+                   "errors": sum(1 for r in rows if r["status"] == "ERROR")}
+        return self.ok("Handover done." if apply else "Preview: nothing saved yet.",
+                       {"applied": bool(apply), "from": _emp_brief(old), "to": _emp_brief(new), "summary": summary,
+                        "pending_requests": pending, "pending_total": pending_total, "rows": rows})
+
+
+class EmployeeBulkCreateLoginsAPIView(_B45):
+    """#A {employee_ids? | all_without_login? (true), apply? (false = preview)} perm employee.create_user.
+    Creates logins for active employees without one (max 200 per call); failures are listed."""
+    required_perms = ("employee.create_user",)
+
+    def post(self, request):
+        organization, err = self.org(request)
+        if err:
+            return err
+        qs = Employee.objects.filter(organization=organization, is_active=True)
+        if self.parse_bool(request.data.get("all_without_login")):
+            qs = qs.filter(user__isnull=True).order_by("id")
+            if qs.count() > BULK_LOGIN_MAX:
+                return self.fail(f"{qs.count()} employees have no login. Do at most {BULK_LOGIN_MAX} at a time "
+                                 f"(send employee_ids).")
+        else:
+            ids, errors = _bulk_ids(request, limit=BULK_LOGIN_MAX)
+            if errors:
+                return self.fail("Validation failed.", errors)
+            qs = qs.filter(id__in=ids).order_by("id")
+        apply = self.parse_bool(request.data.get("apply"))
+        base = request.build_absolute_uri("/").rstrip("/")
+        rows = []
+        with transaction.atomic():
+            for emp in qs:
+                if emp.user_id:
+                    rows.append({**_emp_brief(emp), "status": "SKIPPED", "errors": {"employee_id": [
+                        "Already has a login."]}})
+                    continue
+                sid = transaction.savepoint()
+                try:
+                    user, _p = create_employee_user(emp, base_url=base)
+                    OrganizationMembership.objects.update_or_create(organization=organization, user=user,
+                                                                    defaults={"is_active": True})
+                except ValidationError as exc:
+                    transaction.savepoint_rollback(sid)
+                    rows.append({**_emp_brief(emp), "status": "ERROR",
+                                 "errors": {k: v if isinstance(v, list) else [str(v)] for k, v in exc.detail.items()}})
+                    continue
+                if apply:
+                    transaction.savepoint_commit(sid)
+                    self.audit(request, "CREATE", "Employee", emp.id, f"Login created for {emp.employee_code} (bulk).")
+                    rows.append({**_emp_brief(emp), "status": "CREATED", "username": user.username})
+                else:
+                    transaction.savepoint_rollback(sid)
+                    rows.append({**_emp_brief(emp), "status": "READY", "username": emp.employee_code})
+        summary = {s: sum(1 for r in rows if r["status"] == s) for s in ("CREATED", "READY", "SKIPPED", "ERROR")}
+        return self.ok("Logins created; sign-in details are being emailed." if apply else "Preview: nothing saved yet.",
+                       {"applied": bool(apply), "summary": summary, "rows": rows})
+
+
+class EmployeeBulkResendLoginAPIView(_B45):
+    """#A {employee_ids? | not_signed_in? (true: everyone with a login who never signed in)} perm
+    employee.create_user. New temporary password + link for each (max 200)."""
+    required_perms = ("employee.create_user",)
+
+    @transaction.atomic
+    def post(self, request):
+        from .services import resend_employee_login
+        organization, err = self.org(request)
+        if err:
+            return err
+        qs = Employee.objects.filter(organization=organization, is_active=True).select_related("user")
+        if self.parse_bool(request.data.get("not_signed_in")):
+            qs = qs.filter(user__isnull=False, user__is_active=True, user__last_login__isnull=True)
+            if qs.count() > BULK_LOGIN_MAX:
+                return self.fail(f"{qs.count()} people never signed in. Do at most {BULK_LOGIN_MAX} at a time "
+                                 f"(send employee_ids).")
+        else:
+            ids, errors = _bulk_ids(request, limit=BULK_LOGIN_MAX)
+            if errors:
+                return self.fail("Validation failed.", errors)
+            qs = qs.filter(id__in=ids)
+        base = request.build_absolute_uri("/").rstrip("/")
+        rows = []
+        for emp in qs.order_by("id"):
+            sid = transaction.savepoint()
+            try:
+                if emp.user_id and not emp.user.is_active:
+                    raise ValidationError({"employee_id": "The login is deactivated."})
+                resend_employee_login(emp, base_url=base)
+            except ValidationError as exc:
+                transaction.savepoint_rollback(sid)
+                rows.append({**_emp_brief(emp), "status": "ERROR",
+                             "errors": {k: v if isinstance(v, list) else [str(v)] for k, v in exc.detail.items()}})
+                continue
+            transaction.savepoint_commit(sid)
+            rows.append({**_emp_brief(emp), "status": "SENT"})
+        if any(r["status"] == "SENT" for r in rows):
+            self.audit(request, "UPDATE", "Employee", None,
+                       f"Sign-in details resent to {sum(1 for r in rows if r['status'] == 'SENT')} people (bulk).")
+        summary = {s: sum(1 for r in rows if r["status"] == s) for s in ("SENT", "ERROR")}
+        return self.ok("Sign-in details are being emailed.", {"summary": summary, "rows": rows})
+
+
+class EmployeeExportAPIView(_B45):
+    """#A {status? ACTIVE (default) | INACTIVE | ALL, department_id?, branch_id?, designation_id?} -> xlsx of
+    the full employee master in my employee scope. Bank / UPI / PAN in full only with employee.update."""
+    required_perms = ("employee.update", "employee.view_all", "employee.view_team")
+
+    def post(self, request):
+        from django.db.models.functions import Length
+        from common.exports import xlsx_response
+        from common.masking import mask_value
+        organization, err = self.org(request)
+        if err:
+            return err
+        scope, err = self.scope(request, organization)
+        if err:
+            return err
+        st = str(request.data.get("status") or "ACTIVE").upper()
+        if st not in ("ACTIVE", "INACTIVE", "ALL"):
+            return self.fail("Validation failed.", {"status": ["Use ACTIVE, INACTIVE or ALL."]})
+        qs = Employee.objects.filter(organization=organization)
+        if st != "ALL":
+            qs = qs.filter(is_active=(st == "ACTIVE"))
+        for key, field in (("department_id", "department_ref_id"), ("branch_id", "branch_id"),
+                           ("designation_id", "designation_ref_id")):
+            if request.data.get(key):
+                try:
+                    qs = qs.filter(**{field: int(request.data.get(key))})
+                except (TypeError, ValueError):
+                    return self.fail("Validation failed.", {key: ["Must be a number."]})
+        qs = scope.filter(qs, "id").select_related(
+            "department_ref", "designation_ref", "branch", "reports_to", "access_role", "work_state", "user") \
+            .order_by(Length("employee_code"), "employee_code")
+        full = has_perm(request, organization, "employee.update")
+
+        def sens(field, value):
+            return value if full else mask_value(field, value)
+
+        def d(v):
+            return str(v) if v else None
+
+        columns = [
+            ("employee_code", "Code"), ("old_staff_number", "Old staff number"), ("first_name", "First name"),
+            ("middle_name", "Middle name"), ("last_name", "Last name"), ("gender", "Gender"),
+            ("date_of_birth", "Date of birth"), ("mobile", "Mobile"), ("alternate_mobile", "Alternate mobile"),
+            ("personal_email", "Email"), ("address", "Address"), ("pincode", "Pincode"), ("taluka", "Taluka"),
+            ("district", "District"), ("state", "State"), ("department", "Department"),
+            ("designation", "Designation"), ("branch", "Branch"), ("reports_to", "Reports to"),
+            ("access_role", "Access role"), ("employment_type", "Employment type"),
+            ("employment_status", "Status"), ("joining_date", "Joining date"),
+            ("confirmation_status", "Confirmation"), ("probation_end_date", "Probation ends"),
+            ("employment_end_date", "End date"), ("resignation_date", "Exit date"), ("work_state", "Work state"),
+            ("remote", "Remote attendance"), ("pf_uan", "UAN"), ("vpf_percentage", "VPF %"),
+            ("esi_ip_number", "ESI IP number"), ("pan_number", "PAN"), ("tax_regime", "Tax regime"),
+            ("bank_name", "Bank"), ("bank_branch", "Bank branch"), ("bank_account_number", "Account number"),
+            ("bank_ifsc", "IFSC"), ("upi_id", "UPI ID"), ("emergency_contact_name", "Emergency contact"),
+            ("emergency_contact_number", "Emergency number"), ("emergency_contact_relation", "Relation"),
+            ("has_login", "Has login"), ("last_login", "Last sign-in"), ("active", "Active"),
+        ]
+        rows = []
+        for e in qs:
+            rows.append({
+                "employee_code": e.employee_code, "old_staff_number": e.old_staff_number or None,
+                "first_name": e.first_name, "middle_name": e.middle_name, "last_name": e.last_name,
+                "gender": e.get_gender_display() if e.gender else None, "date_of_birth": d(e.date_of_birth),
+                "mobile": e.mobile, "alternate_mobile": e.alternate_mobile, "personal_email": e.personal_email,
+                "address": e.address, "pincode": e.pincode, "taluka": e.taluka, "district": e.district,
+                "state": e.state,
+                "department": e.department_ref.name if e.department_ref_id else e.department,
+                "designation": e.designation_ref.name if e.designation_ref_id else e.designation,
+                "branch": e.branch.name if e.branch_id else None,
+                "reports_to": (f"{e.reports_to.first_name} {e.reports_to.last_name or ''} "
+                               f"({e.reports_to.employee_code})".replace("  ", " ") if e.reports_to_id else None),
+                "access_role": e.access_role.name if e.access_role_id else None,
+                "employment_type": e.get_employment_type_display() if e.employment_type else None,
+                "employment_status": e.get_employment_status_display(),
+                "joining_date": d(e.joining_date), "confirmation_status": e.get_confirmation_status_display(),
+                "probation_end_date": d(e.probation_end_date), "employment_end_date": d(e.employment_end_date),
+                "resignation_date": d(e.resignation_date),
+                "work_state": e.work_state.state_name if e.work_state_id else None,
+                "remote": bool(e.attendance_location_exempt), "pf_uan": e.pf_uan,
+                "vpf_percentage": float(e.vpf_percentage or 0), "esi_ip_number": e.esi_ip_number,
+                "pan_number": sens("pan_number", e.pan_number), "tax_regime": e.tax_regime,
+                "bank_name": e.bank_name, "bank_branch": e.bank_branch,
+                "bank_account_number": sens("bank_account_number", e.bank_account_number),
+                "bank_ifsc": e.bank_ifsc, "upi_id": sens("upi_id", e.upi_id),
+                "emergency_contact_name": e.emergency_contact_name,
+                "emergency_contact_number": e.emergency_contact_number,
+                "emergency_contact_relation": e.emergency_contact_relation,
+                "has_login": bool(e.user_id),
+                "last_login": (_tz.localtime(e.user.last_login).strftime("%d %b %Y %H:%M")
+                               if e.user_id and e.user.last_login else None),
+                "active": e.is_active,
+            })
+        report = {"report": "employee_master", "title": "Employee master",
+                  "filters": {"status": st, "scope": scope.scope,
+                              **{k: request.data.get(k) for k in ("department_id", "branch_id", "designation_id")
+                                 if request.data.get(k)}},
+                  "columns": [{"key": k, "label": label, "type": "text"} for k, label in columns],
+                  "rows": rows, "totals": {}}
+        self.audit(request, "DOWNLOAD", "Employee", None, f"Employee master exported ({len(rows)} rows).")
+        return xlsx_response(report, organization)

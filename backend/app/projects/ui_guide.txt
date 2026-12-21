@@ -26,3 +26,7 @@ PROCESS
 ACCESS (batch 4)
   - Projects admin menu: project.manage. Members keep using My projects / My tasks.
   - A project.manage user manages tasks on every project (ADMIN).
+
+BATCH 53
+  Project team: "Add people" with a multi-select (team-allocation/bulk-create/); show the result rows
+  (added / already on the team / error).

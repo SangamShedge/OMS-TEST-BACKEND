@@ -1,5 +1,6 @@
 from django.urls import path
 from .views import (
+    UserLookupAPIView, SuOwnerLoginHelpAPIView,  # batch 53
     RegisterAPIView, LoginAPIView, RefreshTokenAPIView, ChangePasswordAPIView, ForgotPasswordAPIView,
     LogoutAPIView, LogoutAllAPIView,
     MyProfileAPIView,MyProfileUpdateAPIView,
@@ -52,6 +53,7 @@ urlpatterns = [
     path("user/update/", UserUpdateAPIView.as_view()),                               #SU
     path("user/deactivate/", UserDeactivateAPIView.as_view()),                       #SU  batch 52d: not yourself / not the last super admin; signs the account out
     path("user/reactivate/", UserReactivateAPIView.as_view()),                       #SU  batch 52d {id, reason?}
+    path("user/lookup/", UserLookupAPIView.as_view()),                               #SU  batch 53 {email | mobile | username} exact; companies + employee records
 
     # Roles             
     path("role/create/", RoleCreateAPIView.as_view()),                               #SU
@@ -79,13 +81,14 @@ urlpatterns = [
     path("organization/su/set-code/", SuCompanyCodeSetAPIView.as_view()),                              #SU  preview / confirm
     path("organization/su/renumber-employees/", SuRenumberEmployeesAPIView.as_view()),                 #SU  before first finalised payroll
     path("organization/su/apply-defaults/", SuApplyDefaultsAPIView.as_view()),                         #SU  missing settings + optional starter data; preview / confirm
+    path("organization/su/owner-login/", SuOwnerLoginHelpAPIView.as_view()),                           #SU  batch 53 {organization_id} new temporary password + link emailed to the owner
     path("platform/setup/status/", PlatformSetupStatusAPIView.as_view()),                              #SU  checklist, changes nothing
     path("platform/setup/run/", PlatformSetupRunAPIView.as_view()),                                    #SU  fill missing platform data; preview / confirm
     path("platform/renumber/", PlatformRenumberAPIView.as_view()),                                     #DEV #SU  ids 1, 2, 3 ... of the 7 SQL-export tables only; confirm only while DEBUG
     path("set-password/<str:token>/", SetPasswordPublicView.as_view(), name="set-password-public"),   #PUB  page from the welcome email
 
     path("organization/assign-owner/", OrganizationAssignOwnerAPIView.as_view()),    #SU
-    path("organization/assign-user/", OrganizationAssignUserAPIView.as_view()),      #A #SU
+    path("organization/assign-user/", OrganizationAssignUserAPIView.as_view()),      #A #SU  owner or super admin; {organization_id, user_id | email | mobile, role_id? (Employee)} (batch 53)
     path("organization/my-organizations/", MyOrganizationsAPIView.as_view()),        #E #A #SU
 
     # DATABASE BACKUP

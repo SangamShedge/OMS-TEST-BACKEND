@@ -240,7 +240,17 @@ class ApplicantDetailSerializer(ApplicantListSerializer):
             "current_company", "current_designation", "current_ctc", "notice_period_days",
             "skills", "education", "experience", "remarks",
             "reports_to", "access_role", "onboarding_data", "converted_at", "updated_at",
+            # Batch 53: pre-joining link status
+            "preboarding_sent_at", "preboarding_submitted_at", "preboarding_status",
         ]
+
+    preboarding_status = serializers.SerializerMethodField()
+
+    def get_preboarding_status(self, obj):
+        """NOT_SENT | SENT (waiting for the candidate) | SUBMITTED."""
+        if obj.preboarding_submitted_at:
+            return "SUBMITTED"
+        return "SENT" if obj.preboarding_sent_at else "NOT_SENT"
 
     def get_state(self, obj):
         return _ref(obj.state, "state_name")

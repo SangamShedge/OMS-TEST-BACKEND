@@ -898,3 +898,17 @@ POST user/reactivate/  {id, reason?}  NEW
   The person signs in with their old password (or "forgot password").
 Companies: organization/list/ {status: SUSPENDED | CLOSED | ALL} + organization/su/set-status/ {status: ACTIVE}
 (batch 50) — unchanged.
+
+BATCH 53 — FIND A LOGIN / OWNER SIGN-IN HELP / ASSIGN BY EMAIL
+POST user/lookup/  {email? | mobile? | username?}  NEW  super admin only (403 otherwise)
+  Exact match (email / username ignore case; mobile: digits only, +91 ignored). Up to 5 logins:
+  [{id, username, name, email, mobile, is_active, role, is_super_admin, last_login, password_is_temporary,
+    companies [{organization_id, organization_name, organization_code, company_status, membership_active,
+    is_owner}], employee_records [{employee_id, employee_code, organization_id, is_active, employment_status}]}]
+  404 "No login found."
+POST organization/su/owner-login/  {organization_id}  NEW  super admin only
+  The owner gets a new temporary password + "set your password" link by email (old links stop working) and is
+  signed out everywhere. 400: no owner / owner login deactivated (user/reactivate/) / no email. Logged.
+POST organization/assign-user/  + email or mobile instead of user_id; role_id optional (default: Employee role).
+  {organization_id, user_id | email | mobile, role_id?}. Rules unchanged (owner or super admin; one active
+  company per login; not the Admin role).

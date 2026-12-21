@@ -566,7 +566,7 @@ class EntryReviewAPIView(WorkLogBaseAPIView):
 # Batch 32: reporting-manager rights (#RM). A reporting manager without a role
 # has these codes on these endpoints only, for their own team (common.permissions).
 # =========================================================
-EntryListAPIView.rm_codes = ('worklog.view_team',)
-EntryDetailAPIView.rm_codes = ('worklog.view_team',)
+EntryListAPIView.rm_codes = ('worklog.view_team', 'worklog.approve')     # batch 53: can_review
+EntryDetailAPIView.rm_codes = ('worklog.view_team', 'worklog.approve')   # batch 53
 EntryReviewAPIView.rm_codes = ('worklog.view_team', 'worklog.approve')
 EntrySummaryAPIView.rm_codes = ()     # summary / export stays with roles

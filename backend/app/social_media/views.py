@@ -54,6 +54,7 @@ from .template_services import (
     render_meta_callback_success,
     render_meta_callback_error,
 )
+from common.services import data_list  # batch 53
 
 User = get_user_model()
 
@@ -483,7 +484,7 @@ class SocialPostCreateAPIView(APIView):
         caption = request.data.get("caption", "")
 
         files = request.FILES.getlist("media")
-        media_types = request.data.getlist("media_type")
+        media_types = data_list(request.data, "media_type")
 
         # Validate media
         if not files:
@@ -707,7 +708,7 @@ class SocialPostUpdateAPIView(APIView):
         files = request.FILES.getlist("media")
 
         if files:
-            media_types = request.data.getlist("media_type")
+            media_types = data_list(request.data, "media_type")
 
             # Validate media types
             if not media_types:

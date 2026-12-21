@@ -16,3 +16,7 @@ Admin website — Employees > Exits
   - Settings page (exit.manage).
 Status chips: PENDING amber, APPROVED blue ("Serving notice"), COMPLETED green, REJECTED red,
 WITHDRAWN grey. Settlement: DRAFT grey, APPROVED blue, PAID green.
+
+BATCH 53
+  Exit detail: when direct_reports.count > 0 show a warning card "N people report to <name>" with
+  "Hand over team" (employees/manager-handover/).

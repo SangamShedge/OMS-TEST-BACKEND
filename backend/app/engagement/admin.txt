@@ -43,3 +43,8 @@ Badges: THANK_YOU, TEAM_PLAYER, PROBLEM_SOLVER, GO_GETTER (Above and beyond), CU
         LEADERSHIP, MENTOR.
 Notifications: SURVEY_PUBLISHED (reference_type survey), RECOGNITION_RECEIVED (reference_type recognition).
 Audit module ENGAGEMENT.
+
+BATCH 53
+  POST surveys/admin-detail/ {survey_id}  perm engagement.manage. Any status (drafts too): the survey
+       (as in surveys/list/) + questions, audience [{id, name}] (departments / branches), audience_size,
+       responses, response_rate (%), can_edit (DRAFT only), updated_at. Results stay on surveys/results/.

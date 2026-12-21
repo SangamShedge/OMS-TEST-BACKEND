@@ -153,8 +153,14 @@ def journal(run, group_by="none"):
         raise AccountingError({"run_id": ["This run has no generated payslips."]})
     for r in records:
         cc = _cc(r.employee, group_by)
-        target = r.net + r.total_deductions
         lines = list(r.line_items.all())
+        # Batch 53: LOP is inside total_deductions but already reduces salary expense below,
+        # so leave it out here (it was booked again as an adjustment + other deduction).
+        lop_total = sum((li.amount for li in lines if li.component_type == "LOP"), ZERO)
+        ded_lines = sum((li.amount for li in lines if li.component_type == "DEDUCTION"), ZERO)
+        if r.total_deductions - ded_lines < lop_total:
+            lop_total = ZERO          # an older / hand-made record whose total leaves LOP out
+        target = r.net + r.total_deductions - lop_total
         earned = ZERO
         for li in lines:
             if li.component_type == "EARNING" and li.component_code != "GROSS":
@@ -177,7 +183,7 @@ def journal(run, group_by="none"):
                 "TDS_PAYABLE": r.tds, "LWF_PAYABLE": r.lwf_employee}
         for head, amt in stat.items():
             add(head, -amt)
-        rest = r.total_deductions - sum(stat.values(), ZERO)
+        rest = r.total_deductions - lop_total - sum(stat.values(), ZERO)
         for li in lines:
             if li.component_type == "DEDUCTION" and li.component_code not in STATUTORY_CODES and rest > 0:
                 amt = min(li.amount, rest)

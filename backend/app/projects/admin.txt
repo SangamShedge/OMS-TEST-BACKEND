@@ -1335,3 +1335,11 @@ The organization owner has every code. Codes come from the caller's access role.
 BATCH 47: task/rate/ {task_id, rating 1-5, comment?} (performance setting task_rating_enabled; project head,
   project.manage or the task's creator; not the assignee; DONE only). Task list / detail add rating,
   rating_comment, rated_at (detail) and on_time (finished on or before the due date).
+
+BATCH 53
+  POST team-allocation/bulk-create/ {project, employee_ids (max 200), project_role?, allocation_percentage?,
+       start_date?, end_date?, notes?}  perm project.manage. Same rules as team-allocation/create/ per person;
+       people already on the team -> SKIPPED, others failing -> ERROR; each added person is told.
+       -> {summary {ADDED, SKIPPED, ERROR}, rows [{employee_id, employee_code, name, status, allocation_id?, errors?}]}
+       Project head: still team-allocation/assign-head/.
+  Fix: update/ with JSON (remove_document_ids as a list) no longer gives a server error.

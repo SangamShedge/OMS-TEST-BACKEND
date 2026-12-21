@@ -316,3 +316,24 @@ def would_create_reporting_cycle(employee, new_manager):
         current = current.reports_to
         hops += 1
     return False
+
+
+def data_list(data, key, ints=False):
+    """Batch 53: a list from request.data for both multipart (repeated keys) and JSON
+    (a list, a single value, or "1,2,3")."""
+    if hasattr(data, "getlist"):
+        values = data.getlist(key)
+        if len(values) == 1 and isinstance(values[0], str) and "," in values[0]:
+            values = values[0].split(",")
+    else:
+        values = data.get(key)
+        if values in (None, ""):
+            values = []
+        elif isinstance(values, str):
+            values = values.split(",")
+        elif not isinstance(values, (list, tuple)):
+            values = [values]
+    values = [v.strip() if isinstance(v, str) else v for v in values if v not in (None, "")]
+    if ints:
+        values = [int(v) for v in values if str(v).isdigit()]
+    return values

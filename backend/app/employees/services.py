@@ -356,3 +356,54 @@ def close_open_assignments(employee, last_working_day):
             employee=employee, effective_from__gt=last_working_day,
         ).count()
     return result
+
+
+# =========================================================
+# BATCH 53: DIRECT REPORTS / MANAGER HANDOVER
+# =========================================================
+# (app label, model, employee path, pending statuses, label). Approvals follow Employee.reports_to
+# at decision time, so moving people also moves their waiting requests to the new manager.
+PENDING_SOURCES = (
+    ("leave", "LeaveApplication", "employee_id", ("PENDING",), "Leave"),
+    ("leave", "CompOffRequest", "employee_id", ("PENDING",), "Comp-off"),
+    ("attendance", "AttendanceCorrection", "attendance__employee_id", ("PENDING",), "Attendance corrections"),
+    ("attendance", "ShiftSwapRequest", "requester_id", ("PENDING_APPROVAL",), "Shift swaps"),
+    ("calendar_app", "OptionalHolidaySelection", "employee_id", ("PENDING",), "Optional holidays"),
+    ("expenses", "EmployeeReimbursement", "employee_id", ("PENDING",), "Reimbursements"),
+    ("gatepass", "GatePass", "employee_id", ("PENDING",), "Gate passes"),
+    ("worklog", "WorkEntry", "employee_id", ("SUBMITTED",), "Work diary"),
+    ("exits", "ExitRequest", "employee_id", ("PENDING",), "Exits"),
+    ("employees", "ProfileChangeRequest", "employee_id", ("PENDING",), "Profile corrections"),
+)
+
+
+def pending_requests_for(employee_ids):
+    """{label: count} of waiting requests raised by these employees (only non-zero), and the total."""
+    from django.apps import apps
+    ids = list(employee_ids)
+    out = {}
+    if not ids:
+        return out, 0
+    for app_label, model_name, path, statuses, label in PENDING_SOURCES:
+        try:
+            model = apps.get_model(app_label, model_name)
+        except LookupError:
+            continue
+        n = model.objects.filter(**{f"{path}__in": ids, "status__in": statuses}).count()
+        if n:
+            out[label] = n
+    return out, sum(out.values())
+
+
+def direct_reports_info(employee, limit=20):
+    """Active people who report to this employee: {count, employees: [first `limit`], pending_requests}."""
+    qs = Employee.objects.filter(reports_to=employee, is_active=True).order_by("first_name", "last_name", "id")
+    ids = list(qs.values_list("id", flat=True))
+    pending, total = pending_requests_for(ids)
+    return {
+        "count": len(ids),
+        "employees": [{"id": e.id, "employee_code": e.employee_code,
+                       "name": f"{e.first_name} {e.last_name or ''}".strip()} for e in qs[:limit]],
+        "pending_requests": pending,
+        "pending_total": total,
+    }

@@ -1858,17 +1858,27 @@ class OrganizationAssignUserAPIView(APIView):
         organization_id = request.data.get("organization_id")
         user_id = request.data.get("user_id")
         role_id = request.data.get("role_id")
+        # Batch 53: the owner has no user list, so the login can be named by its exact email or mobile,
+        # and role_id defaults to the Employee role.
+        email = str(request.data.get("email") or "").strip()
+        mobile = "".join(ch for ch in str(request.data.get("mobile") or "") if ch.isdigit())
 
-        if not organization_id or not user_id or not role_id:
+        if not organization_id or not (user_id or email or mobile):
             return Response(
                 {
                     "status": False,
                     "message": (
-                        "organization_id, user_id and role_id are required."
+                        "organization_id and one of user_id, email or mobile are required."
                     ),
                 },
                 status=status.HTTP_400_BAD_REQUEST,
             )
+        if not role_id:
+            default_role = Role.objects.filter(name__iexact="Employee", is_active=True).first()
+            role_id = default_role.id if default_role else None
+            if not role_id:
+                return Response({"status": False, "message": "role_id is required (no active Employee role)."},
+                                status=status.HTTP_400_BAD_REQUEST)
 
         organization = Organization.objects.filter(
             id=organization_id,
@@ -1902,8 +1912,14 @@ class OrganizationAssignUserAPIView(APIView):
                 status=status.HTTP_403_FORBIDDEN,
             )
 
+        if user_id:
+            user_q = Q(id=user_id)
+        elif email:
+            user_q = Q(email__iexact=email)
+        else:
+            user_q = Q(mobile=mobile) | Q(mobile=mobile[-10:]) | Q(mobile=f"+91{mobile[-10:]}")
         user = User.objects.select_for_update().filter(
-            id=user_id,
+            user_q,
             is_active=True,
         ).first()
 
@@ -3311,3 +3327,107 @@ class UserReactivateAPIView(APIView):
                      new_data=UserSerializer(user).data)
         return Response({"status": True, "message": "Account reactivated. The person can sign in again.",
                          "data": UserSerializer(user).data}, status=status.HTTP_200_OK)
+
+
+# =========================================================
+# BATCH 53: SUPER ADMIN — FIND A LOGIN / OWNER SIGN-IN HELP
+# =========================================================
+def _login_brief(u):
+    from app.employees.models import Employee
+    memberships = OrganizationMembership.objects.filter(user=u).select_related("organization")
+    return {
+        "id": u.id, "username": u.username, "name": (u.get_full_name() or u.username).strip(),
+        "email": u.email, "mobile": getattr(u, "mobile", None), "is_active": u.is_active,
+        "role": u.role.name if getattr(u, "role_id", None) else None, "is_super_admin": is_super_admin(u),
+        "last_login": u.last_login, "password_is_temporary": getattr(u, "password_is_temporary", False),
+        "companies": [{"organization_id": m.organization_id, "organization_name": m.organization.organization_name,
+                       "organization_code": m.organization.organization_code,
+                       "company_status": m.organization.status, "membership_active": m.is_active,
+                       "is_owner": m.organization.owner_id == u.id} for m in memberships],
+        "employee_records": [{"employee_id": e.id, "employee_code": e.employee_code,
+                              "organization_id": e.organization_id, "is_active": e.is_active,
+                              "employment_status": e.employment_status}
+                             for e in Employee.objects.filter(user=u)],
+    }
+
+
+class UserLookupAPIView(OrgAPIView):
+    """#SU {email? | mobile? | username?} exact match (email / username ignore case). The login(s) found with
+    their companies, owner flags and employee records."""
+    permission_classes = [IsAuthenticated]
+
+    def post(self, request):
+        denied = _super_admin_only(request)
+        if denied:
+            return denied
+        email = str(request.data.get("email") or "").strip()
+        mobile = "".join(ch for ch in str(request.data.get("mobile") or "") if ch.isdigit())
+        username = str(request.data.get("username") or "").strip()
+        if not (email or mobile or username):
+            return self.fail("Send email, mobile or username.", {"email": ["Send email, mobile or username."]})
+        q = Q()
+        if email:
+            q |= Q(email__iexact=email)
+        if mobile:
+            q |= Q(mobile=mobile) | Q(mobile=mobile[-10:]) | Q(mobile=f"+91{mobile[-10:]}")
+        if username:
+            q |= Q(username__iexact=username)
+        users = list(User.objects.filter(q).select_related("role")[:5])
+        if not users:
+            return self.fail("No login found.", http_status=status.HTTP_404_NOT_FOUND)
+        return self.ok("Login found.", [_login_brief(u) for u in users])
+
+
+class SuOwnerLoginHelpAPIView(OrgAPIView):
+    """#SU {organization_id} the owner gets a new temporary password and a set-password link by email
+    (old links stop working). Refused when the company has no owner, the owner login is inactive or has
+    no email."""
+    permission_classes = [IsAuthenticated]
+
+    @transaction.atomic
+    def post(self, request):
+        denied = _super_admin_only(request)
+        if denied:
+            return denied
+        org = Organization.objects.select_related("owner").filter(id=request.data.get("organization_id") or 0).first()
+        if org is None:
+            return self.fail("Company not found.", http_status=status.HTTP_404_NOT_FOUND)
+        owner = org.owner
+        if owner is None:
+            return self.fail("This company has no owner. Assign one first (organization/assign-owner/).")
+        if not owner.is_active:
+            return self.fail("The owner's login is deactivated. Reactivate it first (user/reactivate/).")
+        if not owner.email:
+            return self.fail("The owner's login has no email address.")
+        from app.employees.services import _temporary_password
+        from .password_setup import issue, mark_temporary
+        password = _temporary_password()
+        owner.set_password(password)
+        owner.save(update_fields=["password"])
+        mark_temporary(owner)
+        link = issue(owner, request.build_absolute_uri("/").rstrip("/"))
+        logout_all_sessions(owner)
+
+        def _send(user_id=owner.pk, pwd=password, url=link, org_id=org.pk):
+            from common.emails import send_branded_email
+            u = User.objects.get(pk=user_id)
+            o = Organization.objects.get(pk=org_id)
+            frontend = (settings.FRONTEND_URL or "").rstrip("/")
+            try:
+                send_branded_email(
+                    to=u.email, subject=f"New sign-in details - {o.organization_name}",
+                    template="employee_account_created.html", organization=o,
+                    context={"first_name": u.first_name, "last_name": u.last_name, "username": u.username,
+                             "email": u.email, "password": pwd, "employee_code": u.username,
+                             "organization_name": o.organization_name,
+                             "login_url": f"{frontend}/login" if frontend else "", "set_password_url": url,
+                             "link_hours": 72, "resent": True})
+            except Exception:
+                logging.getLogger(__name__).exception("Owner sign-in email failed for user %s", user_id)
+
+        transaction.on_commit(_send)
+        log_activity(request=request, action="PASSWORD_CHANGE", module="USER", object_type="User", object_id=owner.id,
+                     description=f"Super admin sent new sign-in details to the owner of {org.organization_name}.")
+        return self.ok("New sign-in details are being emailed to the owner.",
+                       {"organization_id": org.id, "owner": {"id": owner.id, "username": owner.username,
+                                                             "email": owner.email}})

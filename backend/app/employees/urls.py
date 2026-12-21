@@ -1,6 +1,8 @@
 from django.urls import path
 
 from .views import (
+    EmployeeBulkTransferAPIView, ManagerHandoverAPIView, EmployeeBulkCreateLoginsAPIView,  # batch 53
+    EmployeeBulkResendLoginAPIView, EmployeeExportAPIView,  # batch 53
     EmployeeResendLoginAPIView,
     ProbationListAPIView, ProbationConfirmAPIView, ProbationExtendAPIView,
     EmployeeCreateAPIView,
@@ -101,4 +103,10 @@ urlpatterns = [
     path("my-history/", MyJobHistoryAPIView.as_view(), name="employee-my-history"),  #E
     path("ending-soon/", EndingSoonAPIView.as_view(), name="employee-ending-soon"),  #A  perm: employee.update | view_all | view_team  interns / contracts by end date
     path("certificate/", CertificateAPIView.as_view(), name="employee-certificate"),  #A  perm: employee.update  INTERNSHIP / EXPERIENCE PDF (file); saved to documents
+    # Batch 53: bulk tools
+    path("bulk-transfer/", EmployeeBulkTransferAPIView.as_view(), name="employee-bulk-transfer"),  #A  perm: employee.update (+ access.manage for access_role_id)  preview unless apply
+    path("manager-handover/", ManagerHandoverAPIView.as_view(), name="employee-manager-handover"),  #A  perm: employee.update  move direct reports to another manager; preview unless apply
+    path("bulk-create-logins/", EmployeeBulkCreateLoginsAPIView.as_view(), name="employee-bulk-create-logins"),  #A  perm: employee.create_user  max 200; preview unless apply
+    path("bulk-resend-login/", EmployeeBulkResendLoginAPIView.as_view(), name="employee-bulk-resend-login"),  #A  perm: employee.create_user  employee_ids | not_signed_in
+    path("export/", EmployeeExportAPIView.as_view(), name="employee-export"),  #A  perm: employee.update | view_all | view_team  xlsx master; bank / PAN full only with employee.update
 ]

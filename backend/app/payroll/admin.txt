@@ -2661,3 +2661,7 @@ BATCH 52
   New companies get two salary structures: Standard (BASIC 50% of gross, HRA 40% of BASIC, SPECIAL = balance) and
   Consolidated (CONSOL = gross, apply_pf off). Edit them under salary structures; assign per employee as usual.
   PT: women in Maharashtra pay nil up to 25,000 (gender on the employee profile is used).
+
+BATCH 53
+  Fix (accounting journal / export): loss of pay is booked only once, as a reduction of salary expense.
+  Before, the same amount was also posted as Dr Salary Adjustments / Cr Other deductions.

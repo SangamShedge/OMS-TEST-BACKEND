@@ -585,3 +585,137 @@ def assets_xlsx(qs, organization, data):
     totals = {"purchase_cost": round(sum(r["purchase_cost"] or 0 for r in rows), 2)}
     return xlsx_response({"report": "asset_register", "title": "Asset register", "filters": filters,
                           "columns": columns, "rows": rows, "totals": totals}, organization)
+
+
+# =========================================================
+# BATCH 53: BULK ISSUE / BULK RETURN
+# =========================================================
+class AssetBulkAssignAPIView(AssetBaseAPIView):
+    """#A JSON {items: [{asset_id, employee_id, condition?, note?}], assigned_on?} perm asset.manage.
+    Same rules as asset/assign/ per item (max 200); items that fail are skipped and listed."""
+    required_perms = ("asset.manage",)
+    MAX = 200
+
+    @transaction.atomic
+    def post(self, request):
+        from app.employees.models import Employee
+        from app.communications.notification_service import notify
+
+        organization, err = self.get_org(request)
+        if err:
+            return err
+        items = request.data.get("items")
+        if not isinstance(items, list) or not items or len(items) > self.MAX:
+            return self.fail("Validation failed.", {"items": [f"Send 1 to {self.MAX} items (JSON list)."]})
+        default_on = request.data.get("assigned_on")
+        rows, seen = [], set()
+        for n, item in enumerate(items, start=1):
+            item = dict(item) if isinstance(item, dict) else {}
+            if default_on and not item.get("assigned_on"):
+                item["assigned_on"] = default_on
+            s = AssetAssignSerializer(data=item)
+            if not s.is_valid():
+                rows.append({"item": n, "status": "ERROR", "errors": s.errors})
+                continue
+            data = s.validated_data
+            if data["asset_id"] in seen:
+                rows.append({"item": n, "asset_id": data["asset_id"], "status": "ERROR",
+                             "errors": {"asset_id": ["Same asset twice in this list."]}})
+                continue
+            seen.add(data["asset_id"])
+            asset = Asset.objects.select_for_update().filter(
+                pk=data["asset_id"], organization=organization, is_active=True).first()
+            employee = Employee.objects.filter(pk=data["employee_id"], organization=organization,
+                                               is_active=True).first()
+            errs = {}
+            if asset is None:
+                errs["asset_id"] = ["Asset not found."]
+            elif asset.status != "AVAILABLE":
+                errs["asset_id"] = [f"Not available ({asset.get_status_display()})."]
+            if employee is None:
+                errs["employee_id"] = ["Active employee not found."]
+            if errs:
+                rows.append({"item": n, "asset_id": data["asset_id"], "status": "ERROR", "errors": errs})
+                continue
+            on = data.get("assigned_on") or timezone.localdate()
+            AssetAssignment.objects.create(asset=asset, employee=employee, assigned_on=on,
+                                           condition_on_issue=data.get("condition"),
+                                           issue_note=data.get("note") or None, assigned_by=request.user)
+            asset.status, asset.current_holder, asset.updated_by = "ASSIGNED", employee, request.user
+            asset.save(update_fields=["status", "current_holder", "updated_by", "updated_at"])
+            if employee.user_id:
+                transaction.on_commit(lambda u=employee.user, a=asset: notify(
+                    users=u, event_code="ASSET_ASSIGNED", title=f"Asset issued: {a.name}",
+                    body=f"{a.asset_code} has been issued to you.", reference_type="asset", reference_id=a.id))
+            log_activity(request=request, action="UPDATE", module="ASSET", object_type="Asset", object_id=asset.id,
+                         description=f"Asset {asset.asset_code} assigned to {employee.employee_code} (bulk).",
+                         new_data={"employee_id": employee.id, "assigned_on": str(on)})
+            rows.append({"item": n, "asset_id": asset.id, "asset_code": asset.asset_code,
+                         "employee_id": employee.id, "employee_code": employee.employee_code, "status": "ASSIGNED"})
+        summary = {k: sum(1 for r in rows if r["status"] == k) for k in ("ASSIGNED", "ERROR")}
+        return self.ok(f"{summary['ASSIGNED']} assets issued.", {"summary": summary, "rows": rows})
+
+
+class AssetBulkReturnAPIView(AssetBaseAPIView):
+    """#A {asset_ids? | employee_id? (everything this person holds), returned_on?, condition?, note?,
+    status_after? AVAILABLE} perm asset.manage. Same rules as asset/return/ per asset (max 200)."""
+    required_perms = ("asset.manage",)
+    MAX = 200
+
+    @transaction.atomic
+    def post(self, request):
+        from common.services import data_list
+        organization, err = self.get_org(request)
+        if err:
+            return err
+        base = Asset.objects.select_for_update().filter(organization=organization, is_active=True)
+        if request.data.get("employee_id"):
+            assets = list(base.filter(status="ASSIGNED", current_holder_id=request.data.get("employee_id")))
+            if not assets:
+                return self.fail("This employee holds no assets.")
+            ids = [a.id for a in assets]
+        else:
+            ids = list(dict.fromkeys(data_list(request.data, "asset_ids", ints=True)))
+            if not ids:
+                return self.fail("Validation failed.", {"asset_ids": ["Send asset_ids or employee_id."]})
+        if len(ids) > self.MAX:
+            return self.fail("Validation failed.", {"asset_ids": [f"At most {self.MAX} at a time."]})
+        found = {a.id: a for a in base.filter(id__in=ids)}
+        shared = {k: request.data.get(k) for k in ("returned_on", "condition", "note", "status_after")
+                  if request.data.get(k) not in (None, "")}
+        rows = []
+        for aid in ids:
+            s = AssetReturnSerializer(data={**shared, "asset_id": aid})
+            if not s.is_valid():
+                rows.append({"asset_id": aid, "status": "ERROR", "errors": s.errors})
+                continue
+            data = s.validated_data
+            asset = found.get(aid)
+            if asset is None:
+                rows.append({"asset_id": aid, "status": "ERROR", "errors": {"asset_id": ["Asset not found."]}})
+                continue
+            if asset.status != "ASSIGNED":
+                rows.append({"asset_id": aid, "asset_code": asset.asset_code, "status": "ERROR",
+                             "errors": {"asset_id": ["Not assigned to anyone."]}})
+                continue
+            on = data.get("returned_on") or timezone.localdate()
+            row = asset.assignments.filter(returned_on__isnull=True).order_by("-assigned_on", "-id").first()
+            if row is not None:
+                if on < row.assigned_on:
+                    rows.append({"asset_id": aid, "asset_code": asset.asset_code, "status": "ERROR",
+                                 "errors": {"returned_on": ["Cannot be before the issue date."]}})
+                    continue
+                row.returned_on, row.condition_on_return = on, data.get("condition")
+                row.return_note, row.returned_by = data.get("note") or None, request.user
+                row.save(update_fields=["returned_on", "condition_on_return", "return_note", "returned_by"])
+            holder_id = asset.current_holder_id
+            asset.status = data.get("status_after") or "AVAILABLE"
+            asset.current_holder, asset.updated_by = None, request.user
+            asset.save(update_fields=["status", "current_holder", "updated_by", "updated_at"])
+            log_activity(request=request, action="UPDATE", module="ASSET", object_type="Asset", object_id=asset.id,
+                         description=f"Asset {asset.asset_code} returned (bulk).",
+                         old_data={"employee_id": holder_id},
+                         new_data={"returned_on": str(on), "status": asset.status})
+            rows.append({"asset_id": aid, "asset_code": asset.asset_code, "status": "RETURNED"})
+        summary = {k: sum(1 for r in rows if r["status"] == k) for k in ("RETURNED", "ERROR")}
+        return self.ok(f"{summary['RETURNED']} assets returned.", {"summary": summary, "rows": rows})

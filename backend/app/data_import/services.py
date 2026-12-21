@@ -224,6 +224,20 @@ def _employees(ctx, index, rows):
                 data[key] = t
         if not data.get("joining_date") and "joining_date" not in errs:
             errs["joining_date"] = ["Required."]
+        # Batch 53: every column the template marks required (mobile was let through empty).
+        for key, _label, req, *_x in COLUMNS["EMPLOYEES"]:
+            if req and key not in ("department", "designation", "branch", "access_role", "reporting_manager") \
+                    and not data.get(key) and key not in errs:
+                errs[key] = ["Required."]
+        if data.get("mobile"):
+            m = data["mobile"]
+            if len(m) == 12 and m.startswith("91"):
+                m = m[2:]
+            elif len(m) == 11 and m.startswith("0"):
+                m = m[1:]
+            if len(m) != 10:
+                errs.setdefault("mobile", []).append("Use a 10-digit mobile number.")
+            data["mobile"] = m
         for col, table, field in (("department", ctx.dept, "department_id"), ("designation", ctx.desig, "designation_id"),
                                   ("branch", ctx.branch, "branch_id"), ("access_role", ctx.role, "access_role_id")):
             t = _text(get(col))

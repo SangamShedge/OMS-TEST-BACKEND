@@ -284,3 +284,7 @@ REFERRAL REWARDS
   not the referrer): approve = one-time payroll earning "Referral reward" for the referrer -> APPROVED,
   PAID when that payroll / F&F is paid. referrals/my/ (#E).
   Daily: python manage.py referral_rewards_check; task app.recruitment.tasks.referral_rewards_check_task.
+
+BATCH 53
+  applicant/detail/ + preboarding_sent_at, preboarding_submitted_at, preboarding_status
+  (NOT_SENT | SENT = waiting for the candidate | SUBMITTED).
