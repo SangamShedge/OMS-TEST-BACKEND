@@ -348,7 +348,7 @@ INTENDED #SU behavior.
 --------------------------------------------------------------------------------
 4.1  POST /accounts/user/list/
 --------------------------------------------------------------------------------
-Auth : #SU   (intended; currently #E #A #SU)
+Auth : #SU   (enforced, batch 52d)
 Purpose : List all active users.
 
 Request: {}
@@ -363,7 +363,7 @@ Response 200:
 --------------------------------------------------------------------------------
 4.2  POST /accounts/user/detail/
 --------------------------------------------------------------------------------
-Auth : #SU   (intended; currently #E #A #SU)
+Auth : #SU   (enforced, batch 52d)
 Purpose : Fetch a single active user.
 
 Request: { "id": 30 }
@@ -381,7 +381,7 @@ Response 404: { "status": false, "message": "Account not found." }
 --------------------------------------------------------------------------------
 4.3  POST /accounts/user/update/
 --------------------------------------------------------------------------------
-Auth : #SU   (intended; currently #E #A #SU)
+Auth : #SU   (enforced, batch 52d)
 Purpose : Admin-level update of another user (including role and is_active).
 
 Request (multipart/form-data):
@@ -414,7 +414,7 @@ NOTE:
 --------------------------------------------------------------------------------
 4.4  POST /accounts/user/deactivate/
 --------------------------------------------------------------------------------
-Auth : #SU   (intended; currently #E #A #SU)
+Auth : #SU   (enforced, batch 52d)
 Purpose : Soft-delete a user (sets is_active=false).
 
 Request: { "id": 30 }
@@ -828,16 +828,16 @@ ANY AUTHENTICATED USER (#E #A #SU) (6)
   POST /organization/my-organizations/
 
 SUPER ADMIN (#SU) (12 intended)
-  POST /register/                         ⚠ currently public
-  POST /user/list/                        ⚠ currently any auth
-  POST /user/detail/                      ⚠ currently any auth
-  POST /user/update/                      ⚠ currently any auth
-  POST /user/deactivate/                  ⚠ currently any auth
-  POST /role/create/                      ⚠ currently any auth
-  POST /role/list/                        ⚠ currently any auth
-  POST /role/detail/                      ⚠ currently any auth
-  POST /role/update/                      ⚠ currently any auth
-  POST /role/delete/                      ⚠ currently any auth
+  POST /register/                         ✅ enforced (batch 52d)
+  POST /user/list/                        ✅ enforced (batch 52d)
+  POST /user/detail/                      ✅ enforced (batch 52d)
+  POST /user/update/                      ✅ enforced (batch 52d)
+  POST /user/deactivate/                  ✅ enforced (batch 52d)
+  POST /role/create/                      ✅ enforced (batch 52d)
+  POST /role/list/                        ✅ enforced (batch 52d)
+  POST /role/detail/                      ✅ enforced (batch 52d)
+  POST /role/update/                      ✅ enforced (batch 52d)
+  POST /role/delete/                      ✅ enforced (batch 52d)
   POST /organization/create/              ✅ enforced
   POST /organization/assign-owner/        ✅ enforced
 

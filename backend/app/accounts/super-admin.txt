@@ -882,3 +882,19 @@ GO-LIVE ORDER
   5. super admin: platform/setup/status/ then platform/setup/run/ {confirm: true} (fills roles, permissions and
      anything not imported; clears the imported rows' user links)
   6. create the first company (its defaults come automatically)
+
+BATCH 52d — PLATFORM ACCOUNTS: SECURITY + REACTIVATE
+Security fix: these were open to ANY signed-in user (register was public). Now super admin only (403 otherwise):
+  register/, user/list/, user/detail/, user/update/, user/deactivate/, role/create/, role/list/, role/detail/,
+  role/update/, role/delete/. register/ now needs sign-in (401 without).
+POST user/list/        {status? "ACTIVE" (default, as before) | "INACTIVE" | "ALL", search?, page?, page_size?}
+  search: username, email, mobile, first / last name. 400 for another status.
+POST user/deactivate/  {id}  + refused for your own account and for the last active super admin (400);
+  signs the account out everywhere (refresh tokens blacklisted) and stops its push notifications.
+POST user/reactivate/  {id, reason?}  NEW
+  400 already active; 400 when the account belongs to an employee who has left (use employees/reactivate/ in that
+  company: it also sets the new joining date and turns the login on); 400 when every company of the account is
+  suspended / closed (reactivate the company first: organization/su/set-status/). Logged with the reason.
+  The person signs in with their old password (or "forgot password").
+Companies: organization/list/ {status: SUSPENDED | CLOSED | ALL} + organization/su/set-status/ {status: ACTIVE}
+(batch 50) — unchanged.

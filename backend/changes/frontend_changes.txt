@@ -1,0 +1,31 @@
+BATCH 52d — FRONTEND CHANGES (platform accounts: security + reactivate)
+
+================================================================================
+1. EMPLOYEE APP (#E, #RM)
+================================================================================
+- No changes. (If the app ever called accounts/user/... or accounts/role/..., it now gets 403: use
+  accounts/my-profile/ for the signed-in person.)
+
+================================================================================
+2. ADMIN WEBSITE (#A, perm)
+================================================================================
+- accounts/user/list/, user/detail/, user/update/, user/deactivate/, role/... and register/ now answer 403 for
+  company admins (they are platform super admin tools). Employees are managed with employees/... as before
+  (employees/list inactive_only, employees/reactivate/). Remove any call to the accounts/user or role endpoints.
+
+================================================================================
+3. SUPER ADMIN (#SU)
+================================================================================
+- accounts/user/list/ + {status: "ACTIVE" (default) | "INACTIVE" | "ALL", search?}: add a status filter
+  (Active / Inactive / All) and a search box to the accounts screen; inactive rows show an "Inactive" badge.
+- NEW POST accounts/user/reactivate/ {id, reason?}: "Reactivate" button on inactive accounts (optional reason).
+  Show the 400 message as is: it explains when to reactivate the employee (company side) or the company first.
+- accounts/user/deactivate/: new 400 messages "You cannot deactivate your own account." and "This is the last
+  active super admin ...". Confirm text: "The person is signed out everywhere and cannot sign in until reactivated."
+- accounts/register/ now needs the super admin's token (it was public).
+
+================================================================================
+4. PUBLIC / KIOSK (#PUB, #KIOSK)
+================================================================================
+- register/ is no longer public: any public sign-up page that used it stops working (company owners are created
+  by the super admin; employees through employees/create-user/).

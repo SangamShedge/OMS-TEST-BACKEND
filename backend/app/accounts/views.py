@@ -105,6 +105,14 @@ class OTPVerifyRateThrottle(_FlexibleRateMixin, AnonRateThrottle):
 RESET_WINDOW_MINUTES = 10
 
 
+
+def _super_admin_only(request):
+    """Batch 52d: 403 unless the caller is the super admin (these endpoints were open to any signed-in user)."""
+    if is_super_admin(request.user):
+        return None
+    return Response({"status": False, "message": "Only the platform super admin can do this.", "data": None},
+                    status=status.HTTP_403_FORBIDDEN)
+
 def logout_all_sessions(user, keep_jti=None):
     """Blacklist every unexpired refresh token of `user` (except keep_jti). Returns how many."""
     from rest_framework_simplejwt.token_blacklist.models import BlacklistedToken, OutstandingToken
@@ -150,10 +158,13 @@ class RegisterAPIView(APIView):
     - Logs the action and handles failures gracefully.
     """
 
-    # permission_classes = [IsAuthenticated]
+    permission_classes = [IsAuthenticated]   # batch 52d: super admin only (was public)
     # throttle_classes = [RegisterRateThrottle]
 
     def post(self, request):
+        denied = _super_admin_only(request)  # batch 52d: platform accounts / roles are super admin only
+        if denied:
+            return denied
         data = request.data.copy()
         profile_photo = request.FILES.get("profile_photo")
 
@@ -1011,7 +1022,23 @@ class UserListAPIView(APIView):
     permission_classes = [IsAuthenticated]
 
     def post(self, request):
-        users = User.objects.filter(is_active=True).select_related("role").order_by("-id")
+        denied = _super_admin_only(request)  # batch 52d: platform accounts / roles are super admin only
+        if denied:
+            return denied
+        # Batch 52d: {status? ACTIVE (default) | INACTIVE | ALL, search? (name, username, email, mobile)}
+        want = str(request.data.get("status") or "ACTIVE").upper()
+        users = User.objects.select_related("role").order_by("-id")
+        if want == "ACTIVE":
+            users = users.filter(is_active=True)
+        elif want == "INACTIVE":
+            users = users.filter(is_active=False)
+        elif want != "ALL":
+            return Response({"status": False, "message": "status must be ACTIVE, INACTIVE or ALL.", "data": None},
+                            status=status.HTTP_400_BAD_REQUEST)
+        term = str(request.data.get("search") or "").strip()
+        if term:
+            users = users.filter(Q(username__icontains=term) | Q(email__icontains=term) | Q(mobile__icontains=term)
+                                 | Q(first_name__icontains=term) | Q(last_name__icontains=term))
         _rows, _pagination = page_or_cap(request, users)  # batch 52: page / safety cap
         serializer = UserSerializer(_rows, many=True)
         _resp = Response(
@@ -1031,6 +1058,9 @@ class UserDetailAPIView(APIView):
     permission_classes = [IsAuthenticated]
 
     def post(self, request):
+        denied = _super_admin_only(request)  # batch 52d: platform accounts / roles are super admin only
+        if denied:
+            return denied
         user_id = request.data.get("id")
         if not user_id:
             return Response(
@@ -1066,6 +1096,9 @@ class UserUpdateAPIView(APIView):
     permission_classes = [IsAuthenticated]
 
     def post(self, request):
+        denied = _super_admin_only(request)  # batch 52d: platform accounts / roles are super admin only
+        if denied:
+            return denied
         user_id = request.data.get("id")
         if not user_id:
             return Response(
@@ -1153,6 +1186,9 @@ class UserDeactivateAPIView(APIView):
     permission_classes = [IsAuthenticated]
 
     def post(self, request):
+        denied = _super_admin_only(request)  # batch 52d: platform accounts / roles are super admin only
+        if denied:
+            return denied
         user_id = request.data.get("id")
         if not user_id:
             return Response(
@@ -1168,12 +1204,22 @@ class UserDeactivateAPIView(APIView):
                 status=status.HTTP_404_NOT_FOUND,
             )
 
+        # Batch 52d: never lock the platform out
+        if user.pk == request.user.pk:
+            return Response({"status": False, "message": "You cannot deactivate your own account.", "data": None},
+                            status=status.HTTP_400_BAD_REQUEST)
+        if user.is_superuser and not User.objects.filter(is_superuser=True, is_active=True).exclude(pk=user.pk).exists():
+            return Response({"status": False, "message": "This is the last active super admin; it cannot be "
+                             "deactivated.", "data": None}, status=status.HTTP_400_BAD_REQUEST)
+
         # Capture old data before deactivation
         old_data = UserSerializer(user).data.copy()
 
         # Soft delete
         user.is_active = False
         user.save(update_fields=["is_active", "updated_at"])
+        logout_all_sessions(user)          # batch 52d: signed out everywhere at once
+        deactivate_device_tokens(user)     # and no more push notifications to the phone
 
         # --- Audit Logging ---
         log_activity(
@@ -1201,6 +1247,9 @@ class RoleCreateAPIView(APIView):
     permission_classes = [IsAuthenticated]
 
     def post(self, request):
+        denied = _super_admin_only(request)  # batch 52d: platform accounts / roles are super admin only
+        if denied:
+            return denied
         serializer = RoleSerializer(data=request.data)
         if serializer.is_valid():
             try:
@@ -1245,6 +1294,9 @@ class RoleListAPIView(APIView):
     permission_classes = [IsAuthenticated]
 
     def post(self, request):
+        denied = _super_admin_only(request)  # batch 52d: platform accounts / roles are super admin only
+        if denied:
+            return denied
         roles = Role.objects.filter(is_active=True).order_by("-id")
         serializer = RoleSerializer(roles, many=True)
         return Response(
@@ -1261,6 +1313,9 @@ class RoleDetailAPIView(APIView):
     permission_classes = [IsAuthenticated]
 
     def post(self, request):
+        denied = _super_admin_only(request)  # batch 52d: platform accounts / roles are super admin only
+        if denied:
+            return denied
         role_id = request.data.get("id")
         if not role_id:
             return Response(
@@ -1296,6 +1351,9 @@ class RoleUpdateAPIView(APIView):
     permission_classes = [IsAuthenticated]
 
     def post(self, request):
+        denied = _super_admin_only(request)  # batch 52d: platform accounts / roles are super admin only
+        if denied:
+            return denied
         role_id = request.data.get("id")
         if not role_id:
             return Response(
@@ -1363,6 +1421,9 @@ class RoleDeleteAPIView(APIView):
     permission_classes = [IsAuthenticated]
 
     def post(self, request):
+        denied = _super_admin_only(request)  # batch 52d: platform accounts / roles are super admin only
+        if denied:
+            return denied
         role_id = request.data.get("id")
         if not role_id:
             return Response(
@@ -3206,3 +3267,47 @@ class PlatformRenumberAPIView(_OrgStatusBase):
             return self.ok("Already numbered 1, 2, 3 ... nothing to do.", report)
         return self.ok(f"Preview: {report['changes']} id(s) would change. Send confirm: true to do it "
                        "(take a database backup first).", report)
+
+
+class UserReactivateAPIView(APIView):
+    """
+    #SU Batch 52d {id, reason?}: switch a deactivated account back on.
+    Refused when the account belongs to a deactivated employee (reactivate the employee in that company instead:
+    employees/reactivate/ sets a new joining date and turns the login on) or when all of its companies are
+    suspended / closed (reactivate the company first).
+    """
+    permission_classes = [IsAuthenticated]
+
+    def post(self, request):
+        denied = _super_admin_only(request)
+        if denied:
+            return denied
+        user = User.objects.filter(id=request.data.get("id") or 0).first()
+        if user is None:
+            return Response({"status": False, "message": "Account not found.", "data": None},
+                            status=status.HTTP_404_NOT_FOUND)
+        if user.is_active:
+            return Response({"status": False, "message": "This account is already active.", "data": None},
+                            status=status.HTTP_400_BAD_REQUEST)
+        from app.employees.models import Employee
+        emp = Employee.objects.filter(user=user, is_active=False).select_related("organization").first()
+        if emp is not None and not Employee.objects.filter(user=user, is_active=True).exists():
+            return Response({"status": False, "data": None,
+                             "message": f"This account belongs to employee {emp.employee_code} of "
+                                        f"{emp.organization.organization_name}, who has left. Reactivate the "
+                                        f"employee in that company (employees/reactivate/) - that also turns the "
+                                        f"login back on."}, status=status.HTTP_400_BAD_REQUEST)
+        companies = Organization.objects.filter(Q(owner=user) | Q(memberships__user=user)).distinct()
+        if companies.exists() and not companies.filter(is_active=True).exists():
+            names = ", ".join(companies.values_list("organization_name", flat=True)[:3])
+            return Response({"status": False, "data": None,
+                             "message": f"Every company of this account is suspended or closed ({names}). "
+                                        f"Reactivate the company first."}, status=status.HTTP_400_BAD_REQUEST)
+        user.is_active = True
+        user.save(update_fields=["is_active", "updated_at"])
+        reason = str(request.data.get("reason") or "").strip()
+        log_activity(request=request, action="UPDATE", module="USER", object_type="User", object_id=user.id,
+                     description=f"User '{user.username}' reactivated." + (f" Reason: {reason}" if reason else ""),
+                     new_data=UserSerializer(user).data)
+        return Response({"status": True, "message": "Account reactivated. The person can sign in again.",
+                         "data": UserSerializer(user).data}, status=status.HTTP_200_OK)

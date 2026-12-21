@@ -4,7 +4,7 @@ from .views import (
     LogoutAPIView, LogoutAllAPIView,
     MyProfileAPIView,MyProfileUpdateAPIView,
     SendOTPAPIView, VerifyOTPAPIView,
-    UserListAPIView, UserDetailAPIView, UserUpdateAPIView, UserDeactivateAPIView,
+    UserListAPIView, UserDetailAPIView, UserUpdateAPIView, UserDeactivateAPIView, UserReactivateAPIView,
     RoleCreateAPIView, RoleListAPIView, RoleDetailAPIView, RoleUpdateAPIView, RoleDeleteAPIView,
     OrganizationCreateAPIView, OrganizationListAPIView, OrganizationDetailAPIView,
     OrganizationUpdateAPIView, OrganizationDeactivateAPIView,
@@ -50,7 +50,8 @@ urlpatterns = [
     path("user/list/", UserListAPIView.as_view()),                                   #SU
     path("user/detail/", UserDetailAPIView.as_view()),                               #SU
     path("user/update/", UserUpdateAPIView.as_view()),                               #SU
-    path("user/deactivate/", UserDeactivateAPIView.as_view()),                       #SU
+    path("user/deactivate/", UserDeactivateAPIView.as_view()),                       #SU  batch 52d: not yourself / not the last super admin; signs the account out
+    path("user/reactivate/", UserReactivateAPIView.as_view()),                       #SU  batch 52d {id, reason?}
 
     # Roles             
     path("role/create/", RoleCreateAPIView.as_view()),                               #SU
