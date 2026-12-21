@@ -89,3 +89,10 @@ sync_to_live.py
 
 *.sql
 *.sqlcls
+
+# database dumps and scheduler files - never commit
+*.sql
+*.sql.gz
+*.sqlcls
+*.dump
+celerybeat-schedule*
