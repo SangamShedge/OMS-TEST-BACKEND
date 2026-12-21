@@ -86,3 +86,6 @@ backend/data/outputs/
 
 AWS.txt
 sync_to_live.py
+
+*.sql
+*.sqlcls
