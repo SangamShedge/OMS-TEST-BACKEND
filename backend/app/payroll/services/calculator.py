@@ -403,6 +403,7 @@ def _build_payslip(
         )
         lwf_result = _compute_lwf(
             statutory_settings, pf_eligible_earned, period_end,
+            employee=employee, gross=q2(full_gross - lop_amount),
         )
         pt_amount = _compute_pt(
             statutory_settings,
@@ -546,7 +547,7 @@ def _build_payslip(
                 "component_name": "Labour Welfare Fund (Employee)",
                 "component_type": "DEDUCTION",
                 "amount": lwf_result["lwf_employee"],
-                "calculation_details": {},
+                "calculation_details": lwf_result.get("details") or {},
             })
     else:
         # SIMPLE mode: single gross earning + LOP only
@@ -723,7 +724,7 @@ def compute_ctc_breakup(organization, structure, monthly_gross=None, as_of=None,
     if settings.payslip_mode == "FULL" and statutory is not None:
         pf = _compute_pf(statutory, q2(pf_base), as_of)
         esi = _compute_esi(statutory, q2(esi_base), as_of)
-        lwf = _compute_lwf(statutory, q2(pf_base), as_of)
+        lwf = _compute_lwf(statutory, q2(pf_base), as_of, gross=gross, average=True)
         employer = {
             "pf_employer": pf["pf_employer"],
             "edli": pf["edli"],

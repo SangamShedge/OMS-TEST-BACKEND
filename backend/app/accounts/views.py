@@ -3697,3 +3697,43 @@ class SuSecuritySettingsAPIView(OrgAPIView):
             "2-step sign-in for super admins is off. Keep it on in production: this login controls every company."]
         row["updated_at"] = p.updated_at
         return self.ok("Saved." if changed else "Fetched.", row)
+
+
+# =========================================================
+# Batch 58: health checks
+# =========================================================
+
+class HealthPingAPIView(APIView):
+    """#PUB GET or POST. For a load balancer / uptime monitor: 200 when the database answers, else 503. No data."""
+    authentication_classes = []
+    permission_classes = [AllowAny]
+    throttle_classes = []
+
+    def _answer(self):
+        from .health import ping
+        result = ping()
+        code = status.HTTP_200_OK if result["status"] == "ok" else status.HTTP_503_SERVICE_UNAVAILABLE
+        return Response({"status": result["status"] == "ok",
+                         "message": "OK" if code == 200 else "Database not reachable", "data": result},
+                        status=code)
+
+    def get(self, request):
+        return self._answer()
+
+    def post(self, request):
+        return self._answer()
+
+
+class SuHealthAPIView(OrgAPIView):
+    """#SU Platform health: database, migrations, Celery, cache, file storage, disk, email, Sentry, keys, debug.
+    {skip?: ["storage", "celery"]}"""
+
+    def post(self, request):
+        from .health import details
+        denied = _super_admin_only(request)
+        if denied:
+            return denied
+        skip = request.data.get("skip") or []
+        if isinstance(skip, str):
+            skip = [s.strip() for s in skip.split(",") if s.strip()]
+        return self.ok("Platform health checked.", details(skip=set(skip)))

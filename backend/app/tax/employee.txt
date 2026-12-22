@@ -31,3 +31,6 @@ POST /tax/my/worksheet/  -> {"tax_year", "selected_regime", "recommended_regime"
     "surcharge_rate", "surcharge", "cess_rate", "cess", "total_tax"}, "tds": {"deducted_so_far",
     "previous_employer_tds", "remaining", "excess_deducted", "months_left", "monthly_estimate"}}
 POST /tax/my/statement/  -> PDF salary tax computation statement (Form 130 itself comes from TRACES via HR).
+
+BATCH 58
+  HR can email the yearly salary tax statement PDF (same as my/statement/). Nothing new to call.

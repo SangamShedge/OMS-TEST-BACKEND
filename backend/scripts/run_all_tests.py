@@ -90,6 +90,9 @@ def _run_all_batches():
     print(f"Files: {len(rows) - len(bad)}/{len(rows)} OK   Checks: {total_ok}/{total_all}   "
           f"Time: {_time.time() - started:.0f}s")
     print("ALL PASSED" if not bad else "FAILED: " + ", ".join(bad))
+    import os as _os
+    if bad and _os.environ.get("CI"):      # batch 58: GitHub Actions marks the run as failed
+        raise SystemExit(1)
 
 
 _run_all_batches()

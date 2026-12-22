@@ -79,8 +79,15 @@ def _explain(name, *args):
         return {}
 
 
-def _explain_pt(state, gross, amount, as_of_date, gender=None):
+def _explain_pt(state, gross, amount, as_of_date, gender=None, employee=None, organization=None):
     try:
+        if employee is not None and organization is not None and state is not None:
+            from .common import pt_slab_gender
+            from .periodic import pt_periodic
+            periodic = pt_periodic(state, employee, organization, gross, as_of_date,
+                                   pt_slab_gender(state, gender, as_of_date))
+            if periodic is not None:
+                return periodic["details"]
         from .explain import pt_details
         return pt_details(state, gross, amount, as_of_date, as_of_date.month == 2, gender)
     except Exception:
@@ -184,6 +191,14 @@ def _compute_pt(statutory_settings, employee, gross_earned, as_of_date, month):
             f"configured for that state. Contact your administrator."
         )
 
+    # Batch 58: half-yearly / yearly PT
+    from .common import pt_slab_gender
+    from .periodic import pt_periodic
+    periodic = pt_periodic(state, employee, statutory_settings.organization, gross_earned, as_of_date,
+                           pt_slab_gender(state, getattr(employee, "gender", None), as_of_date))
+    if periodic is not None:
+        return periodic["amount"]
+
     return get_pt_slab_amount(
         state=state,
         monthly_gross=gross_earned,
@@ -193,16 +208,24 @@ def _compute_pt(statutory_settings, employee, gross_earned, as_of_date, month):
     )
 
 
-def _compute_lwf(statutory_settings, pf_eligible_earned, as_of_date):
+def _compute_lwf(statutory_settings, pf_eligible_earned, as_of_date, employee=None, gross=None, average=False):
     """
     LWF employee + employer.
-    Uses StatutoryRateConfig (LWF_EMPLOYEE / LWF_EMPLOYER). If a rate
+    Batch 58: when the state (employee work state, else company LWF state) has LWF slabs, the fixed
+    amounts apply in the deduction months only (see periodic.py); average=True = monthly average for CTC.
+    Otherwise StatutoryRateConfig (LWF_EMPLOYEE / LWF_EMPLOYER) % of wages as before. If a rate
     config's rate_percentage is None, that side is treated as zero.
     """
     result = {"lwf_employee": ZERO, "lwf_employer": ZERO}
 
     if statutory_settings is None or not statutory_settings.is_lwf_applicable:
         return result
+
+    from .periodic import lwf_fixed
+    fixed = lwf_fixed(statutory_settings, employee, gross if gross is not None else pf_eligible_earned,
+                      as_of_date, average=average)
+    if fixed is not None:
+        return fixed
 
     org = statutory_settings.organization
 
@@ -701,6 +724,7 @@ def compute_payslip_data(employee, organization, period_start, period_end, inclu
         )
         lwf_result = _compute_lwf(
             statutory_settings, pf_eligible_earned, period_end,
+            employee=employee, gross=q2(full_gross - lop_amount),
         )
         pt_amount = _compute_pt(
             statutory_settings,
@@ -843,7 +867,7 @@ def compute_payslip_data(employee, organization, period_start, period_end, inclu
                     ),
                     "is_february": period_end.month == 2,
                     **_explain_pt(state_used, q2(full_gross - lop_amount), pt_amount, period_end,
-                                   getattr(employee, "gender", None)),
+                                   getattr(employee, "gender", None), employee, organization),
                 },
             })
 
@@ -853,8 +877,8 @@ def compute_payslip_data(employee, organization, period_start, period_end, inclu
                 "component_name": "Labour Welfare Fund (Employee)",
                 "component_type": "DEDUCTION",
                 "amount": lwf_result["lwf_employee"],
-                "calculation_details": _explain("lwf_details", statutory_settings, pf_eligible_earned,
-                                                lwf_result["lwf_employee"], period_end),
+                "calculation_details": lwf_result.get("details") or _explain(
+                    "lwf_details", statutory_settings, pf_eligible_earned, lwf_result["lwf_employee"], period_end),
             })
     else:
         # SIMPLE mode: single gross earning + LOP only

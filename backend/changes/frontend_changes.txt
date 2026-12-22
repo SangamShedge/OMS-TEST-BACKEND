@@ -1,53 +1,49 @@
-BATCH 57 — FRONTEND CHANGES (sign-in security, security settings, sign-up modes, demo requests)
-Additive. Login keeps its old answer unless 2-step sign-in applies to the person.
+BATCH 58 — FRONTEND CHANGES (LWF / PT rules, TDS challans, quarterly return, bulk tax statements, health)
+Additive. No URL changed (subscriptions/urls.py was only regrouped).
 
 ================================================================================
 1. EMPLOYEE APP (#E, #RM)
 ================================================================================
-- accounts/login/: if data.two_factor_required -> code screen. POST accounts/login/verify-2fa/ {challenge_token,
-  code, trust_device: true|false} -> the usual access / refresh / user (+ trusted_device_token: keep it on the
-  device and send it as trusted_device_token in the next accounts/login/ body). "Resend code" ->
-  accounts/login/resend-2fa/ {challenge_token} (429 = wait a minute). 410 = sign in again.
-- 403 data.reason LOCKED on login: show the message (locked until …; forgot password also unlocks).
-- Any 401 with data.reason IDLE_TIMEOUT or SIGNED_OUT: clear tokens, go to sign-in, show the message.
-- password_change_required (login data, my-profile): open the change-password screen.
-- My account -> Security: accounts/security/my/ (rule, switch when can_choose, trusted devices),
-  accounts/security/my/two-factor/ {enable, password}, accounts/security/my/devices/revoke/ {device_id | all}.
-- change-password / forgot-password may answer 400 errors.new_password with the company's password rules.
+- Nothing new to call. Payslips may now show an LWF line in June / December (Maharashtra companies that switch
+  LWF on) and PT only in the deduction months for half-yearly / yearly PT states; show
+  line.calculation_details.explanation if you already show line details.
+- Employees may receive their yearly salary tax statement PDF by email (sent by HR).
 
 ================================================================================
 2. ADMIN WEBSITE (#A)
 ================================================================================
-- Same sign-in changes as the app (code screen, LOCKED, IDLE_TIMEOUT / SIGNED_OUT, password_change_required).
-- NEW Settings -> Security: accounts/security/settings/ (perm settings.manage): admin_2fa, employee_2fa
-  (OFF / OPTIONAL / REQUIRED), trust_device_days, password_min_length, password_require_mix,
-  password_expiry_days, lockout_attempts, lockout_minutes, idle_timeout_minutes, max_devices.
-  If admin_2fa_forced_by_platform is true, show admin 2-step as "Required by the platform" (read-only).
-- Employee page: "Unlock sign-in" -> accounts/security/unlock/ {employee_id} (perm employee.update).
-- plan_access.status UNPAID: banner "Your plan starts after the first payment" + Pay now (billing/checkout/);
-  everything else read-only (403 READ_ONLY).
+- Payroll settings: update the payslip mode hint:
+    SIMPLE = gross, loss of pay, overtime and adjustments only; PF / ESI / PT / LWF / VPF are NOT deducted.
+    FULL   = every component + PF / ESI / PT / LWF / VPF as set in statutory settings.
+- Statutory settings: next to "LWF applicable" add a hint: "Maharashtra: employee 25 + employer 75, deducted
+  in June and December."
+- CTC breakup: employer LWF is now a monthly average (Maharashtra 12.50) when LWF is on.
+- NEW Tax -> Challans (perm tax.manage):
+    tax/challans/list/ {tax_year, quarter?}   tax/challans/save/ {challan_id?, month "YYYY-MM", bsr_code,
+    deposit_date, challan_serial, tax_amount, surcharge?, cess?, interest?, fee?, other?, minor_head?,
+    is_book_entry?, note?}   tax/challans/delete/ {challan_id}
+- NEW Tax -> Quarterly return: tax/form138/return/ {tax_year, quarter, format json | xlsx}
+    Show data.form ("Form 138" or "Form 24Q"), ready_to_file badge, warnings (level error = red, warning =
+    amber, info = grey), deductor block, challans, annexure_1 table, annexure_2 (Q4), due_date.
+    "Download Excel" = same call with format xlsx (file download).
+- tax/form138/ answer has a new key "form" (old screen keeps working).
+- NEW Tax -> Statements:
+    "Download all" / "Download selected" -> tax/statements/bulk/ {tax_year, employee_ids?} (ZIP download;
+    header X-Statements-Count, X-Statements-Errors).
+    "Email to employees" -> tax/statements/email/ {tax_year, employee_ids?, message?}; show data.counts and
+    data.skipped (no email) / data.failed.
 
 ================================================================================
 3. SUPER ADMIN (#SU)
 ================================================================================
-- NEW Security: accounts/su/security/settings/ (superadmin_2fa, superadmin_trust_device_days, force_admin_2fa,
-  lockout_attempts, lockout_minutes, password_min_length) + data.warnings banner. Super admin login uses the same
-  code screen when superadmin_2fa is on.
-- accounts/security/unlock/ {user_id} on any login.
-- Plan defaults (subscriptions/su/settings/): NEW signup_mode CLOSED | REQUEST | OPEN (selector).
-- NEW Leads (demo / trial requests): subscriptions/su/leads/list/ (counts, filters), detail, update (status,
-  note, follow_up_on), approve {plan_id, trial_days, period_end?, organization_name?}, reject {reason,
-  send_email?}, link {organization_id}.
-- set-status also accepts UNPAID.
-- platform/setup/status: new item "encryption" (warning until FIELD_ENCRYPTION_KEY is set).
+- Statutory slabs form (payroll/statutory-slabs/create|update/): NEW fields deduct_in_months (text, e.g.
+  "6,12") and employer_amount (LWF employer share). slab_type LWF needs a state; half-yearly / yearly LWF
+  needs deduct_in_months.
+- Platform setup status: item "lwf" is now a real item (added / ok / warning) instead of "info".
+- NEW Platform health page: accounts/su/health/ {skip?} -> overall status, a row per check
+  (status, detail, ms), versions. Button "Check again". Optional: skip ["storage"] for a quick check.
 
 ================================================================================
 4. PUBLIC / KIOSK (#PUB, #KIOSK)
 ================================================================================
-- subscriptions/public/plans/ + signup_mode, request_open (signup_open = OPEN only); trial_days is 0 when trials
-  are off.
-- NEW request form (signup_mode REQUEST): subscriptions/lead/submit/ {company_name, contact_name, email, mobile,
-  employee_count?, city?, preferred_time?, message?, source?} -> data.request_token; code screen
-  subscriptions/lead/verify/ {request_token, code}; subscriptions/lead/resend/ {request_token}.
-  Errors: 403 not open, 400 field errors / already requested, 429 tries, 410 expired.
-- accounts/login/verify-2fa/ and accounts/login/resend-2fa/ need no token (sign-in step).
+- accounts/health/ (GET or POST, no token) is for the server / uptime monitor only; no screen.

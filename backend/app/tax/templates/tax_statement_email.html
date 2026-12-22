@@ -1,0 +1,14 @@
+{% extends "email/base.html" %}
+{% comment %}Batch 58: salary tax statement emailed to an employee (PDF attached).
+Context: employee, tax_year_label, message, company_name{% endcomment %}
+{% block title %}Salary tax statement {{ tax_year_label }}{% endblock %}
+{% block preheader %}Your salary tax computation statement for {{ tax_year_label }} is attached.{% endblock %}
+{% block heading %}Your tax statement for {{ tax_year_label }}{% endblock %}
+{% block subheading %}From {{ company_name }}{% endblock %}
+{% block content %}
+<p style="margin:0 0 16px;">Dear {{ employee.first_name }}, your salary tax computation statement for tax year {{ tax_year_label }} is attached to this email.</p>
+{% if message %}<p style="margin:0 0 16px;padding:12px 16px;background:#f8fafc;border-left:3px solid #173b67;border-radius:4px;">{{ message|linebreaksbr }}</p>{% endif %}
+{% include "email/_notice.html" with title="Keep it safe" text="The statement shows your salary, deductions and tax deducted. The official TDS certificate is issued from the income tax TRACES portal." tone="info" %}
+<p style="margin:0;">Regards,<br><strong style="color:#173b67;">{{ company_name }}</strong></p>
+{% endblock %}
+{% block footer_note %}This is an automated email. Please do not reply to it.{% endblock %}

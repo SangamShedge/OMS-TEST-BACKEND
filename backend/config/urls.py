@@ -16,6 +16,7 @@ Including another URLconf
 """
 from django.contrib import admin
 from django.urls import path, include
+from app.accounts.views import HealthPingAPIView
 
 from drf_spectacular.views import (
     SpectacularAPIView,
@@ -25,6 +26,9 @@ from drf_spectacular.views import (
 
 urlpatterns = [
     path('admin/', admin.site.urls),
+
+    # Load balancer / uptime check
+    path("health/", HealthPingAPIView.as_view()),
 
     # Swagger Documentation
     path('api/schema/', SpectacularAPIView.as_view(), name='schema'),

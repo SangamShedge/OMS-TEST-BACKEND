@@ -157,3 +157,42 @@ class TaxDeclarationItem(models.Model):
     class Meta:
         db_table = "tax_declaration_items"
         ordering = ["declaration_id", "id"]
+
+
+class TdsChallan(models.Model):
+    """
+    Batch 58: TDS on salary deposited with the government (challan / ITNS 281), per month.
+    Used by the quarterly return (Form 138, earlier 24Q): the deductee rows of a month are linked to that
+    month's challan(s).
+    """
+    organization = models.ForeignKey("accounts.Organization", on_delete=models.CASCADE, related_name="tds_challans")
+    tax_year = models.PositiveIntegerField(db_index=True)
+    month = models.DateField(help_text="Any day of the salary month the tax was deducted in (stored as the 1st).")
+    bsr_code = models.CharField(max_length=7)
+    deposit_date = models.DateField()
+    challan_serial = models.CharField(max_length=5)
+    tax_amount = models.DecimalField(max_digits=14, decimal_places=2, default=ZERO)
+    surcharge = models.DecimalField(max_digits=14, decimal_places=2, default=ZERO)
+    cess = models.DecimalField(max_digits=14, decimal_places=2, default=ZERO)
+    interest = models.DecimalField(max_digits=14, decimal_places=2, default=ZERO)
+    fee = models.DecimalField(max_digits=14, decimal_places=2, default=ZERO)
+    other = models.DecimalField(max_digits=14, decimal_places=2, default=ZERO)
+    minor_head = models.CharField(max_length=3, default="200")
+    is_book_entry = models.BooleanField(default=False)
+    note = models.CharField(max_length=255, blank=True, default="")
+    created_by = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, blank=True,
+                                   related_name="+")
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        db_table = "tax_tds_challans"
+        ordering = ["month", "deposit_date", "id"]
+        indexes = [models.Index(fields=["organization", "tax_year", "month"])]
+
+    def __str__(self):
+        return f"{self.bsr_code}/{self.deposit_date}/{self.challan_serial}"
+
+    @property
+    def total(self):
+        return (self.tax_amount + self.surcharge + self.cess + self.interest + self.fee + self.other)

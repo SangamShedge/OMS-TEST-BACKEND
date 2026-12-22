@@ -14,8 +14,9 @@ Items
                       25,000 from 17 Sep 2026 (S.O. 5109(E)); ESI 0.75% / 3.25%, wage limit 21,000
   pt_maharashtra    Maharashtra PT slabs: men / everyone 0-7,500 nil, 7,501-10,000 175, above 10,000 200
                       (300 in February); women 0-25,000 nil, above 25,000 200 (300 in February), from 1 Apr 2023
-  lwf               information only: Maharashtra LWF is a fixed half-yearly amount; payroll supports only a
-                      % of wages, so keep LWF off in company statutory settings
+  lwf               batch 58: Maharashtra LWF slab: employee 25, employer 75, deducted in June and December
+                      (Maharashtra Labour Welfare Fund (Amendment) Act 2024, from 18 Mar 2024). Applies only to
+                      companies that switch LWF on in their statutory settings.
   support_settings  platform support ticket timings
   storage_policies  storage cleanup rules
   company_settings  every company's settings records (see company_defaults.py)
@@ -230,9 +231,29 @@ def _location():
     return _item("location", "Location master", "ok" if ok else "warning", detail)
 
 
-LWF_NOTE = _item("lwf", "Labour Welfare Fund", "info",
-                 "Maharashtra LWF is a fixed half-yearly amount (June / December); payroll supports only a % of "
-                 "wages, so keep LWF off in company statutory settings. Nothing is added.")
+LWF_MH_FROM = date(2024, 3, 18)
+
+
+def _lwf_maharashtra():
+    from app.location_master.models import StateMaster
+    from app.payroll.models import StatutorySlab
+    label = "Labour Welfare Fund - Maharashtra"
+    state = StateMaster.objects.filter(state_name__iexact="Maharashtra").first()
+    if state is None:
+        return _item("lwf", label, "warning", "Maharashtra is not in the location master yet - import "
+                     "the location tables first, then run again.")
+    today = timezone.localdate()
+    exists = StatutorySlab.objects.filter(slab_type="LWF", state=state, effective_from__lte=today) \
+        .filter(Q(effective_to__isnull=True) | Q(effective_to__gte=today)).exists()
+    detail = ("Employee 25, employer 75, deducted in June and December. Used only by companies with LWF switched "
+              "on in their statutory settings.")
+    if exists:
+        return _item("lwf", label, "ok", detail)
+    StatutorySlab.objects.create(slab_type="LWF", state=state, income_from=D("0"), income_to=None,
+                                 fixed_amount=D("25"), employer_amount=D("75"), frequency="HALF_YEARLY",
+                                 deduct_in_months="6,12", effective_from=LWF_MH_FROM,
+                                 notes="Maharashtra LWF, Act 25 of 2024: employee 25 / employer 75 each half-year")
+    return _item("lwf", label, "added", detail, ["Slab: employee 25 / employer 75 in June and December"])
 
 
 def _encryption():
@@ -262,7 +283,7 @@ def _plans():
 def run_setup(apply=False, fix_outdated=False):
     with transaction.atomic():
         items = [_roles(), _permissions(), _tax_rules(), _statutory_rates(fix_outdated), _pt_maharashtra(),
-                 dict(LWF_NOTE), *_support_and_storage(), _company_settings(), _user_links(), _location(),
+                 _lwf_maharashtra(), *_support_and_storage(), _company_settings(), _user_links(), _location(),
                  _plans(), _encryption()]
         if not apply:
             transaction.set_rollback(True)

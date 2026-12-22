@@ -327,7 +327,11 @@ CELERY_BEAT_SCHEDULE = {
     "subscription-daily": {
         "task": "app.subscriptions.tasks.subscription_daily_task",
         "schedule": crontab(hour=6, minute=17),
-    }
+    },
+    "reconcile-disbursements": {
+        "task": "app.disbursements.tasks.reconcile_disbursements",
+        "schedule": 120.0,
+    },
 }
 
 
@@ -344,3 +348,8 @@ CELERY_BEAT_SCHEDULE["reconcile-disbursements"] = {
     "task": "app.disbursements.tasks.reconcile_disbursements",
     "schedule": 120.0,
 }
+
+
+# Sentry error tracking
+from common.sentry import init_sentry  # noqa: E402
+init_sentry()

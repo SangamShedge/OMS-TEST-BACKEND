@@ -84,9 +84,9 @@ class PayrollSettings(models.Model):
         choices=PAYSLIP_MODE_CHOICES,
         default="FULL",
         help_text=(
-            "SIMPLE: payslip shows gross, total deductions, net only. "
-            "Statutory still computed internally but not itemized. "
-            "FULL: full component + statutory breakdown on payslip."
+            "SIMPLE: one gross line, loss of pay, overtime / extra pay and adjustments; PF, ESI, PT, LWF and VPF "
+            "are NOT computed or deducted at all. "
+            "FULL: every salary component plus PF / ESI / PT / LWF / VPF as set in company statutory settings."
         ),
     )
 
@@ -432,6 +432,15 @@ class StatutorySlab(models.Model):
     gender = models.CharField(max_length=10, choices=GENDER_CHOICES, blank=True, default="")
 
     frequency = models.CharField(max_length=20, choices=FREQUENCY_CHOICES, default="MONTHLY")
+
+    # Batch 58: fixed half-yearly / yearly amounts.
+    #   deduct_in_months  comma list of months the amount is deducted in, e.g. "6,12" (June, December).
+    #                     Blank = every month for MONTHLY, "9,3" for HALF_YEARLY, "3" for ANNUAL.
+    #                     For HALF_YEARLY / ANNUAL PT the income band is matched on the income of the 6 / 12 months
+    #                     ending with the deduction month (earlier payslips of that period + this month).
+    #   employer_amount   LWF only: employer share (fixed_amount = employee share).
+    deduct_in_months = models.CharField(max_length=40, blank=True, default="")
+    employer_amount = models.DecimalField(max_digits=10, decimal_places=2, null=True, blank=True)
 
     effective_from = models.DateField()
     effective_to = models.DateField(null=True, blank=True)

@@ -79,3 +79,29 @@ BATCH 51 — TDS CHECK (command, read only)
   python manage.py tds_check --year 2026 [--org ID | --all]
   Lists employees whose TDS deducted so far is above the full-year tax (EXCESS) or ahead of the expected
   share (AHEAD), using the annual worksheet. Changes nothing.
+
+BATCH 58 — TDS CHALLANS, QUARTERLY RETURN FILE, BULK STATEMENTS (perm tax.manage)
+Form names: tax year 2026-27 onwards = Form 138 (quarterly return) and Form 130 (certificate, from TRACES);
+2025-26 and earlier = Form 24Q / Form 16. The answers carry "form".
+POST /tax/challans/list/    {"tax_year": 2026, "quarter": 1?} -> rows, count, total
+POST /tax/challans/save/    {"challan_id"?, "month": "2026-04" (salary month), "bsr_code": "0510308",
+                             "deposit_date": "2026-05-07", "challan_serial": "12345", "tax_amount": "1500",
+                             "surcharge"?, "cess"?, "interest"?, "fee"?, "other"?, "minor_head": "200"|"400"?,
+                             "is_book_entry"?, "note"?}
+                            BSR 7 digits, serial up to 5 digits (stored padded), deposit not before the month,
+                            same BSR + date + serial only once.
+POST /tax/challans/delete/  {"challan_id": 3}
+POST /tax/form138/return/   {"tax_year": 2026, "quarter": 1, "format": "json" | "xlsx"}
+  data: form, deductor {tan, name, pan, address, email, phone, responsible_person ...}, challans,
+        annexure_1 (rows + challan_bsr_code / challan_date / challan_serial of that month's challan),
+        annexure_2 (Q4 annual salary details), totals {amount_paid, tds, challan_tax, challan_total},
+        warnings [{level error|warning|info, code, message}], ready_to_file, due_date.
+  Warning codes: TAN_MISSING, TAN_INVALID, DEDUCTOR_PAN_MISSING, PAYROLL_NOT_FINALIZED, PAN_INVALID,
+        PAN_MISSING, CHALLAN_MISSING, CHALLAN_MISMATCH, SEVERAL_CHALLANS. ready_to_file = no "error".
+  xlsx: sheets Deductor, Challans, Annexure I, (Annexure II in Q4), Warnings — the data to key / import into
+        the government Return Preparation Utility (RPU); the RPU + FVU make the file that is uploaded.
+POST /tax/statements/bulk/  {"tax_year": 2026, "employee_ids"?: [..]} -> ZIP of PDF statements (all employees
+                            with finalized payroll in the year when no ids; max 500 per call; errors.txt inside
+                            for employees that failed). Headers X-Statements-Count / X-Statements-Errors.
+POST /tax/statements/email/ {"tax_year": 2026, "employee_ids"?, "message"?} -> each employee gets their PDF
+                            (login email, else personal email). data {sent, skipped, failed, counts}.

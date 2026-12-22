@@ -1,6 +1,8 @@
 from django.urls import path
 
 from .views import (
+    ChallanDeleteAPIView, ChallanListAPIView, ChallanSaveAPIView, Form138ReturnAPIView, StatementsBulkAPIView,
+    StatementsEmailAPIView,
     DeclarationDetailAPIView, DeclarationListAPIView, Form138APIView, MyDeclarationSaveAPIView, MyOverviewAPIView,
     MyProofUploadAPIView, MyRegimeAPIView, MyStatementAPIView, MyWorksheetAPIView, ProofReviewAPIView,
     RegimeSetAPIView, RuleListAPIView, RuleSaveAPIView, StatementAPIView, TaxSettingsAPIView, WorksheetAPIView,
@@ -25,6 +27,14 @@ urlpatterns = [
     path("worksheet/", WorksheetAPIView.as_view()),                       #A  perm: tax.manage
     path("statement/", StatementAPIView.as_view()),                       #A  perm: tax.manage  PDF
     path("form138/", Form138APIView.as_view()),                           #A  perm: tax.manage  quarter 1-4, format json | xlsx
+
+    # Batch 58: TDS challans, quarterly return file, bulk statements
+    path("challans/list/", ChallanListAPIView.as_view()),                 #A  perm: tax.manage  {tax_year?, quarter?}
+    path("challans/save/", ChallanSaveAPIView.as_view()),                 #A  perm: tax.manage  {challan_id?, month YYYY-MM, bsr_code, deposit_date, challan_serial, tax_amount, surcharge?, cess?, interest?, fee?, other?, minor_head?, is_book_entry?, note?}
+    path("challans/delete/", ChallanDeleteAPIView.as_view()),             #A  perm: tax.manage  {challan_id}
+    path("form138/return/", Form138ReturnAPIView.as_view()),              #A  perm: tax.manage  {tax_year, quarter, format json | xlsx} deductor + challans + annexures + warnings
+    path("statements/bulk/", StatementsBulkAPIView.as_view()),            #A  perm: tax.manage  {tax_year, employee_ids?} -> ZIP of PDFs (max 500)
+    path("statements/email/", StatementsEmailAPIView.as_view()),          #A  perm: tax.manage  {tax_year, employee_ids?, message?}
 
     path("rules/list/", RuleListAPIView.as_view()),                       #SU
     path("rules/save/", RuleSaveAPIView.as_view()),                       #SU

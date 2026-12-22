@@ -19,3 +19,11 @@ Admin website — Payroll > Income tax
 Super admin — Tax rules per year and regime (form of the rule fields); slab bands stay on the
   statutory slabs page (TDS_NEW_REGIME / TDS_OLD_REGIME).
 Payroll screens: TDS line on payslips now has calculation_details.explanation in AUTO mode.
+
+BATCH 58
+  - Tax -> Challans: list by tax year / quarter, add / edit / delete (salary month, BSR code, deposit date,
+    serial, tax, interest, fee ...).
+  - Tax -> Quarterly return: tax year + quarter -> warnings list (red = must fix), "Ready to file" badge,
+    deductor, challans, Annexure I table (Annexure II in Q4), Download Excel (format xlsx).
+  - Tax -> Statements: Download all (ZIP) / selected; Email to employees (optional message) with the result
+    counts and the list of employees without email.

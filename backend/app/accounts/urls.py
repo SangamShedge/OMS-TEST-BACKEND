@@ -23,6 +23,7 @@ from .views import (
     BranchListAPIView, BranchCreateAPIView, BranchUpdateAPIView, BranchDeactivateAPIView,
     PermissionListAPIView,
     AccessRoleListAPIView, AccessRoleCreateAPIView, AccessRoleUpdateAPIView, AccessRoleDeactivateAPIView,
+    HealthPingAPIView, SuHealthAPIView,  # batch 58
 )
 
 # ---------------------------------------------------------------------------
@@ -44,6 +45,11 @@ urlpatterns = [
     path("security/my/devices/revoke/", MyDevicesRevokeAPIView.as_view()),          #E #A #SU batch 57 {device_id | all}
     path("security/unlock/", SecurityUnlockAPIView.as_view()),                      #A #SU batch 57 perm: employee.update {employee_id} | SU {user_id}
     path("su/security/settings/", SuSecuritySettingsAPIView.as_view()),             #SU  batch 57
+
+    # Health (batch 58)
+    path("health/", HealthPingAPIView.as_view()),                                    #PUB GET / POST: 200 ok | 503 (database), no data
+    path("su/health/", SuHealthAPIView.as_view()),                                   #SU  {skip?} database, migrations, Celery, cache, storage, disk, email, Sentry, keys, debug
+
     path("refresh-token/", RefreshTokenAPIView.as_view()),                           #E #A #SU
     path("change-password/", ChangePasswordAPIView.as_view()),                       #E #A #SU
     path("forgot-password/", ForgotPasswordAPIView.as_view()),                       #E #A #SU

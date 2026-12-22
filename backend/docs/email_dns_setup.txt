@@ -1,0 +1,51 @@
+EMAIL DELIVERY: SPF, DKIM AND DMARC (batch 58)
+================================================
+
+Why: the app sends sign-in codes, set-password links, payslips, invoices and tax statements. Without these
+DNS records many of them land in spam, or Gmail / Outlook refuse them. Gmail and Yahoo require SPF + DKIM for
+every sender and DMARC for anyone sending more than 5,000 emails a day to them.
+
+The records are added at the DNS provider of the domain in DEFAULT_FROM_EMAIL (the part after @), e.g.
+GoDaddy, Cloudflare, Route 53. Nothing changes in the code. Only ONE SPF record may exist per domain: if
+there is already a "v=spf1 ..." TXT record, add the include to it instead of adding a second one.
+
+Which setup applies depends on EMAIL_HOST in .env.
+
+--------------------------------------------------------------------------------------------------
+A. Google Workspace (EMAIL_HOST=smtp.gmail.com, sending from you@yourcompany.com)
+--------------------------------------------------------------------------------------------------
+1. SPF   TXT   @   v=spf1 include:_spf.google.com ~all
+2. DKIM  Google Admin console -> Apps -> Google Workspace -> Gmail -> Authenticate email ->
+         Generate new record (2048 bit, prefix "google") -> add the TXT record it shows
+         (name google._domainkey) at the DNS provider -> wait up to 48 h -> click "Start authentication".
+3. DMARC TXT   _dmarc   v=DMARC1; p=none; rua=mailto:dmarc-reports@yourcompany.com; adkim=r; aspf=r
+         After 2-4 weeks of clean reports change p=none to p=quarantine (later p=reject).
+Note: a personal @gmail.com address cannot get SPF / DKIM for your own domain and has daily sending limits
+(about 500 a day); use a Workspace account or a sending service for a live system.
+
+--------------------------------------------------------------------------------------------------
+B. Amazon SES (EMAIL_HOST=email-smtp.<region>.amazonaws.com) - recommended when the server is on AWS
+--------------------------------------------------------------------------------------------------
+1. SES console -> Identities -> Create identity -> Domain -> Easy DKIM (RSA 2048) -> SES shows 3 CNAME
+   records (<token>._domainkey) -> add all 3 at the DNS provider.
+2. Custom MAIL FROM domain (e.g. mail.yourcompany.com) in the same identity -> add the MX and the TXT
+   "v=spf1 include:amazonses.com ~all" records SES shows for that sub-domain.
+3. DMARC TXT   _dmarc   v=DMARC1; p=none; rua=mailto:dmarc-reports@yourcompany.com
+4. Ask AWS to move the account out of the SES sandbox (sandbox = only verified addresses receive mail).
+5. .env: EMAIL_HOST=email-smtp.ap-south-1.amazonaws.com, EMAIL_PORT=587, EMAIL_USE_TLS=True,
+   EMAIL_USE_SSL=False, EMAIL_HOST_USER / EMAIL_HOST_PASSWORD = the SES SMTP credentials (not the AWS keys).
+
+--------------------------------------------------------------------------------------------------
+C. Any other provider (Zoho, Microsoft 365, SendGrid, Brevo ...)
+--------------------------------------------------------------------------------------------------
+Use the provider's own SPF "include:" value and DKIM records from its admin page, then the same DMARC record.
+
+--------------------------------------------------------------------------------------------------
+CHECK
+--------------------------------------------------------------------------------------------------
+- Super admin: accounts/su/health/ -> "email" shows whether the SMTP settings are present.
+- Send yourself a set-password or sign-in code email, open it in Gmail -> "Show original": SPF, DKIM and DMARC
+  must all say PASS.
+- DNS look-up from a terminal:  nslookup -type=txt yourcompany.com
+                                nslookup -type=txt _dmarc.yourcompany.com
+- Keep DEFAULT_FROM_EMAIL on the same domain as the DKIM record; sending "from" another domain fails DMARC.

@@ -2665,3 +2665,21 @@ BATCH 52
 BATCH 53
   Fix (accounting journal / export): loss of pay is booked only once, as a reduction of salary expense.
   Before, the same amount was also posted as Dr Salary Adjustments / Cr Other deductions.
+
+BATCH 58 — PAYSLIP MODE, LWF FIXED AMOUNTS, HALF-YEARLY / YEARLY PT
+  payslip_mode SIMPLE: one gross line, loss of pay, overtime / extra pay and adjustments only. PF, ESI, PT, LWF
+    and VPF are NOT computed or deducted at all (the old help text said otherwise; the code never did).
+    FULL: every component plus PF / ESI / PT / LWF / VPF as switched on in statutory settings.
+  LWF (statutory settings is_lwf_applicable = true):
+    - State = the employee's work state, else lwf_state.
+    - When the platform has LWF slabs for that state (Maharashtra: employee 25, employer 75 in June and
+      December), those fixed amounts are deducted in the deduction months only; other months 0.
+    - A state without LWF slabs keeps the old % of PF wages (LWF_EMPLOYEE / LWF_EMPLOYER rates).
+    - LWF switched off = nothing changes.
+    - Payslip LWF line calculation_details.explanation says which rule applied.
+    - CTC breakup: employer LWF = monthly average (Maharashtra 75 x 2 / 12 = 12.50).
+  PT: states whose platform slabs are HALF_YEARLY / ANNUAL are deducted only in the deduction months
+    (default September + March / March). Slab matched on the income of the 6 / 12 months ending that month
+    (earlier payslips of the period + this month). PT line calculation_details: frequency, period_from,
+    period_income, slab, explanation. Monthly states (Maharashtra) unchanged.
+  Statutory report "lwf" shows the June / December amounts as before (from the payroll records).

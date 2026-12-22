@@ -1013,6 +1013,8 @@ class StatutorySlabSerializer(serializers.ModelSerializer):
             "additional_amount",
             "gender",
             "frequency",
+            "deduct_in_months",
+            "employer_amount",
             "effective_from",
             "effective_to",
             "notes",
@@ -1067,9 +1069,23 @@ class StatutorySlabSerializer(serializers.ModelSerializer):
             getattr(self.instance, "state", None),
         )
 
-        if slab_type == "PT" and state is None:
+        if slab_type in ("PT", "LWF") and state is None:
             raise serializers.ValidationError({
-                "state": "State is required for PT slabs."
+                "state": f"State is required for {slab_type} slabs."
+            })
+
+        # Batch 58: deduction months
+        months = attrs.get("deduct_in_months", getattr(self.instance, "deduct_in_months", "")) or ""
+        if months:
+            from .services.periodic import parse_months
+            try:
+                attrs["deduct_in_months"] = ",".join(str(m) for m in parse_months(months))
+            except ValueError as exc:
+                raise serializers.ValidationError({"deduct_in_months": str(exc)})
+        frequency = attrs.get("frequency", getattr(self.instance, "frequency", "MONTHLY"))
+        if slab_type == "LWF" and frequency != "MONTHLY" and not months:
+            raise serializers.ValidationError({
+                "deduct_in_months": "Give the deduction months for half-yearly / yearly LWF, e.g. \"6,12\"."
             })
 
         has_amount = attrs.get(

@@ -5,8 +5,12 @@ Income tax on salary (batch 30). All POST, envelope {status, message, data, erro
        my/worksheet/  my/statement/ (PDF)
   #A   settings/  declarations/list/  declarations/detail/  proofs/review/  regime/set/
        worksheet/  statement/ (PDF)  form138/ (json | xlsx)
+       batch 58: challans/list|save|delete/  form138/return/ (json | xlsx)  statements/bulk/ (ZIP)
+                 statements/email/
   #SU  rules/list/  rules/save/
 """
+from decimal import Decimal
+
 from django.db.models.functions import Length  # batch 51: QS999 before QS1000
 from django.db import transaction
 from django.http import HttpResponse
@@ -438,7 +442,9 @@ class Form138APIView(TaxBase):
         if fmt != "json":
             return self.fail("format must be json or xlsx.")
         rows = [{**r, "amount_paid": str(r["amount_paid"]), "tds": str(r["tds"])} for r in report["rows"]]
+        from .returns import form_name
         return self.ok("Form 138 data fetched successfully.", {
+            "form": form_name(year),
             "title": report["title"], "filters": report["filters"], "rows": rows,
             "totals": {k: str(v) for k, v in report["totals"].items()},
             "annual_salary_details": report["annual_salary_details"],
@@ -528,3 +534,180 @@ class RuleSaveAPIView(SuperBase):
         rule.updated_by = request.user
         rule.save()
         return self.ok("Tax rule saved.", _rule_row(rule))
+
+
+# =========================================================
+# BATCH 58: TDS CHALLANS, QUARTERLY RETURN FILE, BULK STATEMENTS
+# =========================================================
+
+def _ids(request):
+    from common.services import data_list
+    try:
+        return [int(x) for x in data_list(request.data, "employee_ids")]
+    except (TypeError, ValueError):
+        raise TaxError("Validation failed.", {"employee_ids": ["Use a list of employee ids."]})
+
+
+def _challan_audit(request, organization, action, challan_id, description):
+    try:
+        log_activity(request=request, organization=organization, action=action, module="TAX",
+                     object_type="TdsChallan", object_id=challan_id, description=description)
+    except Exception:
+        pass
+
+
+class ChallanListAPIView(TaxBase):
+    """#A TDS challans of a tax year (optionally one quarter), with totals."""
+    required_perms = ("tax.manage",)
+
+    def post(self, request):
+        from . import returns
+        from .models import TdsChallan
+        organization, err = self.org(request)
+        if err:
+            return err
+        try:
+            year = self.year(request)
+            quarter = int(request.data.get("quarter") or 0)
+        except (TypeError, ValueError):
+            return self.fail("Validation failed.", {"quarter": ["Use 1, 2, 3 or 4."]})
+        except TaxError as exc:
+            return self.error(exc)
+        qs = TdsChallan.objects.filter(organization=organization, tax_year=year)
+        if quarter:
+            if quarter not in returns.QUARTERS:
+                return self.fail("Validation failed.", {"quarter": ["Use 1, 2, 3 or 4."]})
+            qs = qs.filter(month__month__in=returns.QUARTERS[quarter])
+        rows = [returns.challan_row(c) for c in qs]
+        total = sum((Decimal(r["total"]) for r in rows), Decimal("0"))
+        return self.ok("Challans fetched successfully.", {
+            "tax_year": year, "tax_year_label": year_label(year), "quarter": quarter or None,
+            "form": returns.form_name(year), "rows": rows, "count": len(rows), "total": str(total)})
+
+
+class ChallanSaveAPIView(TaxBase):
+    """#A Add (no challan_id) or edit a TDS challan."""
+    required_perms = ("tax.manage",)
+
+    def post(self, request):
+        from . import returns
+        from .models import TdsChallan
+        organization, err = self.org(request)
+        if err:
+            return err
+        challan = None
+        if request.data.get("challan_id"):
+            challan = TdsChallan.objects.filter(organization=organization, id=request.data.get("challan_id")).first()
+            if challan is None:
+                return self.fail("Challan not found.", http_status=status.HTTP_404_NOT_FOUND)
+        try:
+            with transaction.atomic():
+                obj = returns.save_challan(organization, request.data, request.user, challan)
+        except TaxError as exc:
+            return self.error(exc)
+        _challan_audit(request, organization, "UPDATE" if challan else "CREATE", obj.id,
+                       f"TDS challan {obj} ({obj.month:%b %Y}) {'updated' if challan else 'added'}")
+        return self.ok("Challan saved successfully.", returns.challan_row(obj),
+                       http_status=status.HTTP_200_OK if challan else status.HTTP_201_CREATED)
+
+
+class ChallanDeleteAPIView(TaxBase):
+    """#A Delete a TDS challan recorded by mistake."""
+    required_perms = ("tax.manage",)
+
+    def post(self, request):
+        from .models import TdsChallan
+        organization, err = self.org(request)
+        if err:
+            return err
+        c = TdsChallan.objects.filter(organization=organization, id=request.data.get("challan_id") or 0).first()
+        if c is None:
+            return self.fail("Challan not found.", http_status=status.HTTP_404_NOT_FOUND)
+        label = f"{c} ({c.month:%b %Y})"
+        cid = c.id
+        c.delete()
+        _challan_audit(request, organization, "DELETE", cid, f"TDS challan {label} deleted")
+        return self.ok("Challan deleted successfully.", {"challan_id": cid})
+
+
+class Form138ReturnAPIView(TaxBase):
+    """#A Quarterly return data: deductor, challans, Annexure I (+ II in Q4), warnings. format json | xlsx."""
+    required_perms = ("tax.manage",)
+
+    def post(self, request):
+        from . import returns
+        organization, err = self.org(request)
+        if err:
+            return err
+        try:
+            year = self.year(request)
+            quarter = int(request.data.get("quarter") or 0)
+            data = returns.return_data(organization, year, quarter)
+        except (TypeError, ValueError):
+            return self.fail("Validation failed.", {"quarter": ["Use 1, 2, 3 or 4."]})
+        except TaxError as exc:
+            return self.error(exc)
+        fmt = str(request.data.get("format") or "json").lower()
+        if fmt == "xlsx":
+            content = returns.return_workbook(organization, data)
+            resp = HttpResponse(content,
+                                content_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
+            name = f"{data['form'].replace(' ', '')}_{year_label(year)}_Q{quarter}.xlsx"
+            resp["Content-Disposition"] = f'attachment; filename="{name}"'
+            return resp
+        if fmt != "json":
+            return self.fail("format must be json or xlsx.")
+        return self.ok(f"{data['form']} return data fetched successfully.", returns.jsonable(data))
+
+
+class StatementsBulkAPIView(TaxBase):
+    """#A ZIP of salary tax computation statements (PDF), all employees paid in the year or employee_ids."""
+    required_perms = ("tax.manage",)
+
+    def post(self, request):
+        from . import returns
+        organization, err = self.org(request)
+        if err:
+            return err
+        try:
+            year = self.year(request)
+            content, done, errors = returns.statements_zip(organization, year, _ids(request))
+        except TaxError as exc:
+            return self.error(exc)
+        try:
+            log_activity(request=request, organization=organization, action="DOWNLOAD", module="TAX",
+                         object_type="TaxStatement", object_id=None,
+                         description=f"Bulk tax statements {year_label(year)}: {done} PDF(s)")
+        except Exception:
+            pass
+        resp = HttpResponse(content, content_type="application/zip")
+        resp["Content-Disposition"] = f'attachment; filename="tax_statements_{year_label(year)}.zip"'
+        resp["X-Statements-Count"] = str(done)
+        resp["X-Statements-Errors"] = str(len(errors))
+        return resp
+
+
+class StatementsEmailAPIView(TaxBase):
+    """#A Email each employee their statement PDF {tax_year, employee_ids?, message?}."""
+    required_perms = ("tax.manage",)
+
+    def post(self, request):
+        from . import returns
+        organization, err = self.org(request)
+        if err:
+            return err
+        try:
+            year = self.year(request)
+            result = returns.email_statements(organization, year, _ids(request),
+                                              str(request.data.get("message") or "")[:1000])
+        except TaxError as exc:
+            return self.error(exc)
+        try:
+            log_activity(request=request, organization=organization, action="OTHER", module="TAX",
+                         object_type="TaxStatement", object_id=None,
+                         description=f"Tax statements {year_label(year)} emailed: {result['counts']}")
+        except Exception:
+            pass
+        c = result["counts"]
+        return self.ok(f"Statements emailed: {c['sent']} sent, {c['skipped']} without email, {c['failed']} failed.",
+                       result)

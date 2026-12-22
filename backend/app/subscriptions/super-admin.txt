@@ -143,3 +143,7 @@ BATCH 57 — SIGN-UP MODE, DEMO REQUESTS, "WAITING FOR PAYMENT"
   UNPAID = "waiting for the first payment": read-only (403 READ_ONLY "…starts after the first payment"); Plan &
     billing works, checkout = NEW. Used when there is no trial (approve without trial, OPEN sign-up with the trial
     off). set-status also accepts UNPAID.
+
+BATCH 58
+  urls.py regrouped by feature (plans and access, storage, billing, sign-up and legal, leads, data privacy) with
+  one import block and the who-calls-what legend. No path changed.

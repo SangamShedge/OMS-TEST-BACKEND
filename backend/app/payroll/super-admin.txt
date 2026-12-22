@@ -229,3 +229,11 @@ BATCH 52 — PT SLABS BY GENDER, PLATFORM RATES
   (see accounts/super-admin.txt). September 2026 is a split month by law; payroll uses the ceiling in force on the
   period end date.
   LWF: payroll computes a % of PF wages; Maharashtra LWF is a fixed half-yearly amount -> keep LWF off.
+
+BATCH 58 — STATUTORY SLABS: NEW FIELDS
+  statutory-slabs/create|update/ + deduct_in_months ("6,12"; blank = every month for MONTHLY, "9,3" for
+    HALF_YEARLY, "3" for ANNUAL) and employer_amount (LWF employer share; fixed_amount = employee share).
+  LWF slabs need a state; HALF_YEARLY / ANNUAL LWF needs deduct_in_months.
+  Half-yearly / yearly PT: income_from / income_to are the 6 / 12-month income bands.
+  Platform setup item "lwf" now adds the Maharashtra LWF slab (25 / 75, June + December, from 18 Mar 2024;
+    Maharashtra Labour Welfare Fund (Amendment) Act 2024). Other states: add slabs here when a company needs them.

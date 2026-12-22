@@ -930,3 +930,14 @@ ENCRYPTION OF PAN / BANK ACCOUNT NUMBERS
   Employee.pan_number / bank_account_number are stored as enc1:<token>; the app reads plain values. Without the
   key they stay plain text. After setting the key and migrating: python manage.py encrypt_sensitive_fields
   (--dry-run first). Losing the key = those values cannot be read.
+
+BATCH 58 — HEALTH, SENTRY
+  accounts/health/      #PUB GET or POST, no login: 200 {status: true, data {status ok, database, time}} or 503.
+                        For the load balancer / uptime monitor. Optional root URL: see the batch reply.
+  accounts/su/health/   #SU {skip?: ["celery", "storage"]} -> status ok | warning | error, checks [{key, label,
+                        status, detail, ms, ...}] for database, migrations, celery, cache, storage (writes and
+                        deletes a tiny file), disk, email, sentry, encryption_keys, debug; versions; counts.
+  Sentry: common/sentry.py init_sentry() in settings + SENTRY_DSN in .env (optional). No PII, bodies scrubbed.
+  Email DNS (SPF / DKIM / DMARC): docs/email_dns_setup.txt.
+  CI: .github/workflows/backend-tests.yml runs every test script on a throw-away MySQL on each push.
+  Platform setup item "lwf" now adds the Maharashtra LWF slab (see payroll super-admin.txt).
