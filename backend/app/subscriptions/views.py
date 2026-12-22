@@ -235,7 +235,16 @@ class SuSettingsAPIView(_SuBase):
                 cfg.default_plan, changed = p, True
         if "new_company_trial" in d:
             cfg.new_company_trial, changed = bool(self.parse_bool(d.get("new_company_trial"))), True
-        for key, lo, hi in (("trial_days", 1, 365), ("grace_days", 0, 90), ("trial_reminder_days", 0, 30)):
+        if "public_signup_enabled" in d:          # batch 56
+            cfg.public_signup_enabled, changed = bool(self.parse_bool(d.get("public_signup_enabled"))), True
+        if "deletion_warning_days" in d:
+            parts = [x.strip() for x in str(d.get("deletion_warning_days") or "").split(",") if x.strip()]
+            if not all(x.isdigit() and int(x) <= 365 for x in parts):
+                errors["deletion_warning_days"] = ['Days before deletion, e.g. "30,7".']
+            else:
+                cfg.deletion_warning_days, changed = ",".join(parts), True
+        for key, lo, hi in (("trial_days", 1, 365), ("grace_days", 0, 90), ("trial_reminder_days", 0, 30),
+                            ("data_retention_days", 30, 3650), ("export_expiry_days", 1, 30)):
             if key in d:
                 v = str(d.get(key))
                 if not v.isdigit() or not lo <= int(v) <= hi:
@@ -252,7 +261,9 @@ class SuSettingsAPIView(_SuBase):
         return self.ok("Saved." if changed else "Settings fetched.", {
             "default_plan": svc.plan_row(cfg.default_plan, full=False) if cfg.default_plan else None,
             "new_company_trial": cfg.new_company_trial, "trial_days": cfg.trial_days, "grace_days": cfg.grace_days,
-            "trial_reminder_days": cfg.trial_reminder_days, "updated_at": cfg.updated_at})
+            "trial_reminder_days": cfg.trial_reminder_days, "public_signup_enabled": cfg.public_signup_enabled,
+            "data_retention_days": cfg.data_retention_days, "deletion_warning_days": cfg.deletion_warning_days,
+            "export_expiry_days": cfg.export_expiry_days, "updated_at": cfg.updated_at})
 
 
 class SuCompanyListAPIView(_SuBase):
@@ -614,7 +625,8 @@ class MyAccessAPIView(_Base):
         org, err = get_user_organization(request)
         if err:
             return err
-        return self.ok("Access fetched.", svc.public_access(org))
+        return self.ok("Access fetched.", {**svc.public_access(org),
+                                           "legal_to_accept": svc.legal_flags(request.user, org)})
 
 
 # =========================================================
@@ -1159,3 +1171,322 @@ class SuRevenueAPIView(_SuBase):
 def _start(d):
     from django.utils import timezone as tz
     return tz.make_aware(tz.datetime.combine(d, tz.datetime.min.time()))
+
+
+# =========================================================
+# BATCH 56: SIGN-UP, TERMS, DATA EXPORT, DATA DELETION
+# =========================================================
+from rest_framework.throttling import AnonRateThrottle  # noqa: E402
+
+from . import dataprivacy  # noqa: E402
+from . import signup  # noqa: E402
+from .models import DataExport, LegalDocument, OrganizationPurge, SignupRequest  # noqa: E402
+
+
+class SignupThrottle(AnonRateThrottle):
+    scope = "signup"
+    rate = "30/hour"
+
+
+def _start_job(task, *args):
+    """Queue after commit; run inline when the worker cannot be reached."""
+    import logging
+
+    def go():
+        try:
+            task.delay(*args)
+        except Exception:
+            logging.getLogger(__name__).warning("Celery not reachable; running %s inline", task.name)
+            task(*args)
+    transaction.on_commit(go)
+
+
+class _PublicBase(OrgAPIView):
+    permission_classes = [AllowAny]
+    authentication_classes = []
+    throttle_classes = [SignupThrottle]
+
+    def err(self, exc):
+        return self.fail(exc.message, exc.errors, http_status=exc.http_status)
+
+
+class PublicPlansAPIView(_PublicBase):
+    """#PUB pricing page: public active plans + module catalogue + trial days + whether sign-up is open."""
+
+    def post(self, request):
+        cfg = PlatformSubscriptionSettings.get()
+        return self.ok("Plans fetched.", {
+            "signup_open": cfg.public_signup_enabled, "trial_days": cfg.trial_days,
+            "trial_plan": cfg.default_plan.name if cfg.default_plan_id else None, "core": CORE_AREAS,
+            "modules": [{"code": c, "label": LABELS[c]} for c in MODULE_CODES],
+            "plans": [{**svc.plan_row(p, full=False), "module_codes": p.modules}
+                      for p in Plan.objects.filter(is_active=True, is_public=True)]})
+
+
+class PublicLegalAPIView(_PublicBase):
+    """#PUB current Terms of Service and Privacy Policy {kind?} (with text)."""
+
+    def post(self, request):
+        docs = signup.current_documents()
+        kind = str(request.data.get("kind") or "").upper()
+        rows = [signup.document_row(d, full=True) for k, d in sorted(docs.items()) if not kind or k == kind]
+        return self.ok("Documents fetched.", rows)
+
+
+class SignupStartAPIView(_PublicBase):
+    """#PUB {organization_name, first_name, last_name?, email, mobile, password, accept_terms: true} -> emails a
+    6-digit code; data.signup_token for the next step. 403 when sign-up is closed."""
+
+    def post(self, request):
+        try:
+            req = signup.start(request.data, request)
+        except svc.SubscriptionError as exc:
+            return self.err(exc)
+        return self.ok(f"We sent a 6-digit code to {req.email}. It is valid for {signup.OTP_MINUTES} minutes.",
+                       {"signup_token": req.token, "email": req.email, "expires_in_minutes": signup.OTP_MINUTES},
+                       http_status=status.HTTP_201_CREATED)
+
+
+class SignupResendAPIView(_PublicBase):
+    """#PUB {signup_token} new code (once a minute, 5 times)."""
+
+    def post(self, request):
+        try:
+            req = signup.resend(request.data.get("signup_token"))
+        except svc.SubscriptionError as exc:
+            return self.err(exc)
+        return self.ok(f"A new code was sent to {req.email}.")
+
+
+class SignupVerifyAPIView(_PublicBase):
+    """#PUB {signup_token, code} -> company + owner login + trial; returns access / refresh tokens (signed in)."""
+
+    def post(self, request):
+        from rest_framework_simplejwt.tokens import RefreshToken
+        from app.accounts.serializers import UserSerializer
+        try:
+            user, org = signup.verify(request.data.get("signup_token"), request.data.get("code"), request)
+        except svc.SubscriptionError as exc:
+            return self.err(exc)
+        refresh = RefreshToken.for_user(user)
+        log_activity(request=request, user=user, action="CREATE", module="SIGNUP", object_type="Organization",
+                     object_id=org.id, description=f"Company '{org.organization_name}' created by sign-up.",
+                     organization=org)
+        return self.ok("Your company is ready. Welcome!", {
+            "access": str(refresh.access_token), "refresh": str(refresh), "user": UserSerializer(user).data,
+            "organization": {"id": org.id, "name": org.organization_name, "code": org.organization_code},
+            "plan": svc.public_access(org)}, http_status=status.HTTP_201_CREATED)
+
+
+class LegalAcceptAPIView(_Base):
+    """#A #E {kinds? [TERMS, PRIVACY]} accept the current versions (owner: clears plan_access.legal_to_accept)."""
+
+    def post(self, request):
+        org, err = get_user_organization(request)
+        if err:
+            return err
+        kinds = request.data.get("kinds")
+        if isinstance(kinds, str):
+            kinds = [k.strip().upper() for k in kinds.split(",") if k.strip()]
+        done = signup.accept_current(request.user, org, request, kinds=kinds or None)
+        return self.ok("Thank you.", {"accepted": done, "legal_to_accept": svc.legal_flags(request.user, org)})
+
+
+class DataExportRequestAPIView(_AdminBase):
+    """#A owner only: start a ZIP of all company data (ready within minutes; owner is told)."""
+
+    def post(self, request):
+        org, err = self.org_admin(request)
+        if err:
+            return err
+        if org.owner_id != request.user.id:
+            return self.fail("Only the company owner can download all company data.",
+                             http_status=status.HTTP_403_FORBIDDEN)
+        try:
+            e = dataprivacy.request_export(org, request.user)
+        except svc.SubscriptionError as exc:
+            return self.err(exc)
+        from .tasks import data_export_task
+        _start_job(data_export_task, e.id)
+        _audit(request, "CREATE", "DataExport", e.id, "Company data export requested.", org=org)
+        return self.ok("Preparing your data. You will be told when it is ready.", dataprivacy.export_row(e),
+                       http_status=status.HTTP_201_CREATED)
+
+
+class DataExportListAPIView(_AdminBase):
+    """#A owner only: exports with status and expiry."""
+
+    def post(self, request):
+        org, err = self.org_admin(request)
+        if err:
+            return err
+        if org.owner_id != request.user.id:
+            return self.fail("Only the company owner can see data exports.", http_status=status.HTTP_403_FORBIDDEN)
+        return self.ok("Exports fetched.", [dataprivacy.export_row(e) for e in
+                                            DataExport.objects.filter(organization=org)[:50]])
+
+
+def _export_download(view, request, export):
+    if export is None or export.status != "DONE" or not export.file_key:
+        return view.fail("This export is not ready (or has expired).", http_status=status.HTTP_404_NOT_FOUND)
+    fh = dataprivacy.open_file(export.file_key)
+    data = fh.read()
+    fh.close()
+    DataExport.objects.filter(id=export.id).update(downloads=export.downloads + 1)
+    _audit(request, "DOWNLOAD", "DataExport", export.id, "Company data export downloaded.", org=export.organization)
+    resp = HttpResponse(data, content_type="application/zip")
+    resp["Content-Disposition"] = f'attachment; filename="company-data-{export.organization_id}-{export.id}.zip"'
+    return resp
+
+
+class DataExportDownloadAPIView(_AdminBase):
+    """#A owner only {export_id} -> ZIP."""
+
+    def post(self, request):
+        org, err = self.org_admin(request)
+        if err:
+            return err
+        if org.owner_id != request.user.id:
+            return self.fail("Only the company owner can download company data.", http_status=status.HTTP_403_FORBIDDEN)
+        return _export_download(self, request, DataExport.objects.filter(
+            organization=org, id=request.data.get("export_id") or 0).first())
+
+
+# ---------------------------------------------------------------- super admin
+class SuLegalListAPIView(_SuBase):
+    """#SU all versions {kind?} with acceptance counts."""
+
+    def post(self, request):
+        if (e := self.guard(request)):
+            return e
+        qs = LegalDocument.objects.annotate(accepted=Count("acceptances"))
+        if request.data.get("kind"):
+            qs = qs.filter(kind=str(request.data.get("kind")).upper())
+        return self.ok("Documents fetched.", [{**signup.document_row(d, full=True), "acceptances": d.accepted}
+                                              for d in qs])
+
+
+class SuLegalPublishAPIView(_SuBase):
+    """#SU {kind TERMS|PRIVACY, version, title, content? | url?} publish a new current version. Company owners
+    are asked to accept it (plan_access.legal_to_accept)."""
+
+    def post(self, request):
+        if (e := self.guard(request)):
+            return e
+        d = request.data
+        try:
+            doc = signup.publish(str(d.get("kind") or "").upper(), str(d.get("version") or ""),
+                                 str(d.get("title") or ""), str(d.get("content") or ""), str(d.get("url") or ""),
+                                 request.user)
+        except svc.SubscriptionError as exc:
+            return self.err(exc)
+        _audit(request, "CREATE", "LegalDocument", doc.id, f"{doc.get_kind_display()} {doc.version} published.")
+        return self.ok("Published.", signup.document_row(doc, full=True), http_status=status.HTTP_201_CREATED)
+
+
+class SuSignupListAPIView(_SuBase):
+    """#SU {status? PENDING|DONE|EXPIRED, search?} recent sign-ups."""
+
+    def post(self, request):
+        if (e := self.guard(request)):
+            return e
+        qs = SignupRequest.objects.all()
+        if request.data.get("status"):
+            qs = qs.filter(status=str(request.data.get("status")).upper())
+        if request.data.get("search"):
+            s = str(request.data.get("search"))
+            qs = qs.filter(Q(email__icontains=s) | Q(organization_name__icontains=s) | Q(mobile__icontains=s))
+        return self.ok("Sign-ups fetched.", [signup.signup_row(r) for r in qs[:500]])
+
+
+class SuDataExportRequestAPIView(_SuBase):
+    """#SU {organization_id} export a company's data (also a closed / suspended one)."""
+
+    def post(self, request):
+        if (e := self.guard(request)):
+            return e
+        org, err = self.company(request)
+        if err:
+            return err
+        try:
+            ex = dataprivacy.request_export(org, request.user)
+        except svc.SubscriptionError as exc:
+            return self.err(exc)
+        from .tasks import data_export_task
+        _start_job(data_export_task, ex.id)
+        _audit(request, "CREATE", "DataExport", ex.id, f"{org.organization_name}: data export by super admin.", org=org)
+        return self.ok("Export started.", dataprivacy.export_row(ex), http_status=status.HTTP_201_CREATED)
+
+
+class SuDataExportListAPIView(_SuBase):
+    """#SU {organization_id}."""
+
+    def post(self, request):
+        if (e := self.guard(request)):
+            return e
+        org, err = self.company(request)
+        if err:
+            return err
+        return self.ok("Exports fetched.", [dataprivacy.export_row(x) for x in
+                                            DataExport.objects.filter(organization=org)[:50]])
+
+
+class SuDataExportDownloadAPIView(_SuBase):
+    """#SU {export_id} -> ZIP."""
+
+    def post(self, request):
+        if (e := self.guard(request)):
+            return e
+        return _export_download(self, request, DataExport.objects.select_related("organization").filter(
+            id=request.data.get("export_id") or 0).first())
+
+
+class SuDeletionListAPIView(_SuBase):
+    """#SU closed companies with their deletion state (WAITING days_left / DUE / DELETED) + deletion history."""
+
+    def post(self, request):
+        if (e := self.guard(request)):
+            return e
+        rows = []
+        for org in Organization.objects.filter(status="CLOSED").order_by("organization_name"):
+            rows.append({"organization_id": org.id, "organization_name": org.organization_name,
+                         "organization_code": org.organization_code, **dataprivacy.deletion_state(org)})
+        return self.ok("Closed companies fetched.", {
+            "companies": rows, "history": [dataprivacy.purge_row(p) for p in OrganizationPurge.objects.all()[:200]],
+            "retention_days": PlatformSubscriptionSettings.get().data_retention_days})
+
+
+class SuDeletionPreviewAPIView(_SuBase):
+    """#SU {organization_id} what would be deleted (rows per table, files, logins) and what is kept."""
+
+    def post(self, request):
+        if (e := self.guard(request)):
+            return e
+        org, err = self.company(request)
+        if err:
+            return err
+        return self.ok("Preview ready.", dataprivacy.preview(org))
+
+
+class SuDeletionRunAPIView(_SuBase):
+    """#SU {organization_id, confirm_name (exact company name), reason, before_retention? (false)} delete a closed
+    company's data for good. Cannot be undone. Runs in the background; see su/deletion/list/."""
+
+    def post(self, request):
+        if (e := self.guard(request)):
+            return e
+        org, err = self.company(request)
+        if err:
+            return err
+        try:
+            p = dataprivacy.start_purge(org, request.user, request.data.get("confirm_name"),
+                                        str(request.data.get("reason") or ""),
+                                        force=bool(self.parse_bool(request.data.get("before_retention"))))
+        except svc.SubscriptionError as exc:
+            return self.err(exc)
+        from .tasks import organization_purge_task
+        _start_job(organization_purge_task, p.id)
+        _audit(request, "DELETE", "Organization", org.id, f"Data deletion started for {org.organization_name}.",
+               org=org, new={"purge_id": p.id, "reason": p.reason})
+        return self.ok("Deletion started. It cannot be undone.", dataprivacy.purge_row(p),
+                       http_status=status.HTTP_201_CREATED)

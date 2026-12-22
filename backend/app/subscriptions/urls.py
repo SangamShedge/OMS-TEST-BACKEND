@@ -77,3 +77,35 @@ urlpatterns += [
     path("su/invoices/send-reminder/", SuInvoiceReminderAPIView.as_view()),  #SU {invoice_id}
     path("su/payments/refund/", SuPaymentRefundAPIView.as_view()),           #SU {payment_id, amount?, reason}
 ]
+
+from .views import (  # noqa: E402  batch 56
+    DataExportDownloadAPIView, DataExportListAPIView, DataExportRequestAPIView, LegalAcceptAPIView,
+    PublicLegalAPIView, PublicPlansAPIView, SignupResendAPIView, SignupStartAPIView, SignupVerifyAPIView,
+    SuDataExportDownloadAPIView, SuDataExportListAPIView, SuDataExportRequestAPIView, SuDeletionListAPIView,
+    SuDeletionPreviewAPIView, SuDeletionRunAPIView, SuLegalListAPIView, SuLegalPublishAPIView, SuSignupListAPIView,
+)
+
+# Batch 56: sign-up, terms, data export, data deletion
+urlpatterns += [
+    # Public (no token)
+    path("public/plans/", PublicPlansAPIView.as_view()),                     #PUB pricing page + signup_open
+    path("public/legal/", PublicLegalAPIView.as_view()),                     #PUB {kind?} current Terms / Privacy
+    path("signup/start/", SignupStartAPIView.as_view()),                     #PUB {organization_name, first_name, last_name?, email, mobile, password, accept_terms}
+    path("signup/resend/", SignupResendAPIView.as_view()),                   #PUB {signup_token}
+    path("signup/verify/", SignupVerifyAPIView.as_view()),                   #PUB {signup_token, code} -> tokens
+    # Signed in
+    path("legal/accept/", LegalAcceptAPIView.as_view()),                     #A #E {kinds?}
+    path("data-export/request/", DataExportRequestAPIView.as_view()),        #A  owner
+    path("data-export/list/", DataExportListAPIView.as_view()),              #A  owner
+    path("data-export/download/", DataExportDownloadAPIView.as_view()),      #A  owner {export_id} -> ZIP
+    # Super admin
+    path("su/legal/list/", SuLegalListAPIView.as_view()),                    #SU {kind?}
+    path("su/legal/publish/", SuLegalPublishAPIView.as_view()),              #SU {kind, version, title, content? | url?}
+    path("su/signups/list/", SuSignupListAPIView.as_view()),                 #SU {status?, search?}
+    path("su/data-export/request/", SuDataExportRequestAPIView.as_view()),   #SU {organization_id}
+    path("su/data-export/list/", SuDataExportListAPIView.as_view()),         #SU {organization_id}
+    path("su/data-export/download/", SuDataExportDownloadAPIView.as_view()), #SU {export_id}
+    path("su/deletion/list/", SuDeletionListAPIView.as_view()),              #SU closed companies + history
+    path("su/deletion/preview/", SuDeletionPreviewAPIView.as_view()),        #SU {organization_id}
+    path("su/deletion/run/", SuDeletionRunAPIView.as_view()),                #SU {organization_id, confirm_name, reason, before_retention?}
+]

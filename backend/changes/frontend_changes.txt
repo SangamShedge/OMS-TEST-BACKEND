@@ -1,44 +1,40 @@
-BATCH 55 — FRONTEND CHANGES (billing: Razorpay, GST invoices, failed payments, history)
+BATCH 56 — FRONTEND CHANGES (sign-up, terms, data export, data deletion)
 Additive. All endpoints under /subscriptions/.
 
 ================================================================================
 1. EMPLOYEE APP (#E, #RM)
 ================================================================================
-- No new screens. plan_access (accounts/my-profile, subscriptions/my-access) has 3 new keys: payment_due,
-  cancel_at_period_end, scheduled_plan. The employee app can ignore them.
+- plan_access (accounts/my-profile, subscriptions/my-access) + legal_to_accept (filled only for the company
+  owner). The employee app can ignore it.
 
 ================================================================================
-2. ADMIN WEBSITE (#A, perm settings.manage)
+2. ADMIN WEBSITE (#A)
 ================================================================================
-- Plan & billing:
-  * "Choose plan" on each plan in Compare: billing/quote/ {plan_id} (show message + amount + GST lines), then
-    billing/checkout/ {plan_id}. If data.checkout is present, open Razorpay Checkout
-    (script https://checkout.razorpay.com/v1/checkout.js) with key / order_id / amount / currency / name /
-    description / prefill from data.checkout; handler -> billing/verify/ {razorpay_order_id,
-    razorpay_payment_id, razorpay_signature}; on payment.failed -> billing/failed/ {razorpay_order_id, reason}.
-    type DOWNGRADE -> show "Moves to X on <date>" (no payment). applied true -> plan changed, no payment.
-  * Banner from plan_access.payment_due: amount, due date / overdue days, "Pay now" -> billing/pay-invoice/
-    {invoice_id} -> same Checkout.
-  * Invoices tab: billing/invoices/list/ {status?}, detail, PDF (billing/invoices/pdf/ -> file download).
-  * Payments tab: billing/payments/list/ (failed attempts with reason).
-  * Billing details form: billing/details/ (GSTIN, billing name, address, state, email, phone).
-  * Scheduled change chip (plan_access.scheduled_plan) + "Cancel change" -> billing/downgrade/cancel/.
-  * Owner only: "Cancel subscription" (billing/cancel/ {reason?}) and "Resume" (billing/resume/) while
-    plan_access.cancel_at_period_end.
-- A 503 from checkout / pay-invoice means online payment is not set up: show the message (pay by transfer).
+- When plan_access.legal_to_accept is not empty (owner): modal "We updated our Terms / Privacy Policy" with the
+  text or link from public/legal/ and "Accept" -> legal/accept/ {kinds}.
+- Owner only, Plan & billing -> Data tab: "Download all company data" -> data-export/request/; list
+  data-export/list/ (status Queued / Building / Ready / Failed / Expired, size, expires_at);
+  Download -> data-export/download/ {export_id} (ZIP file).
 
 ================================================================================
 3. SUPER ADMIN (#SU)
 ================================================================================
-- NEW Billing profile: subscriptions/su/billing/profile/ (seller name, address, state, GSTIN, PAN, SAC, invoice
-  prefix, GST %, renewal invoice days, reminder days, suspend after days, bank details, footer) + gateway status
-  card (configured, TEST / LIVE, webhook secret set, webhook path).
-- NEW Revenue: su/revenue/ {from?, to?} (collected, refunded, net, outstanding, overdue count, MRR, by plan).
-- NEW Invoices: su/invoices/list/ (filters), detail, PDF, create (one-off charge), void (reason),
-  record-payment (UTR / cheque — also lifts a suspension for non-payment), send-reminder.
-- Refund button on a payment: su/payments/refund/ {payment_id, amount?, reason}.
+- Plan defaults (su/settings/) new fields: public_signup_enabled (switch), data_retention_days,
+  deletion_warning_days ("30,7"), export_expiry_days.
+- NEW Legal documents: su/legal/list/, su/legal/publish/ {kind, version, title, content | url}.
+- NEW Sign-ups: su/signups/list/ {status?, search?}.
+- NEW Data export per company: su/data-export/request/ / list/ / download/.
+- NEW Data deletion: su/deletion/list/ (closed companies with WAITING days_left / DUE / DELETED + history),
+  su/deletion/preview/ {organization_id}, su/deletion/run/ {organization_id, confirm_name, reason,
+  before_retention?} — show a strong warning and ask for the exact company name.
 
 ================================================================================
 4. PUBLIC / KIOSK (#PUB, #KIOSK)
 ================================================================================
-- subscriptions/billing/webhook/ is for Razorpay only (no frontend use).
+- NEW public site pages (no token):
+  * Pricing: subscriptions/public/plans/ (plans, modules, trial_days, signup_open).
+  * Terms / Privacy: subscriptions/public/legal/ {kind?}.
+  * Sign-up: subscriptions/signup/start/ {organization_name, first_name, last_name?, email, mobile, password,
+    accept_terms: true} -> data.signup_token; code screen: signup/verify/ {signup_token, code} -> data.access /
+    refresh / user / organization (signed in) ; "Resend code": signup/resend/ {signup_token}.
+    Errors: 403 sign-up closed, 400 field errors, 429 too many tries / wait a minute, 410 expired (start again).

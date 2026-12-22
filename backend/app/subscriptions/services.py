@@ -162,6 +162,14 @@ def public_access(org):
             "grace_ends_on": ent["grace_ends_on"], **billing_flags(org)}
 
 
+def legal_flags(user, org):
+    """Batch 56: current Terms / Privacy the company owner has not accepted yet."""
+    from .signup import pending_for
+    if user is None or org is None or org.owner_id != getattr(user, "id", None):
+        return []
+    return pending_for(user, org)
+
+
 def billing_flags(org):
     """Batch 55: unpaid invoice + scheduled changes, for banners."""
     from .billing import due_summary

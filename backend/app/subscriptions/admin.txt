@@ -42,3 +42,10 @@ BATCH 55 — BILLING (perm settings.manage; cancel = owner only)    prefix /subs
   my-plan/ and my-access/ (+ accounts/my-profile plan_access) now carry payment_due {invoice_id, kind, total,
   due_on, overdue_days}, cancel_at_period_end, scheduled_plan.
   A suspended company cannot sign in: it pays by bank transfer and the platform team records it.
+
+BATCH 56
+  legal/accept/            {kinds? [TERMS, PRIVACY]} accept the current versions. plan_access.legal_to_accept
+                           (my-profile / my-access) lists what the owner still has to accept.
+  data-export/request/     owner only: ZIP of all company data (built in the background; owner notified)
+  data-export/list/        owner only: status, size, expires_at (7 days)
+  data-export/download/    owner only {export_id} -> ZIP

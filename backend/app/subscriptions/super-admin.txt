@@ -97,3 +97,31 @@ ENDPOINTS
   su/invoices/send-reminder/ {invoice_id}
   su/payments/refund/   {payment_id, amount? (rest), reason}: online -> Razorpay refund; offline -> recorded only.
                         Full refund marks the invoice REFUNDED (the plan is not changed: use set-status if needed).
+
+BATCH 56 — SIGN-UP, TERMS, DATA RIGHTS                           prefix /subscriptions/
+SETTINGS (su/settings/): public_signup_enabled (false until you open it), data_retention_days (90, min 30),
+  deletion_warning_days ("30,7"), export_expiry_days (7).
+SIGN-UP (public): needs public_signup_enabled and an active default (trial) plan.
+  start -> 6-digit code by email (10 minutes; 5 wrong tries; resend once a minute, 5 times; request valid 24 h)
+  -> verify -> owner login (username = email) + company + access roles + starter data + trial + accepted
+  Terms / Privacy versions -> signed in. Email / mobile / company name must be new. 30 calls / hour / IP.
+  su/signups/list/  {status? PENDING|DONE|EXPIRED, search?}
+TERMS / PRIVACY
+  su/legal/publish/ {kind TERMS|PRIVACY, version, title, content? | url?} -> becomes current; company owners see
+                    plan_access.legal_to_accept until they accept (legal/accept/). Not blocking.
+  su/legal/list/    {kind?} all versions + acceptance counts.  Public: public/legal/.
+DATA EXPORT
+  su/data-export/request/ {organization_id}  (any company, also closed / suspended)  list/ {organization_id}
+  download/ {export_id} -> ZIP. Built in the background (Celery; inline if the worker is down).
+  ZIP: data/<app.Model>.json per table (company rows), data/logins.json (no passwords), data/company.json,
+  files.csv (file keys; files not inside), README. Secrets (keys, tokens, passwords, encrypted) left out.
+DATA DELETION (DPDP: closed company, after data_retention_days)
+  su/deletion/list/    closed companies {state WAITING (days_left, delete_from) | DUE | DELETED} + history
+  su/deletion/preview/ {organization_id} rows per table, files, logins to anonymise, kept tables
+  su/deletion/run/     {organization_id, confirm_name (exact name), reason, before_retention? (false)}
+                       background; CANNOT be undone.
+  Deleted: all company rows (employees, attendance, payroll, documents, settings ...), its stored files,
+  memberships; logins with no other company -> anonymised (deleted_<id>, no password, off); the company record
+  renamed "Deleted company <id>" with contacts cleared.
+  Kept (law / accounting): invoices, payments, subscription history, status log, audit log, the deletion record.
+  Daily: owner emailed 30 and 7 days before; super admins notified when due (nothing is deleted automatically).

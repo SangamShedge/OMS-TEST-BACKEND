@@ -4,3 +4,6 @@ SUBSCRIPTIONS — EMPLOYEE APP (batch 54)
   accounts/my-profile/ + plan_access (same block).
   Hide screens whose module is not in modules. A blocked call answers 403 with data.reason
   MODULE_NOT_IN_PLAN or READ_ONLY (show the message).
+
+BATCH 56
+  plan_access + legal_to_accept (only filled for the company owner).

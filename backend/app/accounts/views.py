@@ -700,6 +700,8 @@ def build_access_profile(request, user):
     if _apps.is_installed("app.subscriptions"):
         from app.subscriptions.services import public_access
         profile["plan_access"] = public_access(organization)
+        from app.subscriptions.services import legal_flags
+        profile["plan_access"]["legal_to_accept"] = legal_flags(user, organization)   # batch 56
 
     employee = get_user_employee(user, organization)
     if employee:

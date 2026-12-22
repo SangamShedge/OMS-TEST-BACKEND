@@ -69,4 +69,9 @@ def run_daily(dry_run=False):
     # Batch 55: renewal invoices, reminders, end of cancelled plans, suspension for non-payment
     from .billing import run_billing_daily
     out["billing"] = run_billing_daily(dry_run=dry_run)
+    # Batch 56: deletion warnings / due for closed companies, expired data exports
+    if not dry_run:
+        from .dataprivacy import deletion_daily, expire_exports
+        out["data"] = deletion_daily()
+        out["exports_expired"] = expire_exports()
     return out

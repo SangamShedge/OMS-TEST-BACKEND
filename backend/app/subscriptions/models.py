@@ -17,6 +17,11 @@ class PlatformSubscriptionSettings(models.Model):
     trial_days = models.PositiveIntegerField(default=14)
     grace_days = models.PositiveIntegerField(default=7)         # after the period end, before read-only
     trial_reminder_days = models.PositiveIntegerField(default=3)
+    # Batch 56: public sign-up and data rights
+    public_signup_enabled = models.BooleanField(default=False)
+    data_retention_days = models.PositiveIntegerField(default=90)      # closed company -> data deleted after
+    deletion_warning_days = models.CharField(max_length=40, default="30,7")
+    export_expiry_days = models.PositiveIntegerField(default=7)
     updated_by = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, blank=True,
                                    related_name="+")
     updated_at = models.DateTimeField(auto_now=True)
@@ -137,6 +142,10 @@ class SubscriptionEvent(models.Model):
         ("DOWNGRADE_SCHEDULED", "Downgrade scheduled"),
         ("CANCEL_SCHEDULED", "Cancellation scheduled"),
         ("SUSPENDED", "Suspended for non-payment"),
+        ("SIGNED_UP", "Signed up"),
+        ("DELETION_WARNING", "Data deletion warning"),
+        ("DELETION_DUE", "Data deletion due"),
+        ("DATA_EXPORTED", "Data exported"),
     ]
 
     organization = models.ForeignKey("accounts.Organization", on_delete=models.CASCADE,
@@ -278,3 +287,114 @@ class Payment(models.Model):
     class Meta:
         db_table = "billing_payments"
         ordering = ["-created_at", "-id"]
+
+
+# =========================================================
+# BATCH 56: SIGN-UP, TERMS, DATA EXPORT, DATA DELETION
+# =========================================================
+class SignupRequest(models.Model):
+    STATUS_CHOICES = [("PENDING", "Waiting for the code"), ("DONE", "Company created"), ("EXPIRED", "Expired")]
+
+    token = models.CharField(max_length=64, unique=True)
+    organization_name = models.CharField(max_length=200)
+    first_name = models.CharField(max_length=150)
+    last_name = models.CharField(max_length=150, blank=True)
+    email = models.EmailField(db_index=True)
+    mobile = models.CharField(max_length=15)
+    password_hash = models.CharField(max_length=200)
+    otp_hash = models.CharField(max_length=200)
+    otp_expires_at = models.DateTimeField()
+    attempts = models.PositiveIntegerField(default=0)
+    resends = models.PositiveIntegerField(default=0)
+    last_sent_at = models.DateTimeField()
+    accepted = models.JSONField(default=dict, blank=True)      # {"TERMS": version, "PRIVACY": version}
+    ip = models.CharField(max_length=45, blank=True)
+    user_agent = models.CharField(max_length=300, blank=True)
+    status = models.CharField(max_length=10, choices=STATUS_CHOICES, default="PENDING", db_index=True)
+    organization = models.ForeignKey("accounts.Organization", on_delete=models.SET_NULL, null=True, blank=True,
+                                     related_name="+")
+    user = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, blank=True,
+                             related_name="+")
+    created_at = models.DateTimeField(auto_now_add=True)
+    finished_at = models.DateTimeField(null=True, blank=True)
+
+    class Meta:
+        db_table = "signup_requests"
+        ordering = ["-created_at", "-id"]
+
+
+class LegalDocument(models.Model):
+    KIND_CHOICES = [("TERMS", "Terms of Service"), ("PRIVACY", "Privacy Policy")]
+
+    kind = models.CharField(max_length=10, choices=KIND_CHOICES, db_index=True)
+    version = models.CharField(max_length=20)
+    title = models.CharField(max_length=200)
+    content = models.TextField(blank=True)
+    url = models.URLField(blank=True)
+    is_current = models.BooleanField(default=False, db_index=True)
+    published_at = models.DateTimeField(auto_now_add=True)
+    published_by = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, blank=True,
+                                     related_name="+")
+
+    class Meta:
+        db_table = "legal_documents"
+        ordering = ["kind", "-published_at", "-id"]
+        unique_together = [("kind", "version")]
+
+
+class LegalAcceptance(models.Model):
+    document = models.ForeignKey(LegalDocument, on_delete=models.PROTECT, related_name="acceptances")
+    user = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, blank=True,
+                             related_name="+")
+    organization = models.ForeignKey("accounts.Organization", on_delete=models.SET_NULL, null=True, blank=True,
+                                     related_name="+")
+    accepted_at = models.DateTimeField(auto_now_add=True)
+    ip = models.CharField(max_length=45, blank=True)
+    user_agent = models.CharField(max_length=300, blank=True)
+
+    class Meta:
+        db_table = "legal_acceptances"
+        ordering = ["-accepted_at", "-id"]
+
+
+class DataExport(models.Model):
+    STATUS_CHOICES = [("QUEUED", "Queued"), ("RUNNING", "Building"), ("DONE", "Ready"), ("FAILED", "Failed"),
+                      ("EXPIRED", "Expired")]
+
+    organization = models.ForeignKey("accounts.Organization", on_delete=models.CASCADE, related_name="data_exports")
+    status = models.CharField(max_length=10, choices=STATUS_CHOICES, default="QUEUED", db_index=True)
+    file_key = models.CharField(max_length=300, blank=True)
+    size_bytes = models.BigIntegerField(default=0)
+    summary = models.JSONField(default=dict, blank=True)      # {tables: {name: rows}, files: n}
+    error = models.TextField(blank=True)
+    downloads = models.PositiveIntegerField(default=0)
+    requested_by = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, blank=True,
+                                     related_name="+")
+    created_at = models.DateTimeField(auto_now_add=True)
+    finished_at = models.DateTimeField(null=True, blank=True)
+    expires_at = models.DateTimeField(null=True, blank=True)
+
+    class Meta:
+        db_table = "company_data_exports"
+        ordering = ["-created_at", "-id"]
+
+
+class OrganizationPurge(models.Model):
+    STATUS_CHOICES = [("QUEUED", "Queued"), ("RUNNING", "Deleting"), ("DONE", "Done"), ("FAILED", "Failed")]
+
+    organization = models.ForeignKey("accounts.Organization", on_delete=models.PROTECT, related_name="+")
+    organization_name = models.CharField(max_length=200)     # name before it was removed
+    status = models.CharField(max_length=10, choices=STATUS_CHOICES, default="QUEUED", db_index=True)
+    reason = models.TextField()
+    summary = models.JSONField(default=dict, blank=True)     # {deleted: {model: n}, kept: [...], users_anonymized}
+    files_deleted = models.PositiveIntegerField(default=0)
+    files_failed = models.PositiveIntegerField(default=0)
+    error = models.TextField(blank=True)
+    run_by = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, blank=True,
+                               related_name="+")
+    started_at = models.DateTimeField(auto_now_add=True)
+    finished_at = models.DateTimeField(null=True, blank=True)
+
+    class Meta:
+        db_table = "organization_purges"
+        ordering = ["-started_at", "-id"]
