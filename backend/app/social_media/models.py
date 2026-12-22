@@ -17,6 +17,15 @@ class SocialAccount(models.Model):
     page_id = models.CharField(max_length=255, null=True, blank=True)
     instagram_user_id = models.CharField(max_length=255, null=True, blank=True)
 
+    # Batch 58b: the company the row belongs to (rows from before: null, matched by created_by)
+    organization = models.ForeignKey(
+        "accounts.Organization",
+        on_delete=models.CASCADE,
+        null=True,
+        blank=True,
+        related_name="social_accounts",
+    )
+
     is_active = models.BooleanField(default=True)
 
     created_by = models.ForeignKey(
@@ -59,6 +68,15 @@ class SocialPost(models.Model):
         max_length=255,
         null=True,
         blank=True,
+    )
+
+    # Batch 58b: the company the row belongs to (rows from before: null, matched by created_by)
+    organization = models.ForeignKey(
+        "accounts.Organization",
+        on_delete=models.CASCADE,
+        null=True,
+        blank=True,
+        related_name="social_posts",
     )
 
     created_by = models.ForeignKey(

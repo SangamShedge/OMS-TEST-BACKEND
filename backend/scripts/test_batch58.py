@@ -19,6 +19,7 @@ from uuid import uuid4
 from django.core import mail
 from django.core.management import call_command
 from django.db import transaction
+from django.test import override_settings
 from rest_framework.test import APIClient
 
 from app.accounts.models import AccessRole, Organization, OrganizationMembership, Role, User
@@ -356,7 +357,8 @@ def run():
     s, body = post(CP, "tax/statements/bulk/", {"tax_year": 2024})
     check("year without payroll: 404", s == 404, s)
     mail.outbox = []
-    s, body = post(CP, "tax/statements/email/", {"tax_year": 2026, "message": "Please check"})
+    with override_settings(EMAIL_BACKEND="django.core.mail.backends.locmem.EmailBackend"):   # never real SMTP
+        s, body = post(CP, "tax/statements/email/", {"tax_year": 2026, "message": "Please check"})
     d = body.get("data") or {}
     att = mail.outbox[0].attachments if mail.outbox else []
     check("email: 2 sent with the PDF attached, 1 without email skipped",

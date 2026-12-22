@@ -39,13 +39,19 @@ class MetaOAuthAuthentication(BaseAuthentication):
         except signing.BadSignature:
             raise AuthenticationFailed("Invalid OAuth state.")
 
+        # Batch 58b: state = {"u": user id, "o": organization id}; older states hold the user id only
+        organization_id = None
+        if isinstance(user_id, dict):
+            organization_id = user_id.get("o")
+            user_id = user_id.get("u")
+
         # Get the Django user
         try:
             user = User.objects.get(id=user_id, is_active=True)
         except User.DoesNotExist:
             raise AuthenticationFailed("OAuth user not found.")
 
-        return (user, None)
+        return (user, {"organization_id": organization_id})
 
     def authenticate_header(self, request):
         return "Meta-OAuth"

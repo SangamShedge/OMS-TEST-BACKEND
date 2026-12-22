@@ -4,6 +4,7 @@ import secrets
 from django.conf import settings
 from django.contrib.auth import get_user_model
 from django.db import transaction
+from django.db.models import Q
 from django.core import signing
 from django.http import JsonResponse
 from django.shortcuts import redirect
@@ -58,6 +59,42 @@ from common.services import data_list  # batch 53
 
 User = get_user_model()
 
+PERM = "social.manage"   # batch 58b
+
+
+def _org(request):
+    """Batch 58b: (organization, None) when the caller is in a company and has social.manage, else (None, 403)."""
+    from common.permissions import require_perm
+    from common.services import get_user_organization
+    organization, err = get_user_organization(request)
+    if err is not None:
+        return None, err
+    denied = require_perm(request, organization, PERM)
+    if denied is not None:
+        return None, denied
+    return organization, None
+
+
+def _accounts(request, organization):
+    """The company's accounts (+ the caller's own rows from before batch 58b, organization empty)."""
+    return SocialAccount.objects.filter(
+        Q(organization=organization) | Q(organization__isnull=True, created_by=request.user))
+
+
+def _posts(request, organization):
+    return SocialPost.objects.filter(
+        Q(organization=organization) | Q(organization__isnull=True, created_by=request.user))
+
+
+def _audit(request, organization, action, obj, description):
+    try:
+        from app.audit.services import log_activity
+        log_activity(request=request, organization=organization, action=action, module="SOCIAL_MEDIA",
+                     object_type=type(obj).__name__ if obj is not None else "SocialPost",
+                     object_id=getattr(obj, "id", None), description=description)
+    except Exception:
+        pass
+
 
 # COMMON RESPONSE HELPERS
 def success_response(message, data=None, status_code=status.HTTP_200_OK):
@@ -97,6 +134,9 @@ class MetaConnectAPIView(APIView):
     permission_classes = [IsAuthenticated]
 
     def get(self, request):
+        organization, _err = _org(request)
+        if _err is not None:
+            return _err
         # 1. Get currently authenticated Django user
         user = request.user
         if not user or not user.is_authenticated:
@@ -111,7 +151,7 @@ class MetaConnectAPIView(APIView):
         # signed value.
         #
         # Do NOT put the JWT itself into the state.
-        state = signing.dumps(user.id, salt=META_OAUTH_STATE_SALT)
+        state = signing.dumps({"u": user.id, "o": organization.id}, salt=META_OAUTH_STATE_SALT)
 
         # 3. Generate Meta OAuth URL
         authorization_url = get_meta_login_url(state=state)
@@ -177,9 +217,22 @@ class MetaCallbackAPIView(APIView):
                 status=401,
             )
 
+        # 3b. Batch 58b: the company from the signed state (older states: the user's company)
+        from app.accounts.models import Organization
+        from common.permissions import has_perm
+        org_id = (request.auth or {}).get("organization_id") if isinstance(request.auth, dict) else None
+        organization = Organization.objects.filter(
+            id=org_id, memberships__user=user, memberships__is_active=True).first() if org_id else None
+        if organization is None:
+            from common.services import get_user_organization
+            organization, _e = get_user_organization(request)
+        if organization is None or not has_perm(request, organization, PERM):
+            return render_meta_callback_error(
+                request=request, message="You do not have access to connect social accounts for this company.")
+
         # 4. Connect Meta account
         try:
-            result = connect_meta_account(user=user, code=code)
+            result = connect_meta_account(user=user, code=code, organization=organization)
         except Exception as exc:
             return JsonResponse(
                 {
@@ -192,6 +245,8 @@ class MetaCallbackAPIView(APIView):
 
         # 5. Serialize connected accounts
         accounts = result.get("accounts", [])
+        _audit(request, organization, "CREATE", None,
+               f"Meta accounts connected: {', '.join(str(a) for a in accounts) or 'none'}")
         serialized_accounts = SocialAccountSerializer(accounts, many=True).data
 
         # 6. Return success
@@ -223,13 +278,16 @@ class SocialAccountListAPIView(APIView):
     permission_classes = [IsAuthenticated]
 
     def post(self, request):
+        organization, _err = _org(request)
+        if _err is not None:
+            return _err
         serializer = SocialAccountListSerializer(data=request.data)
         if not serializer.is_valid():
             return error_response(
                 message="Validation failed.", errors=serializer.errors
             )
 
-        queryset = SocialAccount.objects.filter(created_by=request.user)
+        queryset = _accounts(request, organization)
         platform = serializer.validated_data.get("platform")
         is_active = serializer.validated_data.get("is_active")
         if platform:
@@ -253,6 +311,9 @@ class SocialAccountActivateAPIView(APIView):
     permission_classes = [IsAuthenticated]
 
     def post(self, request):
+        organization, _err = _org(request)
+        if _err is not None:
+            return _err
         serializer = SocialAccountActionSerializer(data=request.data)
         if not serializer.is_valid():
             return error_response(
@@ -261,9 +322,7 @@ class SocialAccountActivateAPIView(APIView):
 
         account_id = serializer.validated_data["account_id"]
         try:
-            account = SocialAccount.objects.get(
-                id=account_id, created_by=request.user
-            )
+            account = _accounts(request, organization).get(id=account_id)
         except SocialAccount.DoesNotExist:
             return error_response(
                 message="Social account not found.",
@@ -272,6 +331,7 @@ class SocialAccountActivateAPIView(APIView):
 
         account.is_active = True
         account.save(update_fields=["is_active", "updated_at"])
+        _audit(request, organization, "UPDATE", account, f"Social account {account} activated")
         return success_response(
             message="Social account activated successfully.",
             data=SocialAccountSerializer(account).data,
@@ -287,6 +347,9 @@ class SocialAccountDeactivateAPIView(APIView):
     permission_classes = [IsAuthenticated]
 
     def post(self, request):
+        organization, _err = _org(request)
+        if _err is not None:
+            return _err
         serializer = SocialAccountActionSerializer(data=request.data)
         if not serializer.is_valid():
             return error_response(
@@ -295,9 +358,7 @@ class SocialAccountDeactivateAPIView(APIView):
 
         account_id = serializer.validated_data["account_id"]
         try:
-            account = SocialAccount.objects.get(
-                id=account_id, created_by=request.user
-            )
+            account = _accounts(request, organization).get(id=account_id)
         except SocialAccount.DoesNotExist:
             return error_response(
                 message="Social account not found.",
@@ -306,6 +367,7 @@ class SocialAccountDeactivateAPIView(APIView):
 
         account.is_active = False
         account.save(update_fields=["is_active", "updated_at"])
+        _audit(request, organization, "UPDATE", account, f"Social account {account} deactivated")
         return success_response(
             message="Social account deactivated successfully.",
             data=SocialAccountSerializer(account).data,
@@ -321,6 +383,9 @@ class SocialAccountDeleteAPIView(APIView):
     permission_classes = [IsAuthenticated]
 
     def post(self, request):
+        organization, _err = _org(request)
+        if _err is not None:
+            return _err
         serializer = SocialAccountActionSerializer(data=request.data)
         if not serializer.is_valid():
             return error_response(
@@ -329,15 +394,14 @@ class SocialAccountDeleteAPIView(APIView):
 
         account_id = serializer.validated_data["account_id"]
         try:
-            account = SocialAccount.objects.get(
-                id=account_id, created_by=request.user
-            )
+            account = _accounts(request, organization).get(id=account_id)
         except SocialAccount.DoesNotExist:
             return error_response(
                 message="Social account not found.",
                 status_code=status.HTTP_404_NOT_FOUND,
             )
 
+        _audit(request, organization, "DELETE", account, f"Social account {account} removed")
         account.delete()
         return success_response(
             message="Social account deleted successfully.", data=None
@@ -371,6 +435,9 @@ class SocialAccountMediaListAPIView(APIView):
     permission_classes = [IsAuthenticated]
 
     def post(self, request):
+        organization, _err = _org(request)
+        if _err is not None:
+            return _err
         serializer = SocialAccountMediaListSerializer(data=request.data)
         if not serializer.is_valid():
             return error_response(
@@ -384,11 +451,7 @@ class SocialAccountMediaListAPIView(APIView):
         before = serializer.validated_data.get("before")
 
         try:
-            account = SocialAccount.objects.get(
-                id=account_id,
-                created_by=request.user,
-                is_active=True,
-            )
+            account = _accounts(request, organization).get(id=account_id, is_active=True)
         except SocialAccount.DoesNotExist:
             return error_response(
                 message="Social account not found or inactive.",
@@ -481,6 +544,9 @@ class SocialPostCreateAPIView(APIView):
 
     @transaction.atomic
     def post(self, request):
+        organization, _err = _org(request)
+        if _err is not None:
+            return _err
         caption = request.data.get("caption", "")
 
         files = request.FILES.getlist("media")
@@ -524,6 +590,7 @@ class SocialPostCreateAPIView(APIView):
 
         # Create post
         post = SocialPost.objects.create(
+            organization=organization,
             caption=caption,
             status="DRAFT",
             created_by=request.user,
@@ -551,6 +618,7 @@ class SocialPostCreateAPIView(APIView):
             context={"request": request},
         ).data
 
+        _audit(request, organization, "CREATE", post, f"Social post #{post.id} created")
         return success_response(
             message="Social post created successfully.",
             data=post_data,
@@ -567,15 +635,16 @@ class SocialPostListAPIView(APIView):
     permission_classes = [IsAuthenticated]
 
     def post(self, request):
+        organization, _err = _org(request)
+        if _err is not None:
+            return _err
         serializer = SocialPostListSerializer(data=request.data)
         if not serializer.is_valid():
             return error_response(
                 message="Validation failed.", errors=serializer.errors
             )
 
-        queryset = SocialPost.objects.filter(
-            created_by=request.user
-        ).prefetch_related("media", "publications")
+        queryset = _posts(request, organization).prefetch_related("media", "publications")
 
         filter_status = serializer.validated_data.get("status")
         if filter_status:
@@ -615,6 +684,9 @@ class SocialPostDetailAPIView(APIView):
     permission_classes = [IsAuthenticated]
 
     def post(self, request):
+        organization, _err = _org(request)
+        if _err is not None:
+            return _err
         serializer = SocialPostActionSerializer(data=request.data)
         if not serializer.is_valid():
             return error_response(
@@ -624,9 +696,9 @@ class SocialPostDetailAPIView(APIView):
         post_id = serializer.validated_data["post_id"]
         try:
             post = (
-                SocialPost.objects
+                _posts(request, organization)
                 .prefetch_related("media", "publications")
-                .get(id=post_id, created_by=request.user)
+                .get(id=post_id)
             )
         except SocialPost.DoesNotExist:
             return error_response(
@@ -678,12 +750,15 @@ class SocialPostUpdateAPIView(APIView):
 
     @transaction.atomic
     def post(self, request):
+        organization, _err = _org(request)
+        if _err is not None:
+            return _err
         post_id = request.data.get("post_id")
         if not post_id:
             return error_response(message="post_id is required.")
 
         try:
-            post = SocialPost.objects.get(id=post_id, created_by=request.user)
+            post = _posts(request, organization).get(id=post_id)
         except SocialPost.DoesNotExist:
             return error_response(
                 message="Social post not found.",
@@ -775,6 +850,7 @@ class SocialPostUpdateAPIView(APIView):
         # Response
         post.refresh_from_db()
 
+        _audit(request, organization, "UPDATE", post, f"Social post #{post.id} updated")
         return success_response(
             message="Social post updated successfully.",
             data=SocialPostSerializer(
@@ -794,6 +870,9 @@ class SocialPostDeleteAPIView(APIView):
 
     @transaction.atomic
     def post(self, request):
+        organization, _err = _org(request)
+        if _err is not None:
+            return _err
         serializer = SocialPostActionSerializer(data=request.data)
         if not serializer.is_valid():
             return error_response(
@@ -802,7 +881,7 @@ class SocialPostDeleteAPIView(APIView):
 
         post_id = serializer.validated_data["post_id"]
         try:
-            post = SocialPost.objects.get(id=post_id, created_by=request.user)
+            post = _posts(request, organization).get(id=post_id)
         except SocialPost.DoesNotExist:
             return error_response(
                 message="Social post not found.",
@@ -814,6 +893,7 @@ class SocialPostDeleteAPIView(APIView):
             if media.file:
                 delete_from_s3(media.file)
 
+        _audit(request, organization, "DELETE", post, f"Social post #{post.id} deleted")
         post.delete()
         return success_response(
             message="Social post deleted successfully.", data=None
@@ -834,6 +914,9 @@ class SocialPostPublishAPIView(APIView):
     permission_classes = [IsAuthenticated]
 
     def post(self, request):
+        organization, _err = _org(request)
+        if _err is not None:
+            return _err
         serializer = SocialPublishSerializer(data=request.data)
         if not serializer.is_valid():
             return error_response(
@@ -844,7 +927,7 @@ class SocialPostPublishAPIView(APIView):
         platforms = serializer.validated_data["platforms"]
 
         try:
-            post = SocialPost.objects.get(id=post_id, created_by=request.user)
+            post = _posts(request, organization).get(id=post_id)
         except SocialPost.DoesNotExist:
             return error_response(
                 message="Social post not found.",
@@ -865,6 +948,7 @@ class SocialPostPublishAPIView(APIView):
                 status_code=status.HTTP_400_BAD_REQUEST,
             )
 
+        _audit(request, organization, "UPDATE", post, f"Social post #{post.id} published to {', '.join(platforms)}")
         return success_response(
             message="Social post publishing completed.",
             data={
@@ -886,6 +970,9 @@ class SocialPostScheduleAPIView(APIView):
     permission_classes = [IsAuthenticated]
 
     def post(self, request):
+        organization, _err = _org(request)
+        if _err is not None:
+            return _err
         serializer = SocialScheduleSerializer(
             data=request.data,
             context={"request": request},
@@ -904,12 +991,9 @@ class SocialPostScheduleAPIView(APIView):
         try:
             with transaction.atomic():
                 post = (
-                    SocialPost.objects
+                    _posts(request, organization)
                     .select_for_update()
-                    .get(
-                        id=post_id,
-                        created_by=request.user,
-                    )
+                    .get(id=post_id)
                 )
 
                 if post.status == "PUBLISHED":
@@ -965,6 +1049,7 @@ class SocialPostScheduleAPIView(APIView):
                 status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
             )
 
+        _audit(request, organization, "UPDATE", post, f"Social post #{post.id} scheduled for {post.scheduled_at}")
         return success_response(
             message="Social post scheduled successfully.",
             data={
@@ -988,6 +1073,9 @@ class SocialPostUnscheduleAPIView(APIView):
     permission_classes = [IsAuthenticated]
 
     def post(self, request):
+        organization, _err = _org(request)
+        if _err is not None:
+            return _err
         serializer = SocialPostActionSerializer(
             data=request.data
         )
@@ -1004,12 +1092,9 @@ class SocialPostUnscheduleAPIView(APIView):
             with transaction.atomic():
 
                 post = (
-                    SocialPost.objects
+                    _posts(request, organization)
                     .select_for_update()
-                    .get(
-                        id=post_id,
-                        created_by=request.user,
-                    )
+                    .get(id=post_id)
                 )
 
                 if post.status != "SCHEDULED":
@@ -1046,6 +1131,7 @@ class SocialPostUnscheduleAPIView(APIView):
                 status_code=status.HTTP_404_NOT_FOUND,
             )
 
+        _audit(request, organization, "UPDATE", post, f"Social post #{post.id} unscheduled")
         return success_response(
             message="Social post unscheduled successfully.",
             data={
@@ -1069,10 +1155,13 @@ class SocialPublicationListAPIView(APIView):
     permission_classes = [IsAuthenticated]
 
     def post(self, request):
+        organization, _err = _org(request)
+        if _err is not None:
+            return _err
         post_id = request.data.get("post_id")
         queryset = (
             SocialPublication.objects
-            .filter(post__created_by=request.user)
+            .filter(post__in=_posts(request, organization))
             .select_related("post")
             .order_by("-created_at")
         )
@@ -1098,6 +1187,9 @@ class SocialPublicationDetailAPIView(APIView):
     permission_classes = [IsAuthenticated]
 
     def post(self, request):
+        organization, _err = _org(request)
+        if _err is not None:
+            return _err
         serializer = SocialPublicationActionSerializer(data=request.data)
         if not serializer.is_valid():
             return error_response(
@@ -1109,7 +1201,7 @@ class SocialPublicationDetailAPIView(APIView):
             publication = (
                 SocialPublication.objects
                 .select_related("post")
-                .get(id=publication_id, post__created_by=request.user)
+                .get(id=publication_id, post__in=_posts(request, organization))
             )
         except SocialPublication.DoesNotExist:
             return error_response(

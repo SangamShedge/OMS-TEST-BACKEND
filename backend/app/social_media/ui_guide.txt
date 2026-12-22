@@ -1,19 +1,16 @@
 ================================================================================
-SOCIAL MEDIA (Meta accounts and posts) — UI GUIDE (for the UI designer / frontend)
+SOCIAL MEDIA — UI GUIDE (batch 58b)
 ================================================================================
-Who      : Owner / marketing (admin side)
-Apps     : Web panel
-Details  : request/response fields are in (no API doc in the repo yet)
-Tags     : urls.py marks each endpoint  #SU super admin, #A admin side,
-           #E employee, perm: <code> = permission the caller needs.
-           Show admin screens only when my-profile data.permissions contains
-           the code (organization owner has every code).
+Who      : company owner / users with perm social.manage (admin website only; no employee app screens)
+Shown    : only when my-access / my-profile plan_access modules contain "social_media". The module is
+           switched off for the whole platform by default, so hide the menu unless it is there.
 
 SCREENS
-1. Connected accounts        meta/connect/ (opens Meta login), meta/callback/ (public redirect),
-                             accounts/list|activate|deactivate|delete/, accounts/media/list/
-2. Posts                     posts/create|list|detail|update|delete/
-3. Publish / schedule        posts/publish/, posts/schedule/, posts/unschedule/
-4. Publication log           publications/list/, publications/detail/
-NOTE
-  Not reviewed in detail; field names to be confirmed from the views before building.
+1. Connected accounts   "Connect Facebook / Instagram" -> GET meta/connect/ -> open authorization_url in a
+                        new window; after Meta, the callback page says connected -> reload accounts/list/.
+                        Row actions: activate / deactivate / remove; "Recent posts" -> accounts/media/list/.
+2. Posts                list (status filter, pages), create / edit (caption + images or one video),
+                        delete; Publish now (choose platforms); Schedule (date-time + platforms); Unschedule.
+3. Publication log      publications/list/ (per post), detail with the platform link or the error.
+Errors
+  403 reason MODULE_NOT_AVAILABLE / MODULE_NOT_IN_PLAN -> hide the menu; 403 without reason -> no permission.

@@ -147,3 +147,11 @@ BATCH 57 — SIGN-UP MODE, DEMO REQUESTS, "WAITING FOR PAYMENT"
 BATCH 58
   urls.py regrouped by feature (plans and access, storage, billing, sign-up and legal, leads, data privacy) with
   one import block and the who-calls-what legend. No path changed.
+
+BATCH 58b — MODULES SWITCHED OFF FOR THE WHOLE PLATFORM
+  su/settings/ + disabled_modules: list of module codes (default ["social_media"]); answer also has
+    modules [{code, label, available}]. Save {"disabled_modules": []} to offer everything.
+  Off = hidden for every company whatever the plan or override (also companies without a plan):
+    API 403 {reason: MODULE_NOT_AVAILABLE}; not in my-access / plan compare / pricing page / plan rows;
+    MODULE_GRANT override refused. Plans keep the module in their list, so switching it on again restores it.
+  su/modules/ rows carry "available".

@@ -74,7 +74,7 @@ def _ent_row(org, ent=None, su=False):
         "current_period_end": ent["current_period_end"], "grace_ends_on": ent["grace_ends_on"],
         "core": CORE_AREAS,
         "modules": [{"code": c, "label": LABELS[c], "source": ent["module_sources"].get(c, "NOT_IN_PLAN"),
-                     "enabled": c in ent["modules"]} for c in MODULE_CODES],
+                     "enabled": c in ent["modules"]} for c in svc.available_modules()],
         "employees": {"active": active, "limit": limit, "plan_limit": ent.get("plan_employee_limit"),
                       "room": room, "level": _lvl(active, limit)},
         "storage_quota_mb": ent["storage_quota_mb"], "plan_storage_quota_mb": ent.get("plan_storage_quota_mb"),
@@ -103,8 +103,10 @@ class SuModulesAPIView(_SuBase):
     def post(self, request):
         if (e := self.guard(request)):
             return e
+        off = set(svc.disabled_modules())
         return self.ok("Modules fetched.", {"core": CORE_AREAS, "modules": [
-            {"code": c, "label": label, "url_prefixes": prefixes} for c, label, prefixes in MODULES]})
+            {"code": c, "label": label, "url_prefixes": prefixes, "available": c not in off}
+            for c, label, prefixes in MODULES]})
 
 
 class SuPlanListAPIView(_SuBase):
@@ -219,7 +221,8 @@ class SuPlanSetActiveAPIView(_SuBase):
 
 class SuSettingsAPIView(_SuBase):
     """#SU get (empty body) or save {default_plan_id?, new_company_trial?, trial_days?, grace_days?,
-    trial_reminder_days?}."""
+    trial_reminder_days?, signup_mode?, disabled_modules? (batch 58b: list of module codes switched off for
+    the whole platform; default ["social_media"])}."""
 
     def post(self, request):
         if (e := self.guard(request)):
@@ -244,6 +247,14 @@ class SuSettingsAPIView(_SuBase):
                 errors["signup_mode"] = ["CLOSED, REQUEST or OPEN."]
             else:
                 cfg.signup_mode, cfg.public_signup_enabled, changed = mode, mode == "OPEN", True
+        if "disabled_modules" in d:               # batch 58b: modules switched off for the whole platform
+            from common.services import data_list
+            codes = data_list(d, "disabled_modules")
+            bad = [c for c in codes if c not in LABELS]
+            if bad:
+                errors["disabled_modules"] = ["Unknown module: " + ", ".join(map(str, bad))]
+            else:
+                cfg.disabled_modules, changed = [c for c in MODULE_CODES if c in codes], True
         if "deletion_warning_days" in d:
             parts = [x.strip() for x in str(d.get("deletion_warning_days") or "").split(",") if x.strip()]
             if not all(x.isdigit() and int(x) <= 365 for x in parts):
@@ -271,7 +282,11 @@ class SuSettingsAPIView(_SuBase):
             "trial_reminder_days": cfg.trial_reminder_days, "public_signup_enabled": cfg.public_signup_enabled,
             "signup_mode": cfg.signup_mode,
             "data_retention_days": cfg.data_retention_days, "deletion_warning_days": cfg.deletion_warning_days,
-            "export_expiry_days": cfg.export_expiry_days, "updated_at": cfg.updated_at})
+            "export_expiry_days": cfg.export_expiry_days,
+            "disabled_modules": cfg.disabled_modules or [],
+            "modules": [{"code": c, "label": LABELS[c], "available": c not in (cfg.disabled_modules or [])}
+                        for c in MODULE_CODES],
+            "updated_at": cfg.updated_at})
 
 
 class SuCompanyListAPIView(_SuBase):
@@ -523,9 +538,9 @@ class PlanCompareAPIView(_AdminBase):
         plans = list(Plan.objects.filter(is_active=True).filter(Q(is_public=True) | Q(id=current)))
         return self.ok("Plans fetched.", {
             "current_plan_id": current, "core": CORE_AREAS,
-            "modules": [{"code": c, "label": LABELS[c]} for c in MODULE_CODES],
+            "modules": [{"code": c, "label": LABELS[c]} for c in svc.available_modules()],
             "plans": [{**svc.plan_row(p, full=False), "is_current": p.id == current,
-                       "module_codes": p.modules} for p in plans]})
+                       "module_codes": [c for c in p.modules if c in svc.available_modules()]} for p in plans]})
 
 
 class PlanHistoryAPIView(_AdminBase):
@@ -1228,8 +1243,9 @@ class PublicPlansAPIView(_PublicBase):
             "request_open": cfg.signup_mode == "REQUEST",
             "trial_days": cfg.trial_days if cfg.new_company_trial else 0,
             "trial_plan": cfg.default_plan.name if cfg.default_plan_id else None, "core": CORE_AREAS,
-            "modules": [{"code": c, "label": LABELS[c]} for c in MODULE_CODES],
-            "plans": [{**svc.plan_row(p, full=False), "module_codes": p.modules}
+            "modules": [{"code": c, "label": LABELS[c]} for c in svc.available_modules()],
+            "plans": [{**svc.plan_row(p, full=False),
+                       "module_codes": [c for c in p.modules if c in svc.available_modules()]}
                       for p in Plan.objects.filter(is_active=True, is_public=True)]})
 
 

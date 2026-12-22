@@ -23,9 +23,23 @@ def today():
 
 
 # ---------------------------------------------------------------- rows
+def disabled_modules():
+    """Batch 58b: module codes switched off for the whole platform (super admin settings)."""
+    try:
+        return [c for c in (PlatformSubscriptionSettings.get().disabled_modules or []) if c in LABELS]
+    except Exception:                                          # noqa: BLE001 - before the migration
+        return []
+
+
+def available_modules():
+    off = set(disabled_modules())
+    return [c for c in MODULE_CODES if c not in off]
+
+
 def plan_row(p, full=True):
+    avail = set(available_modules())
     row = {"id": p.id, "code": p.code, "name": p.name, "description": p.description,
-           "modules": [{"code": c, "label": LABELS.get(c, c)} for c in p.modules if c in LABELS],
+           "modules": [{"code": c, "label": LABELS.get(c, c)} for c in p.modules if c in LABELS and c in avail],
            "employee_limit": p.employee_limit, "storage_quota_mb": p.storage_quota_mb,
            "base_price": str(p.base_price), "price_per_employee": str(p.price_per_employee),
            "billing_cycle": p.billing_cycle, "is_public": p.is_public, "is_active": p.is_active,
@@ -77,10 +91,11 @@ def entitlement(org, on=None):
     """Everything about what this company may use. No subscription row = no limits."""
     on = on or today()
     sub = Subscription.objects.select_related("plan").filter(organization=org).first()
+    off = set(disabled_modules())
     if sub is None:
         return {"has_subscription": False, "plan": None, "status": None, "effective_status": "UNLIMITED",
-                "read_only": False, "modules": list(MODULE_CODES),
-                "module_sources": {c: "NO_PLAN" for c in MODULE_CODES},
+                "read_only": False, "modules": [c for c in MODULE_CODES if c not in off],
+                "module_sources": {c: ("NOT_AVAILABLE" if c in off else "NO_PLAN") for c in MODULE_CODES},
                 "employee_limit": None, "storage_quota_mb": None, "trial_ends_on": None, "trial_days_left": None,
                 "current_period_end": None, "grace_ends_on": None, "overrides": [], "price": None}
     cfg = PlatformSubscriptionSettings.get()
@@ -103,6 +118,8 @@ def entitlement(org, on=None):
     for o in overrides:
         if o.kind == "MODULE_REMOVE" and o.module in sources:
             sources[o.module] = "REMOVED"
+    for c in off:
+        sources[c] = "NOT_AVAILABLE"
     modules = [c for c in MODULE_CODES if sources.get(c) in ("PLAN", "ADDED")]
     emp_limit, quota, price = plan.employee_limit, plan.storage_quota_mb, None
     for o in sorted(overrides, key=lambda x: x.created_at):
@@ -311,6 +328,8 @@ def add_override(org, user, kind, reason, module="", value="", ends_on=None):
     if kind in ("MODULE_GRANT", "MODULE_REMOVE"):
         if module not in LABELS:
             errors["module"] = [" | ".join(MODULE_CODES)]
+        elif kind == "MODULE_GRANT" and module in disabled_modules():
+            errors["module"] = [f"{LABELS[module]} is switched off for the platform (super admin settings)."]
         value = ""
     elif kind in ("EMPLOYEE_LIMIT", "STORAGE_QUOTA"):
         module = ""

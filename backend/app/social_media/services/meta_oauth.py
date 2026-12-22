@@ -140,7 +140,7 @@ def get_user_pages(access_token):
     return response.json().get("data", [])
 
 
-def save_social_accounts(user, pages):
+def save_social_accounts(user, pages, organization=None):
     """
     Save Facebook Pages and connected Instagram accounts.
     """
@@ -165,6 +165,7 @@ def save_social_accounts(user, pages):
 
         facebook_account, _ = (
             SocialAccount.objects.update_or_create(
+                organization=organization,
                 platform="FACEBOOK",
                 account_id=page_id,
                 defaults={
@@ -198,6 +199,7 @@ def save_social_accounts(user, pages):
 
         instagram_account, _ = (
             SocialAccount.objects.update_or_create(
+                organization=organization,
                 platform="INSTAGRAM",
                 account_id=instagram_id,
                 defaults={
@@ -220,7 +222,7 @@ def save_social_accounts(user, pages):
     return saved_accounts
 
 
-def connect_meta_account(user, code):
+def connect_meta_account(user, code, organization=None):
     """
     Complete Meta account connection.
     """
@@ -276,6 +278,7 @@ def connect_meta_account(user, code):
     accounts = save_social_accounts(
         user=user,
         pages=pages,
+        organization=organization,
     )
 
     return {

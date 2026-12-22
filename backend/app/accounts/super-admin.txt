@@ -941,3 +941,7 @@ BATCH 58 — HEALTH, SENTRY
   Email DNS (SPF / DKIM / DMARC): docs/email_dns_setup.txt.
   CI: .github/workflows/backend-tests.yml runs every test script on a throw-away MySQL on each push.
   Platform setup item "lwf" now adds the Maharashtra LWF slab (see payroll super-admin.txt).
+
+BATCH 58b
+  New permission social.manage (group "Social media"); platform setup "permissions" adds it. Not in any
+  default access role (owner has it; companies give it to their own Marketing role).

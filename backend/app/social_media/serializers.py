@@ -12,10 +12,10 @@ from .models import (
 class SocialAccountSerializer(serializers.ModelSerializer):
     class Meta:
         model = SocialAccount
-        fields = "__all__"
+        exclude = ("access_token",)      # batch 58b: page tokens never leave the server
         read_only_fields = (
             "id",
-            "access_token",
+            "organization",
             "created_by",
             "created_at",
             "updated_at",

@@ -67,6 +67,8 @@ PERMISSIONS = [
     ("asset.view", "Office", "View company assets"),
     ("asset.manage", "Office", "Manage and assign company assets"),
     ("visitor.manage", "Office", "Manage the visitor log (front desk)"),
+    # Batch 58b (module "social_media", switched off for the platform by default)
+    ("social.manage", "Social media", "Connect Facebook / Instagram, create, schedule and publish posts"),
 
     ("worklog.view_team", "Work diary", "View team work entries"),
     ("worklog.view_all", "Work diary", "View all work entries"),

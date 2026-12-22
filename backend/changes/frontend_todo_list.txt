@@ -600,7 +600,7 @@ BATCH 56 — FRONTEND CHANGES (sign-up, terms, data export, data deletion)
 
 BATCH 57 — FRONTEND CHANGES (sign-in security, security settings, sign-up modes, demo requests)
     Additive. Login keeps its old answer unless 2-step sign-in applies to the person.
-    
+
     ================================================================================
     1. EMPLOYEE APP (#E, #RM)
     ================================================================================
@@ -614,7 +614,7 @@ BATCH 57 — FRONTEND CHANGES (sign-in security, security settings, sign-up mode
     - My account -> Security: accounts/security/my/ (rule, switch when can_choose, trusted devices),
       accounts/security/my/two-factor/ {enable, password}, accounts/security/my/devices/revoke/ {device_id | all}.
     - change-password / forgot-password may answer 400 errors.new_password with the company's password rules.
-    
+
     ================================================================================
     2. ADMIN WEBSITE (#A)
     ================================================================================
@@ -626,7 +626,7 @@ BATCH 57 — FRONTEND CHANGES (sign-in security, security settings, sign-up mode
     - Employee page: "Unlock sign-in" -> accounts/security/unlock/ {employee_id} (perm employee.update).
     - plan_access.status UNPAID: banner "Your plan starts after the first payment" + Pay now (billing/checkout/);
       everything else read-only (403 READ_ONLY).
-    
+
     ================================================================================
     3. SUPER ADMIN (#SU)
     ================================================================================
@@ -640,7 +640,7 @@ BATCH 57 — FRONTEND CHANGES (sign-in security, security settings, sign-up mode
       send_email?}, link {organization_id}.
     - set-status also accepts UNPAID.
     - platform/setup/status: new item "encryption" (warning until FIELD_ENCRYPTION_KEY is set).
-    
+
     ================================================================================
     4. PUBLIC / KIOSK (#PUB, #KIOSK)
     ================================================================================
@@ -651,3 +651,92 @@ BATCH 57 — FRONTEND CHANGES (sign-in security, security settings, sign-up mode
       subscriptions/lead/verify/ {request_token, code}; subscriptions/lead/resend/ {request_token}.
       Errors: 403 not open, 400 field errors / already requested, 429 tries, 410 expired.
     - accounts/login/verify-2fa/ and accounts/login/resend-2fa/ need no token (sign-in step).
+
+
+BATCH 58 — FRONTEND CHANGES (LWF / PT rules, TDS challans, quarterly return, bulk tax statements, health)
+    Additive. No URL changed (subscriptions/urls.py was only regrouped).
+
+    ================================================================================
+    1. EMPLOYEE APP (#E, #RM)
+    ================================================================================
+    - Nothing new to call. Payslips may now show an LWF line in June / December (Maharashtra companies that switch
+      LWF on) and PT only in the deduction months for half-yearly / yearly PT states; show
+      line.calculation_details.explanation if you already show line details.
+    - Employees may receive their yearly salary tax statement PDF by email (sent by HR).
+
+    ================================================================================
+    2. ADMIN WEBSITE (#A)
+    ================================================================================
+    - Payroll settings: update the payslip mode hint:
+        SIMPLE = gross, loss of pay, overtime and adjustments only; PF / ESI / PT / LWF / VPF are NOT deducted.
+        FULL   = every component + PF / ESI / PT / LWF / VPF as set in statutory settings.
+    - Statutory settings: next to "LWF applicable" add a hint: "Maharashtra: employee 25 + employer 75, deducted
+      in June and December."
+    - CTC breakup: employer LWF is now a monthly average (Maharashtra 12.50) when LWF is on.
+    - NEW Tax -> Challans (perm tax.manage):
+        tax/challans/list/ {tax_year, quarter?}   tax/challans/save/ {challan_id?, month "YYYY-MM", bsr_code,
+        deposit_date, challan_serial, tax_amount, surcharge?, cess?, interest?, fee?, other?, minor_head?,
+        is_book_entry?, note?}   tax/challans/delete/ {challan_id}
+    - NEW Tax -> Quarterly return: tax/form138/return/ {tax_year, quarter, format json | xlsx}
+        Show data.form ("Form 138" or "Form 24Q"), ready_to_file badge, warnings (level error = red, warning =
+        amber, info = grey), deductor block, challans, annexure_1 table, annexure_2 (Q4), due_date.
+        "Download Excel" = same call with format xlsx (file download).
+    - tax/form138/ answer has a new key "form" (old screen keeps working).
+    - NEW Tax -> Statements:
+        "Download all" / "Download selected" -> tax/statements/bulk/ {tax_year, employee_ids?} (ZIP download;
+        header X-Statements-Count, X-Statements-Errors).
+        "Email to employees" -> tax/statements/email/ {tax_year, employee_ids?, message?}; show data.counts and
+        data.skipped (no email) / data.failed.
+
+    ================================================================================
+    3. SUPER ADMIN (#SU)
+    ================================================================================
+    - Statutory slabs form (payroll/statutory-slabs/create|update/): NEW fields deduct_in_months (text, e.g.
+      "6,12") and employer_amount (LWF employer share). slab_type LWF needs a state; half-yearly / yearly LWF
+      needs deduct_in_months.
+    - Platform setup status: item "lwf" is now a real item (added / ok / warning) instead of "info".
+    - NEW Platform health page: accounts/su/health/ {skip?} -> overall status, a row per check
+      (status, detail, ms), versions. Button "Check again". Optional: skip ["storage"] for a quick check.
+
+    ================================================================================
+    4. PUBLIC / KIOSK (#PUB, #KIOSK)
+    ================================================================================
+    - accounts/health/ (GET or POST, no token) is for the server / uptime monitor only; no screen.
+
+
+BATCH 58b — FRONTEND CHANGES (modules switched off for the platform; social media on the company model)
+    Additive except one field: social account rows no longer contain access_token (it was a secret).
+    
+    ================================================================================
+    1. EMPLOYEE APP (#E, #RM)
+    ================================================================================
+    - No change. (Social media has no employee screens.) Use plan_access.modules as before: switched-off modules
+      are simply not in the list.
+    
+    ================================================================================
+    2. ADMIN WEBSITE (#A)
+    ================================================================================
+    - Hide the Social media menu unless my-access / my-profile plan_access modules contains "social_media"
+      (switched off for the whole platform by default, so normally hidden).
+    - Any 403 with data.reason "MODULE_NOT_AVAILABLE": treat like MODULE_NOT_IN_PLAN (hide / "not available").
+    - When the module is on (social_media/*, perm social.manage):
+        accounts and posts are now shared by the company (not per user);
+        accounts/list rows: access_token removed, "organization" added;
+        meta/connect/ unchanged (GET -> authorization_url); the callback page shows an error when the user lacks
+        social.manage.
+    - Access roles screen: new permission "social.manage" (group "Social media") appears in the permission list.
+    
+    ================================================================================
+    3. SUPER ADMIN (#SU)
+    ================================================================================
+    - Plan defaults (subscriptions/su/settings/): NEW "Modules offered on the platform" — a switch per module
+      from data.modules [{code, label, available}]; save {"disabled_modules": [codes switched off]}.
+      Default: social_media off. Explain: off = hidden for every company, whatever the plan.
+    - Module catalogue (su/modules/): rows have "available"; show switched-off modules greyed in the plan editor.
+    - Adding a MODULE_GRANT override for a switched-off module now answers 400 (errors.module).
+    
+    ================================================================================
+    4. PUBLIC / KIOSK (#PUB, #KIOSK)
+    ================================================================================
+    - subscriptions/public/plans/: switched-off modules are not in "modules" nor in plans' module_codes.
+    - social_media/meta/callback/ (Meta redirect) unchanged for the browser.

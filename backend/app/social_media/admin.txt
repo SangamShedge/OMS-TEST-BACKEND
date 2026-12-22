@@ -1,3 +1,50 @@
+================================================================================
+SOCIAL MEDIA (Facebook pages / Instagram business accounts) — ADMIN SIDE API
+================================================================================
+Batch 58b. All POST unless noted, envelope {status, message, data, errors?}.
 
-BATCH 53
-  media_type may also be sent as a JSON list / comma-separated text (upload endpoints stay multipart).
+AVAILABILITY
+  Module "social_media" is switched OFF for the whole platform by default (super admin:
+  subscriptions/su/settings/ disabled_modules). While off every call answers
+  403 {data: {reason: "MODULE_NOT_AVAILABLE", module: "social_media"}} and the module is hidden from
+  my-access, plans and the pricing page. When on, the company's plan must include it
+  (403 MODULE_NOT_IN_PLAN otherwise; companies without a plan = all available modules).
+
+WHO
+  perm social.manage (owner always; give it to a "Marketing" access role). Rows belong to the company:
+  everyone with the permission sees and manages the same accounts and posts.
+  Rows from before batch 58b (no company) stay visible to their creator until
+  `python manage.py social_set_organization` gives them the company.
+
+ACCOUNTS
+  GET  meta/connect/                 -> {authorization_url}; open it in the browser (Meta login).
+  GET  meta/callback/?code&state     #PUB Meta redirects here; signed state = user + company (10 minutes).
+                                     Shows a small success / error page. Accounts are saved for that company.
+  POST accounts/list/                {platform? FACEBOOK|INSTAGRAM, is_active?} -> rows (no access_token).
+  POST accounts/activate/            {account_id}
+  POST accounts/deactivate/          {account_id}
+  POST accounts/delete/              {account_id}
+  POST accounts/media/list/          {account_id, limit? 1-100, after? | before?} -> media + paging cursors
+
+POSTS
+  POST posts/create/                 multipart: caption, media[] files + media_type[] IMAGE|VIDEO (same order)
+  POST posts/list/                   {status?, page?, page_size?} -> {results, pagination}
+  POST posts/detail/                 {post_id}
+  POST posts/update/                 multipart: post_id, caption?, media[] + media_type[] (replaces all media);
+                                     published posts cannot change
+  POST posts/delete/                 {post_id}
+  POST posts/publish/                {post_id, platforms: ["FACEBOOK", "INSTAGRAM"]} -> results per platform
+  POST posts/schedule/               {post_id, scheduled_at (future, ISO), platforms}
+  POST posts/unschedule/             {post_id} -> back to DRAFT
+
+PUBLICATIONS
+  POST publications/list/            {post_id?, page?} -> publication rows (platform, status, url, error)
+  POST publications/detail/          {publication_id}
+
+AUDIT
+  Connect, account activate / deactivate / delete, post create / update / delete / publish / schedule /
+  unschedule are written to the audit log (module SOCIAL_MEDIA).
+
+SETUP (.env, only when the module is switched on)
+  META_APP_ID, META_APP_SECRET, META_CONFIG_ID, META_REDIRECT_URI, META_API_VERSION. META_REDIRECT_URI must be
+  https://<api-domain>/social_media/meta/callback/ and the same URL must be set in the Meta app.

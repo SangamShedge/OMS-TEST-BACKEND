@@ -29,6 +29,13 @@ def get_media_url(media):
         raise ValueError(f"Unable to get media URL: {str(exc)}") from exc
 
 
+def _owner(post):
+    """Batch 58b: the company's accounts; posts from before the change: the creator's accounts."""
+    if getattr(post, "organization_id", None):
+        return {"organization_id": post.organization_id}
+    return {"created_by": post.created_by}
+
+
 # ACTIVE FACEBOOK ACCOUNT
 def get_facebook_account(post):
     """Get the latest active Facebook account belonging to the post's creator."""
@@ -37,7 +44,7 @@ def get_facebook_account(post):
         .filter(
             platform="FACEBOOK",
             is_active=True,
-            created_by=post.created_by,
+            **_owner(post),
         )
         .order_by("-created_at")
         .first()
@@ -57,7 +64,7 @@ def get_instagram_account(post):
         .filter(
             platform="INSTAGRAM",
             is_active=True,
-            created_by=post.created_by,
+            **_owner(post),
         )
         .order_by("-created_at")
         .first()

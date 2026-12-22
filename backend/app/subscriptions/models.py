@@ -9,6 +9,11 @@ from django.conf import settings
 from django.db import models
 
 
+def default_disabled_modules():
+    """Batch 58b: modules not offered on the platform (hidden for every company, whatever the plan)."""
+    return ["social_media"]
+
+
 class PlatformSubscriptionSettings(models.Model):
     """One row: platform-wide defaults for new companies."""
     default_plan = models.ForeignKey("subscriptions.Plan", on_delete=models.SET_NULL, null=True, blank=True,
@@ -25,6 +30,7 @@ class PlatformSubscriptionSettings(models.Model):
     data_retention_days = models.PositiveIntegerField(default=90)      # closed company -> data deleted after
     deletion_warning_days = models.CharField(max_length=40, default="30,7")
     export_expiry_days = models.PositiveIntegerField(default=7)
+    disabled_modules = models.JSONField(default=default_disabled_modules, blank=True)  # batch 58b
     updated_by = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, blank=True,
                                    related_name="+")
     updated_at = models.DateTimeField(auto_now=True)

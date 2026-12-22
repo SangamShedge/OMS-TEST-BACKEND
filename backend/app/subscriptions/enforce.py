@@ -65,6 +65,12 @@ def check_request(request):
     from app.accounts.security import check_activity
     check_activity(request, route)
     module = module_for_route(route)
+    # Batch 58b: modules switched off for the whole platform (e.g. social media) -> 403 for everyone but SU
+    if module:
+        from .services import disabled_modules
+        if module in disabled_modules():
+            raise PlanBlocked(f"{LABELS.get(module, module)} is not available.",
+                              {"reason": "MODULE_NOT_AVAILABLE", "module": module})
     org = _organization(request)
     if org is None:
         return
