@@ -80,6 +80,7 @@ def _ent_row(org, ent=None, su=False):
         "storage_quota_mb": ent["storage_quota_mb"], "plan_storage_quota_mb": ent.get("plan_storage_quota_mb"),
         "price": ent.get("plan_price"),
     }
+    row.update(svc.billing_flags(org))        # batch 55: payment_due, cancel_at_period_end, scheduled_plan
     visible = [o for o in ent["overrides"] if su or o.kind != "PRICE"]
     row["overrides"] = [svc.override_row(o) for o in visible]
     if su:
@@ -614,3 +615,547 @@ class MyAccessAPIView(_Base):
         if err:
             return err
         return self.ok("Access fetched.", svc.public_access(org))
+
+
+# =========================================================
+# BATCH 55: BILLING
+# =========================================================
+from django.http import HttpResponse  # noqa: E402
+from rest_framework.permissions import AllowAny  # noqa: E402
+
+from . import billing  # noqa: E402
+from . import gateway  # noqa: E402
+from .models import BillingProfile, CompanyBillingDetails, Invoice, Payment  # noqa: E402
+
+BUYER_FIELDS = ("billing_name", "gstin", "address", "state_name", "email", "phone")
+SELLER_FIELDS = ("legal_name", "trade_name", "address", "state_name", "gstin", "pan", "email", "phone", "sac_code",
+                 "invoice_prefix", "bank_details", "footer_note")
+
+
+def _gstin_ok(v):
+    import re
+    return not v or bool(re.fullmatch(r"\d{2}[A-Z]{5}\d{4}[A-Z][1-9A-Z]Z[0-9A-Z]", v))
+
+
+def _pdf_response(inv):
+    data = billing.invoice_pdf(inv)
+    name = (inv.number or f"PROFORMA-{inv.id}").replace("/", "-")
+    resp = HttpResponse(data, content_type="application/pdf")
+    resp["Content-Disposition"] = f'attachment; filename="{name}.pdf"'
+    return resp
+
+
+# ---------------------------------------------------------------- company admin
+class _BillingBase(_AdminBase):
+    def invoice(self, request, org):
+        inv = Invoice.objects.select_related("plan").filter(organization=org, id=request.data.get("invoice_id") or 0) \
+            .first()
+        if inv is None:
+            return None, self.fail("Invoice not found.", http_status=status.HTTP_404_NOT_FOUND)
+        return inv, None
+
+    def plan_arg(self, request):
+        plan = Plan.objects.filter(id=request.data.get("plan_id") or 0, is_active=True).first()
+        if plan is None:
+            return None, self.fail("Validation failed.", {"plan_id": ["Active plan not found."]})
+        return plan, None
+
+
+class BillingDetailsAPIView(_BillingBase):
+    """#A perm settings.manage: get (empty body) / save the company's invoice details {billing_name?, gstin?,
+    address?, state_name?, email?, phone?}. Empty fields fall back to the company profile."""
+
+    def post(self, request):
+        org, err = self.org_admin(request)
+        if err:
+            return err
+        sent = {k: str(request.data.get(k) or "").strip() for k in BUYER_FIELDS if k in request.data}
+        if sent:
+            if "gstin" in sent:
+                sent["gstin"] = sent["gstin"].upper()
+                if not _gstin_ok(sent["gstin"]):
+                    return self.fail("Validation failed.", {"gstin": ["Not a valid GSTIN (15 characters)."]})
+            d, _ = CompanyBillingDetails.objects.get_or_create(organization=org)
+            for k, v in sent.items():
+                setattr(d, k, v)
+            d.updated_by = request.user
+            d.save()
+            _audit(request, "UPDATE", "CompanyBillingDetails", d.id, "Billing details updated.", org=org, new=sent)
+        d = CompanyBillingDetails.objects.filter(organization=org).first()
+        return self.ok("Saved." if sent else "Billing details fetched.", {
+            "saved": {k: getattr(d, k) if d else "" for k in BUYER_FIELDS},
+            "on_invoice": billing.buyer_details(org)})
+
+
+class BillingQuoteAPIView(_BillingBase):
+    """#A {plan_id} what choosing the plan costs now: NEW | RENEW | UPGRADE (pro-rated) | DOWNGRADE (at renewal)."""
+
+    def post(self, request):
+        org, err = self.org_admin(request)
+        if err:
+            return err
+        plan, err = self.plan_arg(request)
+        if err:
+            return err
+        try:
+            return self.ok("Quote ready.", billing.quote(org, plan))
+        except svc.SubscriptionError as exc:
+            return self.err(exc)
+
+
+class BillingCheckoutAPIView(_BillingBase):
+    """#A {plan_id}: DOWNGRADE is scheduled (no payment); zero amount applies at once; otherwise an invoice +
+    a Razorpay order -> data.checkout for Razorpay Checkout (key_id, order_id, amount in paise, prefill ...).
+    After the payment call billing/verify/."""
+
+    def post(self, request):
+        org, err = self.org_admin(request)
+        if err:
+            return err
+        plan, err = self.plan_arg(request)
+        if err:
+            return err
+        try:
+            out = billing.checkout(org, plan, request.user)
+        except svc.SubscriptionError as exc:
+            return self.err(exc)
+        msg = {"DOWNGRADE": "Plan change scheduled for your renewal."}.get(out["type"]) or (
+            "Plan updated." if out.get("applied") else "Complete the payment.")
+        return self.ok(msg, out)
+
+
+class BillingPayInvoiceAPIView(_BillingBase):
+    """#A {invoice_id} start paying an unpaid invoice (e.g. a renewal) -> data.checkout."""
+
+    def post(self, request):
+        org, err = self.org_admin(request)
+        if err:
+            return err
+        inv, err = self.invoice(request, org)
+        if err:
+            return err
+        try:
+            return self.ok("Complete the payment.", {"invoice": billing.invoice_row(inv),
+                                                     "checkout": billing.pay_invoice(inv, request.user)})
+        except svc.SubscriptionError as exc:
+            return self.err(exc)
+
+
+class BillingVerifyAPIView(_BillingBase):
+    """#A {razorpay_order_id, razorpay_payment_id, razorpay_signature} (from Razorpay Checkout's handler).
+    The webhook confirms the same payment too, so a closed browser never loses a payment."""
+
+    def post(self, request):
+        org, err = self.org_admin(request)
+        if err:
+            return err
+        d = request.data
+        try:
+            inv = billing.verify_checkout(org, str(d.get("razorpay_order_id") or ""),
+                                          str(d.get("razorpay_payment_id") or ""),
+                                          str(d.get("razorpay_signature") or ""), request.user)
+        except svc.SubscriptionError as exc:
+            return self.err(exc)
+        return self.ok("Payment received. Thank you!", {"invoice": billing.invoice_row(inv),
+                                                        "plan": _ent_row(org)})
+
+
+class BillingFailedAPIView(_BillingBase):
+    """#A {razorpay_order_id, reason?} the Checkout's payment.failed handler: records the failure (banner)."""
+
+    def post(self, request):
+        org, err = self.org_admin(request)
+        if err:
+            return err
+        pay = Payment.objects.filter(organization=org, gateway_order_id=request.data.get("razorpay_order_id") or "-") \
+            .first()
+        if pay is None:
+            return self.fail("Payment not found.", http_status=status.HTTP_404_NOT_FOUND)
+        billing.payment_failed(pay, str(request.data.get("reason") or "Payment failed."))
+        return self.ok("Payment marked as failed. You can try again.", billing.payment_row(pay))
+
+
+class BillingInvoiceListAPIView(_BillingBase):
+    """#A {status? DUE|PAID|VOID|REFUNDED} the company's invoices."""
+
+    def post(self, request):
+        org, err = self.org_admin(request)
+        if err:
+            return err
+        qs = Invoice.objects.select_related("plan").filter(organization=org)
+        if request.data.get("status"):
+            qs = qs.filter(status=str(request.data.get("status")).upper())
+        return self.ok("Invoices fetched.", [billing.invoice_row(i) for i in qs[:500]])
+
+
+class BillingInvoiceDetailAPIView(_BillingBase):
+    """#A {invoice_id} lines, taxes, seller / buyer, payments."""
+
+    def post(self, request):
+        org, err = self.org_admin(request)
+        if err:
+            return err
+        inv, err = self.invoice(request, org)
+        if err:
+            return err
+        return self.ok("Invoice fetched.", billing.invoice_row(inv, full=True))
+
+
+class BillingInvoicePdfAPIView(_BillingBase):
+    """#A {invoice_id} -> PDF (tax invoice when paid; proforma while due)."""
+
+    def post(self, request):
+        org, err = self.org_admin(request)
+        if err:
+            return err
+        inv, err = self.invoice(request, org)
+        if err:
+            return err
+        try:
+            return _pdf_response(inv)
+        except svc.SubscriptionError as exc:
+            return self.err(exc)
+
+
+class BillingPaymentListAPIView(_BillingBase):
+    """#A payments (online + recorded), failed attempts included."""
+
+    def post(self, request):
+        org, err = self.org_admin(request)
+        if err:
+            return err
+        rows = Payment.objects.select_related("invoice").filter(organization=org).exclude(status="CREATED")[:500]
+        return self.ok("Payments fetched.", [billing.payment_row(p) for p in rows])
+
+
+class BillingCancelDowngradeAPIView(_BillingBase):
+    """#A cancel a scheduled move to a cheaper plan."""
+
+    def post(self, request):
+        org, err = self.org_admin(request)
+        if err:
+            return err
+        try:
+            billing.cancel_downgrade(org, request.user)
+        except svc.SubscriptionError as exc:
+            return self.err(exc)
+        return self.ok("Scheduled change cancelled.", _ent_row(org))
+
+
+class BillingCancelAPIView(_BillingBase):
+    """#A {reason?} end the subscription at the end of the paid period (no renewal). Owner only."""
+
+    def post(self, request):
+        org, err = self.org_admin(request)
+        if err:
+            return err
+        if org.owner_id != request.user.id:
+            return self.fail("Only the company owner can cancel the subscription.",
+                             http_status=status.HTTP_403_FORBIDDEN)
+        try:
+            billing.cancel_at_end(org, request.user, str(request.data.get("reason") or "").strip()[:500])
+        except svc.SubscriptionError as exc:
+            return self.err(exc)
+        return self.ok("The subscription will end at the end of the paid period.", _ent_row(org))
+
+
+class BillingResumeAPIView(_BillingBase):
+    """#A undo a cancellation before the period ends."""
+
+    def post(self, request):
+        org, err = self.org_admin(request)
+        if err:
+            return err
+        try:
+            billing.resume(org, request.user)
+        except svc.SubscriptionError as exc:
+            return self.err(exc)
+        return self.ok("The subscription renews as usual.", _ent_row(org))
+
+
+# ---------------------------------------------------------------- public webhook
+class RazorpayWebhookAPIView(OrgAPIView):
+    """#PUB Razorpay webhook (payment.captured, order.paid, payment.failed). Header X-Razorpay-Signature."""
+    permission_classes = [AllowAny]
+    authentication_classes = []
+
+    def post(self, request):
+        import json
+        raw = request._request.body
+        if not gateway.verify_webhook(raw, request.META.get("HTTP_X_RAZORPAY_SIGNATURE")):
+            return self.fail("Invalid signature.", http_status=status.HTTP_400_BAD_REQUEST)
+        try:
+            payload = json.loads(raw or b"{}")
+        except ValueError:
+            return self.fail("Bad body.")
+        try:
+            result = billing.handle_webhook(payload)
+        except Exception:
+            import logging
+            logging.getLogger(__name__).exception("Razorpay webhook failed")
+            return self.fail("Could not process.", http_status=500)
+        return self.ok(result)
+
+
+# ---------------------------------------------------------------- super admin
+class SuBillingProfileAPIView(_SuBase):
+    """#SU get / save the seller details on every invoice {legal_name, trade_name, address, state_name, gstin, pan,
+    email, phone, sac_code, invoice_prefix, gst_rate, invoice_days_before, reminder_days ("0,1,3,5"),
+    suspend_after_days, bank_details, footer_note} + gateway status (no secrets)."""
+
+    def post(self, request):
+        if (e := self.guard(request)):
+            return e
+        p = BillingProfile.get()
+        d, errors, changed = request.data, {}, False
+        for k in SELLER_FIELDS:
+            if k in d:
+                v = str(d.get(k) or "").strip()
+                if k in ("gstin", "pan", "invoice_prefix"):
+                    v = v.upper()
+                setattr(p, k, v)
+                changed = True
+        if not _gstin_ok(p.gstin):
+            errors["gstin"] = ["Not a valid GSTIN (15 characters)."]
+        if "gst_rate" in d:
+            try:
+                r = Decimal(str(d.get("gst_rate")))
+                if not 0 <= r <= 28:
+                    raise InvalidOperation
+                p.gst_rate, changed = r, True
+            except (InvalidOperation, ValueError):
+                errors["gst_rate"] = ["0 to 28."]
+        for k, lo, hi in (("invoice_days_before", 0, 30), ("suspend_after_days", 1, 365)):
+            if k in d:
+                v = str(d.get(k))
+                if not v.isdigit() or not lo <= int(v) <= hi:
+                    errors[k] = [f"{lo} to {hi}."]
+                else:
+                    setattr(p, k, int(v))
+                    changed = True
+        if "reminder_days" in d:
+            parts = [x.strip() for x in str(d.get("reminder_days") or "").split(",") if x.strip()]
+            if not all(x.isdigit() and int(x) <= 60 for x in parts):
+                errors["reminder_days"] = ['Days after the due date, e.g. "0,1,3,5".']
+            else:
+                p.reminder_days, changed = ",".join(str(int(x)) for x in parts), True
+        if errors:
+            return self.fail("Validation failed.", errors)
+        if changed:
+            p.updated_by = request.user
+            p.save()
+            _audit(request, "UPDATE", "BillingProfile", p.id, "Billing profile updated.")
+        data = {k: getattr(p, k) for k in SELLER_FIELDS}
+        data.update({"gst_rate": str(p.gst_rate), "invoice_days_before": p.invoice_days_before,
+                     "reminder_days": p.reminder_days, "suspend_after_days": p.suspend_after_days,
+                     "updated_at": p.updated_at,
+                     "gateway": {"provider": "RAZORPAY", "configured": gateway.is_configured(), "mode": gateway.mode(),
+                                 "webhook_secret_set": bool(gateway._cfg("RAZORPAY_WEBHOOK_SECRET")),
+                                 "webhook_path": "/subscriptions/billing/webhook/"}})
+        return self.ok("Saved." if changed else "Billing profile fetched.", data)
+
+
+class SuInvoiceListAPIView(_SuBase):
+    """#SU {organization_id?, status?, kind?, from?, to? (issued), overdue? (true)} newest first (max 1000)."""
+
+    def post(self, request):
+        if (e := self.guard(request)):
+            return e
+        d = request.data
+        qs = Invoice.objects.select_related("plan", "organization")
+        if d.get("organization_id"):
+            qs = qs.filter(organization_id=d.get("organization_id"))
+        if d.get("status"):
+            qs = qs.filter(status=str(d.get("status")).upper())
+        if d.get("kind"):
+            qs = qs.filter(kind=str(d.get("kind")).upper())
+        try:
+            if d.get("from"):
+                qs = qs.filter(issued_on__gte=self.date(request, "from"))
+            if d.get("to"):
+                qs = qs.filter(issued_on__lte=self.date(request, "to"))
+        except svc.SubscriptionError as exc:
+            return self.err(exc)
+        if self.parse_bool(d.get("overdue")):
+            qs = qs.filter(status="DUE", due_on__lt=svc.today())
+        rows = [{**billing.invoice_row(i), "organization_id": i.organization_id,
+                 "organization_name": i.organization.organization_name} for i in qs[:1000]]
+        return self.ok("Invoices fetched.", rows)
+
+
+class SuInvoiceDetailAPIView(_SuBase):
+    """#SU {invoice_id}."""
+
+    def post(self, request):
+        if (e := self.guard(request)):
+            return e
+        inv = Invoice.objects.select_related("plan", "organization").filter(id=request.data.get("invoice_id") or 0) \
+            .first()
+        if inv is None:
+            return self.fail("Invoice not found.", http_status=status.HTTP_404_NOT_FOUND)
+        row = billing.invoice_row(inv, full=True)
+        row["payments"] = [billing.payment_row(p, su=True) for p in inv.payments.all()]
+        row["organization"] = {"id": inv.organization_id, "name": inv.organization.organization_name}
+        return self.ok("Invoice fetched.", row)
+
+
+class SuInvoicePdfAPIView(_SuBase):
+    """#SU {invoice_id} -> PDF."""
+
+    def post(self, request):
+        if (e := self.guard(request)):
+            return e
+        inv = Invoice.objects.filter(id=request.data.get("invoice_id") or 0).first()
+        if inv is None:
+            return self.fail("Invoice not found.", http_status=status.HTTP_404_NOT_FOUND)
+        return _pdf_response(inv)
+
+
+class SuInvoiceCreateAPIView(_SuBase):
+    """#SU {organization_id, lines [{description, quantity?, rate}] | description + amount, due_on?, notes?}
+    a one-off charge (MANUAL). GST is added as usual."""
+
+    def post(self, request):
+        if (e := self.guard(request)):
+            return e
+        org, err = self.company(request)
+        if err:
+            return err
+        d = request.data
+        raw = d.get("lines") or ([{"description": d.get("description"), "quantity": 1, "rate": d.get("amount")}]
+                                 if d.get("description") else [])
+        lines = []
+        try:
+            for l in raw:
+                qn = int(l.get("quantity") or 1)
+                rate = billing.q2(Decimal(str(l.get("rate"))))
+                if not str(l.get("description") or "").strip() or qn < 1 or rate <= 0:
+                    raise ValueError
+                lines.append({"description": str(l["description"]).strip()[:200], "quantity": qn, "rate": str(rate),
+                              "amount": str(billing.q2(rate * qn))})
+        except (TypeError, ValueError, InvalidOperation, AttributeError):
+            return self.fail("Validation failed.", {"lines": ["Each line needs description, rate > 0, quantity >= 1."]})
+        if not lines:
+            return self.fail("Validation failed.", {"lines": ["Add at least one line."]})
+        try:
+            due = self.date(request, "due_on") or svc.today()
+        except svc.SubscriptionError as exc:
+            return self.err(exc)
+        inv = billing.create_invoice(org, "MANUAL", lines, request.user, due_on=due,
+                                     notes=str(d.get("notes") or "")[:1000])
+        _audit(request, "CREATE", "Invoice", inv.id, f"{org.organization_name}: manual invoice ₹{inv.total}.", org=org)
+        return self.ok("Invoice created.", billing.invoice_row(inv, full=True), http_status=status.HTTP_201_CREATED)
+
+
+class SuInvoiceVoidAPIView(_SuBase):
+    """#SU {invoice_id, reason} cancel an unpaid invoice."""
+
+    def post(self, request):
+        if (e := self.guard(request)):
+            return e
+        inv = Invoice.objects.select_related("organization").filter(id=request.data.get("invoice_id") or 0).first()
+        if inv is None:
+            return self.fail("Invoice not found.", http_status=status.HTTP_404_NOT_FOUND)
+        try:
+            billing.void_invoice(inv, str(request.data.get("reason") or ""), request.user)
+        except svc.SubscriptionError as exc:
+            return self.err(exc)
+        _audit(request, "UPDATE", "Invoice", inv.id, f"Invoice {inv.id} cancelled.", org=inv.organization)
+        return self.ok("Invoice cancelled.", billing.invoice_row(inv))
+
+
+class SuInvoiceRecordPaymentAPIView(_SuBase):
+    """#SU {invoice_id, reference (UTR / cheque), paid_on?, note?} a payment received outside Razorpay: same
+    effect as an online payment (plan / period applied, suspension for non-payment lifted)."""
+
+    def post(self, request):
+        if (e := self.guard(request)):
+            return e
+        inv = Invoice.objects.select_related("organization", "plan").filter(id=request.data.get("invoice_id") or 0) \
+            .first()
+        if inv is None:
+            return self.fail("Invoice not found.", http_status=status.HTTP_404_NOT_FOUND)
+        try:
+            inv, pay = billing.record_offline(inv, request.user, str(request.data.get("reference") or ""),
+                                              paid_on=self.date(request, "paid_on"),
+                                              note=str(request.data.get("note") or ""))
+        except svc.SubscriptionError as exc:
+            return self.err(exc)
+        _audit(request, "UPDATE", "Invoice", inv.id, f"Offline payment recorded for {inv.number}.",
+               org=inv.organization)
+        return self.ok("Payment recorded.", billing.invoice_row(inv, full=True))
+
+
+class SuInvoiceReminderAPIView(_SuBase):
+    """#SU {invoice_id} send a payment reminder now."""
+
+    def post(self, request):
+        if (e := self.guard(request)):
+            return e
+        inv = Invoice.objects.select_related("organization").filter(id=request.data.get("invoice_id") or 0,
+                                                                    status="DUE").first()
+        if inv is None:
+            return self.fail("Unpaid invoice not found.", http_status=status.HTTP_404_NOT_FOUND)
+        svc.event(inv.organization, "PAYMENT_REMINDER", f"Reminder sent: ₹{inv.total} due {inv.due_on:%d %b %Y}.",
+                  request.user, {"invoice_id": inv.id, "manual": True})
+        billing._tell_company(inv.organization, "PAYMENT_REMINDER", "Payment due",
+                              f"₹{inv.total} is due ({inv.due_on:%d %b %Y}). Pay from Plan & billing.")
+        return self.ok("Reminder sent.")
+
+
+class SuPaymentRefundAPIView(_SuBase):
+    """#SU {payment_id, amount? (default: all that is left), reason}. Online payments are refunded through
+    Razorpay; offline ones are only recorded (pay back yourself)."""
+
+    def post(self, request):
+        if (e := self.guard(request)):
+            return e
+        pay = Payment.objects.select_related("organization").filter(id=request.data.get("payment_id") or 0).first()
+        if pay is None:
+            return self.fail("Payment not found.", http_status=status.HTTP_404_NOT_FOUND)
+        try:
+            pay = billing.refund_payment(pay, request.data.get("amount"), str(request.data.get("reason") or ""),
+                                         request.user)
+        except svc.SubscriptionError as exc:
+            return self.err(exc)
+        _audit(request, "UPDATE", "Payment", pay.id, f"Refund on payment {pay.id}.", org=pay.organization)
+        return self.ok("Refund done.", billing.payment_row(pay, su=True))
+
+
+class SuRevenueAPIView(_SuBase):
+    """#SU {from?, to?} collected, refunded, outstanding, MRR estimate (active paid plans), by plan, by month."""
+
+    def post(self, request):
+        from collections import defaultdict
+        if (e := self.guard(request)):
+            return e
+        try:
+            frm = self.date(request, "from") or svc.today().replace(day=1)
+            to = self.date(request, "to") or svc.today()
+        except svc.SubscriptionError as exc:
+            return self.err(exc)
+        paid = list(Payment.objects.filter(status__in=("CAPTURED", "REFUNDED", "PARTIALLY_REFUNDED"),
+                                           paid_at__gte=_start(frm), paid_at__lt=_start(to + timedelta(days=1))))
+        collected = sum((p.amount for p in paid), Decimal("0"))
+        refunded = sum((p.refunded_amount for p in paid), Decimal("0"))
+        due = Invoice.objects.filter(status="DUE")
+        mrr, by_plan = Decimal("0"), defaultdict(lambda: {"companies": 0, "mrr": Decimal("0")})
+        for sub in Subscription.objects.select_related("plan", "organization").filter(status__in=("ACTIVE", "PAST_DUE")):
+            price = billing.cycle_price(sub.organization, sub.plan)
+            monthly = price / 12 if sub.plan.billing_cycle == "YEARLY" else price
+            mrr += monthly
+            by_plan[sub.plan.name]["companies"] += 1
+            by_plan[sub.plan.name]["mrr"] += monthly
+        return self.ok("Revenue fetched.", {
+            "from": frm, "to": to, "collected": str(billing.q2(collected)), "refunded": str(billing.q2(refunded)),
+            "net": str(billing.q2(collected - refunded)), "payments": len(paid),
+            "outstanding": str(billing.q2(sum((i.total for i in due), Decimal("0")))),
+            "overdue_invoices": due.filter(due_on__lt=svc.today()).count(),
+            "mrr_estimate": str(billing.q2(mrr)),
+            "by_plan": {k: {"companies": v["companies"], "mrr": str(billing.q2(v["mrr"]))} for k, v in by_plan.items()},
+            "note": "MRR excludes GST; yearly plans count as 1/12 per month."})
+
+
+def _start(d):
+    from django.utils import timezone as tz
+    return tz.make_aware(tz.datetime.combine(d, tz.datetime.min.time()))

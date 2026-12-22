@@ -66,4 +66,7 @@ def run_daily(dry_run=False):
                       ("Your trial has ended" if was == "TRIAL" else "Your subscription has expired")
                       + ". You can still view and download. Ask the platform team to activate a plan.")
             out["trial_ended" if was == "TRIAL" else "expired"] += 1
+    # Batch 55: renewal invoices, reminders, end of cancelled plans, suspension for non-payment
+    from .billing import run_billing_daily
+    out["billing"] = run_billing_daily(dry_run=dry_run)
     return out

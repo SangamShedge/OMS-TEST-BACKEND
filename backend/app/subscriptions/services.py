@@ -159,7 +159,16 @@ def public_access(org):
     return {"has_plan": ent["has_subscription"], "plan": ent["plan"]["name"] if ent["plan"] else None,
             "status": ent["effective_status"], "read_only": ent["read_only"], "modules": ent["modules"],
             "trial_days_left": ent["trial_days_left"], "trial_ends_on": ent["trial_ends_on"],
-            "grace_ends_on": ent["grace_ends_on"]}
+            "grace_ends_on": ent["grace_ends_on"], **billing_flags(org)}
+
+
+def billing_flags(org):
+    """Batch 55: unpaid invoice + scheduled changes, for banners."""
+    from .billing import due_summary
+    sub = Subscription.objects.select_related("scheduled_plan").filter(organization=org).first()
+    return {"payment_due": due_summary(org),
+            "cancel_at_period_end": bool(sub and sub.cancel_at_period_end),
+            "scheduled_plan": sub.scheduled_plan.name if sub and sub.scheduled_plan_id else None}
 
 
 # ---------------------------------------------------------------- setup / changes

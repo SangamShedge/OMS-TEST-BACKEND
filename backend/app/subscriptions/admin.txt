@@ -24,3 +24,21 @@ WHAT THE PLAN CHANGES ELSEWHERE
     lists, details, downloads, reports, my payslips, punching, the plan page and help stay open.
   Employee limit: employees/create/, employees/reactivate/, recruitment applicant convert and each import row:
     403 data.reason EMPLOYEE_LIMIT. imports preview (EMPLOYEES) + plan_limit {limit, active, room, over_by}.
+
+BATCH 55 — BILLING (perm settings.manage; cancel = owner only)    prefix /subscriptions/
+  billing/details/       get / save {billing_name, gstin, address, state_name, email, phone}; empty = company profile.
+                         -> {saved, on_invoice}
+  billing/quote/         {plan_id} -> {type NEW|RENEW|UPGRADE|DOWNGRADE, lines, subtotal, cgst, sgst, igst, total,
+                         period_start, period_end, message} (DOWNGRADE: takes_effect_on, no charge)
+  billing/checkout/      {plan_id} -> {type, quote, invoice, checkout} — open Razorpay Checkout with checkout
+                         {key_id, order_id, amount (paise), currency, name, description, prefill, notes}.
+                         DOWNGRADE -> scheduled (checkout null). Zero amount -> applied (applied true).
+  billing/verify/        {razorpay_order_id, razorpay_payment_id, razorpay_signature} from Checkout's handler.
+  billing/failed/        {razorpay_order_id, reason?} from Checkout's payment.failed (shows in payments).
+  billing/pay-invoice/   {invoice_id} pay an unpaid (e.g. renewal) invoice -> checkout.
+  billing/invoices/list/ {status?}   billing/invoices/detail/ {invoice_id}   billing/invoices/pdf/ {invoice_id}
+  billing/payments/list/ online + recorded payments, failed attempts too.
+  billing/downgrade/cancel/   billing/cancel/ {reason?} (owner: ends at period end)   billing/resume/
+  my-plan/ and my-access/ (+ accounts/my-profile plan_access) now carry payment_due {invoice_id, kind, total,
+  due_on, overdue_days}, cancel_at_period_end, scheduled_plan.
+  A suspended company cannot sign in: it pays by bank transfer and the platform team records it.

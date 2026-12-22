@@ -1,0 +1,73 @@
+<!DOCTYPE html>
+<html><head><meta charset="utf-8">
+<style>
+  @page { size: A4; margin: 18mm 15mm; }
+  body { font-family: Helvetica, Arial, sans-serif; font-size: 10pt; color: #222; }
+  h1 { font-size: 16pt; margin: 0 0 4px 0; }
+  .muted { color: #666; }
+  table { width: 100%; border-collapse: collapse; }
+  .parties td { vertical-align: top; width: 50%; padding: 6px 0; }
+  .items th { background: #f0f0f5; text-align: left; padding: 6px; border-bottom: 1px solid #ccc; }
+  .items td { padding: 6px; border-bottom: 1px solid #eee; }
+  .num { text-align: right; }
+  .totals td { padding: 4px 6px; }
+  .grand td { font-weight: bold; font-size: 11pt; border-top: 1px solid #999; }
+  .stamp { font-size: 12pt; font-weight: bold; padding: 4px 8px; border: 2px solid; display: inline-block; }
+  .paid { color: #1a7f37; } .due { color: #b45309; } .void { color: #b91c1c; }
+</style></head><body>
+<table><tr>
+  <td>
+    <h1>{% if tax_invoice %}Tax Invoice{% elif paid %}Invoice{% else %}Proforma invoice (payment due){% endif %}</h1>
+    <div><b>{{ row.display_number }}</b></div>
+    <div class="muted">Issued {{ inv.issued_on|date:"d M Y" }}{% if inv.paid_at %} · Paid {{ inv.paid_at|date:"d M Y" }}{% else %} · Due {{ inv.due_on|date:"d M Y" }}{% endif %}</div>
+  </td>
+  <td class="num">
+    {% if inv.status == "PAID" %}<span class="stamp paid">PAID</span>{% elif inv.status == "VOID" %}<span class="stamp void">CANCELLED</span>{% elif inv.status == "REFUNDED" %}<span class="stamp void">REFUNDED</span>{% else %}<span class="stamp due">PAYMENT DUE</span>{% endif %}
+  </td>
+</tr></table>
+
+<table class="parties"><tr>
+  <td>
+    <div class="muted">From</div>
+    <b>{{ seller.legal_name|default:"(set the billing profile)" }}</b>{% if seller.trade_name %} ({{ seller.trade_name }}){% endif %}<br>
+    {{ seller.address|linebreaksbr }}<br>
+    {% if seller.state %}State: {{ seller.state }}<br>{% endif %}
+    {% if seller.gstin %}GSTIN: {{ seller.gstin }}<br>{% endif %}
+    {% if seller.pan %}PAN: {{ seller.pan }}<br>{% endif %}
+    {% if seller.email %}{{ seller.email }}{% endif %} {% if seller.phone %}· {{ seller.phone }}{% endif %}
+  </td>
+  <td>
+    <div class="muted">Bill to</div>
+    <b>{{ buyer.billing_name }}</b>{% if buyer.organization_code %} ({{ buyer.organization_code }}){% endif %}<br>
+    {{ buyer.address|linebreaksbr }}<br>
+    {% if buyer.state %}State: {{ buyer.state }}<br>{% endif %}
+    {% if buyer.gstin %}GSTIN: {{ buyer.gstin }}<br>{% endif %}
+    {% if buyer.email %}{{ buyer.email }}{% endif %}
+  </td>
+</tr></table>
+
+<div class="muted">Place of supply: {{ inv.place_of_supply|default:"-" }}{% if seller.sac_code %} · SAC {{ seller.sac_code }}{% endif %}{% if inv.period_start %} · Period {{ inv.period_start|date:"d M Y" }} to {{ inv.period_end|date:"d M Y" }}{% endif %}</div>
+<br>
+<table class="items">
+  <tr><th>Description</th><th class="num">Qty</th><th class="num">Rate (₹)</th><th class="num">Amount (₹)</th></tr>
+  {% for l in inv.lines %}
+  <tr><td>{{ l.description }}</td><td class="num">{{ l.quantity }}</td><td class="num">{{ l.rate }}</td><td class="num">{{ l.amount }}</td></tr>
+  {% endfor %}
+</table>
+<table class="totals">
+  <tr><td class="num" style="width:75%">Taxable value</td><td class="num">₹ {{ inv.subtotal }}</td></tr>
+  {% if inv.cgst %}<tr><td class="num">CGST {{ row.gst_rate|floatformat:"-2" }}/2 %</td><td class="num">₹ {{ inv.cgst }}</td></tr>
+  <tr><td class="num">SGST {{ row.gst_rate|floatformat:"-2" }}/2 %</td><td class="num">₹ {{ inv.sgst }}</td></tr>{% endif %}
+  {% if inv.igst %}<tr><td class="num">IGST {{ row.gst_rate|floatformat:"-2" }} %</td><td class="num">₹ {{ inv.igst }}</td></tr>{% endif %}
+  <tr class="grand"><td class="num">Total</td><td class="num">₹ {{ inv.total }}</td></tr>
+  {% if inv.refunded_amount %}<tr><td class="num">Refunded</td><td class="num">₹ {{ inv.refunded_amount }}</td></tr>{% endif %}
+</table>
+<p class="muted">Amount in words: {{ words }}</p>
+{% if row.payments %}
+<p><b>Payments</b><br>
+{% for p in row.payments %}{% if p.status != "FAILED" and p.status != "CREATED" %}{{ p.method_label }} · ₹{{ p.amount }} · {{ p.paid_at|date:"d M Y" }}{% if p.reference %} · Ref {{ p.reference }}{% endif %}<br>{% endif %}{% endfor %}
+</p>{% endif %}
+{% if seller.bank_details and not paid %}<p><b>Bank details</b><br>{{ seller.bank_details|linebreaksbr }}</p>{% endif %}
+{% if seller.footer_note %}<p class="muted">{{ seller.footer_note|linebreaksbr }}</p>{% endif %}
+<p class="muted">This is a computer-generated document.</p>
+</body></html>

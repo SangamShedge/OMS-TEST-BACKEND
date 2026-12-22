@@ -75,6 +75,10 @@ class Subscription(models.Model):
     current_period_end = models.DateField(null=True, blank=True)   # renewal date (ACTIVE)
     started_on = models.DateField(null=True, blank=True)
     notes = models.TextField(blank=True)
+    # Batch 55: billing
+    scheduled_plan = models.ForeignKey(Plan, on_delete=models.SET_NULL, null=True, blank=True, related_name="+")
+    cancel_at_period_end = models.BooleanField(default=False)
+    suspended_for_nonpayment = models.BooleanField(default=False)
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
     updated_by = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, blank=True,
@@ -125,6 +129,14 @@ class SubscriptionEvent(models.Model):
         ("CHANGE_REQUESTED", "Plan change requested"),
         ("TRIAL_REMINDER", "Trial ending reminder"),
         ("LIMIT_REACHED", "Limit reached"),
+        ("INVOICE_CREATED", "Invoice created"),
+        ("PAYMENT_RECEIVED", "Payment received"),
+        ("PAYMENT_FAILED", "Payment failed"),
+        ("PAYMENT_REMINDER", "Payment reminder"),
+        ("REFUND", "Refund"),
+        ("DOWNGRADE_SCHEDULED", "Downgrade scheduled"),
+        ("CANCEL_SCHEDULED", "Cancellation scheduled"),
+        ("SUSPENDED", "Suspended for non-payment"),
     ]
 
     organization = models.ForeignKey("accounts.Organization", on_delete=models.CASCADE,
@@ -139,4 +151,130 @@ class SubscriptionEvent(models.Model):
 
     class Meta:
         db_table = "company_subscription_events"
+        ordering = ["-created_at", "-id"]
+
+
+# =========================================================
+# BATCH 55: BILLING
+# =========================================================
+class BillingProfile(models.Model):
+    """One row: the platform's (seller's) details printed on every invoice."""
+    legal_name = models.CharField(max_length=200, blank=True)
+    trade_name = models.CharField(max_length=200, blank=True)
+    address = models.TextField(blank=True)
+    state_name = models.CharField(max_length=100, blank=True)
+    gstin = models.CharField(max_length=15, blank=True)
+    pan = models.CharField(max_length=10, blank=True)
+    email = models.EmailField(blank=True)
+    phone = models.CharField(max_length=20, blank=True)
+    sac_code = models.CharField(max_length=10, blank=True)
+    invoice_prefix = models.CharField(max_length=20, default="INV")
+    gst_rate = models.DecimalField(max_digits=5, decimal_places=2, default=Decimal("18.00"))
+    invoice_days_before = models.PositiveIntegerField(default=3)     # renewal invoice N days before the end
+    reminder_days = models.CharField(max_length=40, default="0,1,3,5")  # days after the due date
+    suspend_after_days = models.PositiveIntegerField(default=30)     # days after the due date, then suspended
+    bank_details = models.TextField(blank=True)
+    footer_note = models.TextField(blank=True)
+    updated_by = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, blank=True,
+                                   related_name="+")
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        db_table = "billing_profile"
+
+    @classmethod
+    def get(cls):
+        obj = cls.objects.order_by("id").first()
+        return obj or cls.objects.create()
+
+
+class InvoiceCounter(models.Model):
+    financial_year = models.CharField(max_length=9, unique=True)     # e.g. 2026-27
+    last_number = models.PositiveIntegerField(default=0)
+
+    class Meta:
+        db_table = "billing_invoice_counters"
+
+
+class CompanyBillingDetails(models.Model):
+    """The company's (buyer's) details for its invoices."""
+    organization = models.OneToOneField("accounts.Organization", on_delete=models.CASCADE,
+                                        related_name="billing_details")
+    billing_name = models.CharField(max_length=200, blank=True)
+    gstin = models.CharField(max_length=15, blank=True)
+    address = models.TextField(blank=True)
+    state_name = models.CharField(max_length=100, blank=True)
+    email = models.EmailField(blank=True)
+    phone = models.CharField(max_length=20, blank=True)
+    updated_by = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, blank=True,
+                                   related_name="+")
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        db_table = "company_billing_details"
+
+
+class Invoice(models.Model):
+    KIND_CHOICES = [("NEW", "New plan"), ("RENEW", "Renewal"), ("UPGRADE", "Upgrade (pro-rated)"),
+                    ("MANUAL", "Other charge")]
+    STATUS_CHOICES = [("DUE", "Payment due"), ("PAID", "Paid"), ("VOID", "Cancelled"), ("REFUNDED", "Refunded")]
+
+    organization = models.ForeignKey("accounts.Organization", on_delete=models.PROTECT, related_name="invoices")
+    number = models.CharField(max_length=40, unique=True, null=True, blank=True)   # given when paid
+    kind = models.CharField(max_length=10, choices=KIND_CHOICES)
+    status = models.CharField(max_length=10, choices=STATUS_CHOICES, default="DUE", db_index=True)
+    plan = models.ForeignKey(Plan, on_delete=models.PROTECT, null=True, blank=True, related_name="+")
+    period_start = models.DateField(null=True, blank=True)
+    period_end = models.DateField(null=True, blank=True)      # last day covered
+    lines = models.JSONField(default=list)                    # [{description, quantity, rate, amount}]
+    subtotal = models.DecimalField(max_digits=12, decimal_places=2, default=Decimal("0"))
+    cgst = models.DecimalField(max_digits=12, decimal_places=2, default=Decimal("0"))
+    sgst = models.DecimalField(max_digits=12, decimal_places=2, default=Decimal("0"))
+    igst = models.DecimalField(max_digits=12, decimal_places=2, default=Decimal("0"))
+    total = models.DecimalField(max_digits=12, decimal_places=2, default=Decimal("0"))
+    refunded_amount = models.DecimalField(max_digits=12, decimal_places=2, default=Decimal("0"))
+    gst_rate = models.DecimalField(max_digits=5, decimal_places=2, default=Decimal("18.00"))
+    place_of_supply = models.CharField(max_length=100, blank=True)
+    seller = models.JSONField(default=dict)     # snapshot of BillingProfile
+    buyer = models.JSONField(default=dict)      # snapshot of CompanyBillingDetails
+    issued_on = models.DateField()
+    due_on = models.DateField()
+    paid_at = models.DateTimeField(null=True, blank=True)
+    void_reason = models.TextField(blank=True)
+    notes = models.TextField(blank=True)
+    reminders_sent = models.JSONField(default=list, blank=True)  # day offsets already sent
+    created_by = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, blank=True,
+                                   related_name="+")
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        db_table = "billing_invoices"
+        ordering = ["-created_at", "-id"]
+
+
+class Payment(models.Model):
+    METHOD_CHOICES = [("RAZORPAY", "Online (Razorpay)"), ("OFFLINE", "Bank transfer / cheque / other")]
+    STATUS_CHOICES = [("CREATED", "Started"), ("CAPTURED", "Paid"), ("FAILED", "Failed"),
+                      ("REFUNDED", "Refunded"), ("PARTIALLY_REFUNDED", "Partly refunded")]
+
+    organization = models.ForeignKey("accounts.Organization", on_delete=models.PROTECT, related_name="payments")
+    invoice = models.ForeignKey(Invoice, on_delete=models.PROTECT, related_name="payments")
+    method = models.CharField(max_length=10, choices=METHOD_CHOICES)
+    status = models.CharField(max_length=20, choices=STATUS_CHOICES, default="CREATED", db_index=True)
+    amount = models.DecimalField(max_digits=12, decimal_places=2)
+    refunded_amount = models.DecimalField(max_digits=12, decimal_places=2, default=Decimal("0"))
+    gateway_order_id = models.CharField(max_length=60, blank=True, db_index=True)
+    gateway_payment_id = models.CharField(max_length=60, blank=True, db_index=True)
+    reference = models.CharField(max_length=100, blank=True)     # UTR / cheque no. for offline
+    failure_reason = models.CharField(max_length=300, blank=True)
+    raw = models.JSONField(default=dict, blank=True)
+    note = models.TextField(blank=True)
+    recorded_by = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, blank=True,
+                                    related_name="+")
+    created_at = models.DateTimeField(auto_now_add=True)
+    paid_at = models.DateTimeField(null=True, blank=True)
+
+    class Meta:
+        db_table = "billing_payments"
         ordering = ["-created_at", "-id"]

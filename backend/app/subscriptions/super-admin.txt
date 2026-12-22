@@ -58,3 +58,42 @@ DAILY JOB
   python manage.py subscription_daily [--dry-run]   (task app.subscriptions.tasks.subscription_daily_task)
   Trial ending reminder (trial_reminder_days before, once), ended trials / expired subscriptions stored as
   EXPIRED + owner told. Read-only already applies from the date without the job.
+
+BATCH 55 — BILLING                                                prefix /subscriptions/
+.env (server):  RAZORPAY_KEY_ID, RAZORPAY_KEY_SECRET (test keys rzp_test_... first), RAZORPAY_WEBHOOK_SECRET.
+Razorpay dashboard -> Webhooks: URL https://<api-host>/subscriptions/billing/webhook/ , events payment.captured,
+payment.failed, order.paid, secret = RAZORPAY_WEBHOOK_SECRET. Without keys, online payment answers 503 and
+payments are recorded by the super admin (record-payment).
+
+FLOW
+  Company picks a plan -> billing/checkout -> unpaid invoice (proforma, no number) + Razorpay order -> pays in
+  Razorpay Checkout -> billing/verify (and / or the webhook) -> invoice PAID + tax-invoice number
+  <prefix>/<FY>/0001 (numbers only on payment: no gaps) -> plan applied.
+  NEW: trial / expired / cancelled -> one full cycle from today.   UPGRADE: pay the pro-rated difference for the
+  days left, plan changes at once.   DOWNGRADE: scheduled for the renewal, no charge.   Zero amount: applied at once.
+  Price per cycle = base_price + price_per_employee × active employees (min 1), or the PRICE override. GST added:
+  no seller GSTIN = no GST; same state (GSTIN first 2 digits, else state name) = CGST + SGST, else IGST.
+  Daily (subscription_daily): renewal invoice invoice_days_before the period end (due the day after it);
+  reminders on reminder_days after the due date; ACTIVE -> PAST_DUE (grace_days) -> EXPIRED read-only;
+  suspend_after_days after the due date -> company SUSPENDED (reason "Unpaid subscription"); any payment of the
+  invoice (online or recorded) makes it ACTIVE again and renews the period. cancel_at_period_end -> CANCELLED.
+  "Retries" are reminders with a Pay button (Razorpay Orders do not charge a saved card by themselves).
+
+ENDPOINTS
+  su/billing/profile/   get / save seller details {legal_name, trade_name, address, state_name, gstin, pan, email,
+                        phone, sac_code, invoice_prefix, gst_rate (18), invoice_days_before (3), reminder_days
+                        ("0,1,3,5"), suspend_after_days (30), bank_details, footer_note} + gateway {configured,
+                        mode TEST|LIVE|NOT_SET, webhook_secret_set, webhook_path}
+  su/revenue/           {from?, to?} collected, refunded, net, payments, outstanding, overdue_invoices,
+                        mrr_estimate (no GST), by_plan
+  su/invoices/list/     {organization_id?, status DUE|PAID|VOID|REFUNDED?, kind NEW|RENEW|UPGRADE|MANUAL?,
+                        from?, to?, overdue?}
+  su/invoices/detail/   {invoice_id} + payments (gateway ids, notes)
+  su/invoices/pdf/      {invoice_id}
+  su/invoices/create/   {organization_id, lines [{description, quantity?, rate}] | description + amount, due_on?,
+                        notes?} one-off charge (GST added)
+  su/invoices/void/     {invoice_id, reason} unpaid only
+  su/invoices/record-payment/ {invoice_id, reference (UTR / cheque), paid_on?, note?} = same effect as online
+  su/invoices/send-reminder/ {invoice_id}
+  su/payments/refund/   {payment_id, amount? (rest), reason}: online -> Razorpay refund; offline -> recorded only.
+                        Full refund marks the invoice REFUNDED (the plan is not changed: use set-status if needed).

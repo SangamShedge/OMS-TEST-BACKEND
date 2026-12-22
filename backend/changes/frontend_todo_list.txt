@@ -463,3 +463,102 @@ BATCH 53 — FRONTEND CHANGES (gap fixes + bulk tools)
    4. PUBLIC / KIOSK (#PUB, #KIOSK)
    ================================================================================
    - No changes.
+
+
+BATCH 54 — FRONTEND CHANGES (plans, module lock, limits, trial, storage)
+Additive. Companies without a plan behave exactly as before (has_plan false, every module on).
+
+================================================================================
+1. EMPLOYEE APP (#E, #RM)
+================================================================================
+- accounts/my-profile/ + plan_access {has_plan, plan, status, read_only, modules [codes], trial_days_left,
+  trial_ends_on, grace_ends_on}. Also POST subscriptions/my-access/ (same block).
+  Hide screens whose module code is not in modules (attendance, leave, payroll, payroll_extras = income tax /
+  loans / bonus, expenses, assets, helpdesk, gatepass, visitors, worklog, recruitment, performance, engagement,
+  exits, projects).
+- Any 403 with data.reason MODULE_NOT_IN_PLAN or READ_ONLY: show body.message as is (no retry).
+  Punching, My payslips and other views keep working when the company is read-only.
+
+================================================================================
+2. ADMIN WEBSITE (#A, perm)
+================================================================================
+- Menu: hide modules not in my-profile.plan_access.modules (core always shown).
+- NEW Admin -> Plan & billing (perm settings.manage; owner always):
+  subscriptions/my-plan/ (plan card, status, trial days / renewal date, modules with source PLAN / ADDED /
+  REMOVED / NOT_IN_PLAN, employees active vs limit, storage used vs quota, extras added),
+  subscriptions/plans/compare/ (side by side, current marked), subscriptions/history/,
+  subscriptions/request-change/ {plan_id?, modules?, employee_limit?, note?} = "Request upgrade" button.
+- NEW Admin -> Storage: subscriptions/storage/summary/ (bar + level OK / WARNING / FULL),
+  storage/breakdown/ (by type), storage/largest-files/ {category?}, storage/history/ (monthly).
+- Banners from plan_access: TRIAL "N days left", PAST_DUE "renewal date passed — read-only on <grace_ends_on>",
+  read_only "Company is read-only".
+- 403 handling (all screens): data.reason
+    MODULE_NOT_IN_PLAN -> "Not in your plan" page + Request upgrade
+    READ_ONLY          -> toast with message; disable save buttons when plan_access.read_only
+    EMPLOYEE_LIMIT     -> dialog (employees/create, employees/reactivate, applicant convert) + Request upgrade
+- imports preview (EMPLOYEES) + plan_limit {limit, active, room, over_by}: warn "only N more can be added".
+
+================================================================================
+3. SUPER ADMIN (#SU)
+================================================================================
+- NEW Plans screen: subscriptions/su/plans/list/, su/plans/save/ (modules from su/modules/), su/plans/set-active/.
+- NEW Plan defaults: subscriptions/su/settings/ (default trial plan, trial on/off, trial days, grace days,
+  reminder days).
+- NEW Companies (plans): su/companies/list/ {status?, plan_id?, search?, trial_ending_days?} and company page
+  su/company/detail/ with buttons Assign plan (su/company/assign-plan/), Extend trial (su/company/extend-trial/),
+  Set status / mark paid (su/company/set-status/ ACTIVE + period_end), Overrides (su/overrides/add/ with
+  kind / module / value / ends_on / reason, su/overrides/remove/ with reason), History, Storage
+  (su/company/storage/).
+- NEW Dashboard cards: su/dashboard/ (by status, by plan, trials ending, over limits).
+- accounts/platform/setup/status + run: new item "plans".
+
+================================================================================
+4. PUBLIC / KIOSK (#PUB, #KIOSK)
+================================================================================
+- No changes.
+
+
+BATCH 55 — FRONTEND CHANGES (billing: Razorpay, GST invoices, failed payments, history)
+Additive. All endpoints under /subscriptions/.
+
+================================================================================
+1. EMPLOYEE APP (#E, #RM)
+================================================================================
+- No new screens. plan_access (accounts/my-profile, subscriptions/my-access) has 3 new keys: payment_due,
+  cancel_at_period_end, scheduled_plan. The employee app can ignore them.
+
+================================================================================
+2. ADMIN WEBSITE (#A, perm settings.manage)
+================================================================================
+- Plan & billing:
+  * "Choose plan" on each plan in Compare: billing/quote/ {plan_id} (show message + amount + GST lines), then
+    billing/checkout/ {plan_id}. If data.checkout is present, open Razorpay Checkout
+    (script https://checkout.razorpay.com/v1/checkout.js) with key / order_id / amount / currency / name /
+    description / prefill from data.checkout; handler -> billing/verify/ {razorpay_order_id,
+    razorpay_payment_id, razorpay_signature}; on payment.failed -> billing/failed/ {razorpay_order_id, reason}.
+    type DOWNGRADE -> show "Moves to X on <date>" (no payment). applied true -> plan changed, no payment.
+  * Banner from plan_access.payment_due: amount, due date / overdue days, "Pay now" -> billing/pay-invoice/
+    {invoice_id} -> same Checkout.
+  * Invoices tab: billing/invoices/list/ {status?}, detail, PDF (billing/invoices/pdf/ -> file download).
+  * Payments tab: billing/payments/list/ (failed attempts with reason).
+  * Billing details form: billing/details/ (GSTIN, billing name, address, state, email, phone).
+  * Scheduled change chip (plan_access.scheduled_plan) + "Cancel change" -> billing/downgrade/cancel/.
+  * Owner only: "Cancel subscription" (billing/cancel/ {reason?}) and "Resume" (billing/resume/) while
+    plan_access.cancel_at_period_end.
+- A 503 from checkout / pay-invoice means online payment is not set up: show the message (pay by transfer).
+
+================================================================================
+3. SUPER ADMIN (#SU)
+================================================================================
+- NEW Billing profile: subscriptions/su/billing/profile/ (seller name, address, state, GSTIN, PAN, SAC, invoice
+  prefix, GST %, renewal invoice days, reminder days, suspend after days, bank details, footer) + gateway status
+  card (configured, TEST / LIVE, webhook secret set, webhook path).
+- NEW Revenue: su/revenue/ {from?, to?} (collected, refunded, net, outstanding, overdue count, MRR, by plan).
+- NEW Invoices: su/invoices/list/ (filters), detail, PDF, create (one-off charge), void (reason),
+  record-payment (UTR / cheque — also lifts a suspension for non-payment), send-reminder.
+- Refund button on a payment: su/payments/refund/ {payment_id, amount?, reason}.
+
+================================================================================
+4. PUBLIC / KIOSK (#PUB, #KIOSK)
+================================================================================
+- subscriptions/billing/webhook/ is for Razorpay only (no frontend use).

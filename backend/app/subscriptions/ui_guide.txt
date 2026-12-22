@@ -14,3 +14,15 @@ Super admin
   remove), History, Storage. Dashboard cards (su/dashboard/).
 Employee app
   Hide modules not in plan_access.modules; show the read-only message on a 403 READ_ONLY.
+
+BATCH 55 — BILLING
+  Plan & billing: "Choose plan" -> billing/quote/ (show the message + amount) -> billing/checkout/ -> load
+    https://checkout.razorpay.com/v1/checkout.js and open new Razorpay({key: key_id, order_id, amount, currency,
+    name, description, prefill, handler: r => POST billing/verify/ with r.razorpay_order_id / payment_id /
+    signature}). On rzp.on("payment.failed", e => POST billing/failed/ {razorpay_order_id, reason:
+    e.error.description}).
+  Banner when plan_access.payment_due: "₹X due <date>" / "overdue by N days" + "Pay now" (billing/pay-invoice/).
+  Invoices tab (list, PDF), Payments tab, Billing details form (GSTIN, address, state, email).
+  Scheduled downgrade chip + "Cancel change"; owner: "Cancel subscription" / "Resume".
+  Super admin: Billing profile (seller + gateway status), Revenue cards, Invoices table (filters, PDF, record
+  payment, cancel, reminder), refund on a payment, manual invoice.

@@ -37,3 +37,43 @@ urlpatterns = [
     # Everyone
     path("my-access/", MyAccessAPIView.as_view()),                      #E #A  modules on + read-only flag
 ]
+
+from .views import (  # noqa: E402  batch 55
+    BillingCancelAPIView, BillingCancelDowngradeAPIView, BillingCheckoutAPIView, BillingDetailsAPIView,
+    BillingFailedAPIView, BillingInvoiceDetailAPIView, BillingInvoiceListAPIView, BillingInvoicePdfAPIView,
+    BillingPayInvoiceAPIView, BillingPaymentListAPIView, BillingQuoteAPIView, BillingResumeAPIView,
+    BillingVerifyAPIView, RazorpayWebhookAPIView, SuBillingProfileAPIView, SuInvoiceCreateAPIView,
+    SuInvoiceDetailAPIView, SuInvoiceListAPIView, SuInvoicePdfAPIView, SuInvoiceRecordPaymentAPIView,
+    SuInvoiceReminderAPIView, SuInvoiceVoidAPIView, SuPaymentRefundAPIView, SuRevenueAPIView,
+)
+
+# Batch 55: billing
+urlpatterns += [
+    # Company admin (perm settings.manage)
+    path("billing/details/", BillingDetailsAPIView.as_view()),               #A  get / save invoice details (GSTIN ...)
+    path("billing/quote/", BillingQuoteAPIView.as_view()),                   #A  {plan_id} NEW | RENEW | UPGRADE | DOWNGRADE
+    path("billing/checkout/", BillingCheckoutAPIView.as_view()),             #A  {plan_id} -> invoice + Razorpay order
+    path("billing/pay-invoice/", BillingPayInvoiceAPIView.as_view()),        #A  {invoice_id} -> Razorpay order
+    path("billing/verify/", BillingVerifyAPIView.as_view()),                 #A  {razorpay_order_id, razorpay_payment_id, razorpay_signature}
+    path("billing/failed/", BillingFailedAPIView.as_view()),                 #A  {razorpay_order_id, reason?}
+    path("billing/invoices/list/", BillingInvoiceListAPIView.as_view()),     #A  {status?}
+    path("billing/invoices/detail/", BillingInvoiceDetailAPIView.as_view()), #A  {invoice_id}
+    path("billing/invoices/pdf/", BillingInvoicePdfAPIView.as_view()),       #A  {invoice_id} -> PDF
+    path("billing/payments/list/", BillingPaymentListAPIView.as_view()),     #A
+    path("billing/downgrade/cancel/", BillingCancelDowngradeAPIView.as_view()),  #A
+    path("billing/cancel/", BillingCancelAPIView.as_view()),                 #A  owner {reason?} end at period end
+    path("billing/resume/", BillingResumeAPIView.as_view()),                 #A  undo cancel
+    # Public
+    path("billing/webhook/", RazorpayWebhookAPIView.as_view()),              #PUB Razorpay webhook (signature checked)
+    # Super admin
+    path("su/billing/profile/", SuBillingProfileAPIView.as_view()),          #SU seller details, GST, reminders, gateway status
+    path("su/revenue/", SuRevenueAPIView.as_view()),                         #SU {from?, to?}
+    path("su/invoices/list/", SuInvoiceListAPIView.as_view()),               #SU {organization_id?, status?, kind?, from?, to?, overdue?}
+    path("su/invoices/detail/", SuInvoiceDetailAPIView.as_view()),           #SU {invoice_id}
+    path("su/invoices/pdf/", SuInvoicePdfAPIView.as_view()),                 #SU {invoice_id}
+    path("su/invoices/create/", SuInvoiceCreateAPIView.as_view()),           #SU {organization_id, lines | description + amount, due_on?, notes?}
+    path("su/invoices/void/", SuInvoiceVoidAPIView.as_view()),               #SU {invoice_id, reason}
+    path("su/invoices/record-payment/", SuInvoiceRecordPaymentAPIView.as_view()),  #SU {invoice_id, reference, paid_on?, note?}
+    path("su/invoices/send-reminder/", SuInvoiceReminderAPIView.as_view()),  #SU {invoice_id}
+    path("su/payments/refund/", SuPaymentRefundAPIView.as_view()),           #SU {payment_id, amount?, reason}
+]
