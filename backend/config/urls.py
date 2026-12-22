@@ -65,4 +65,5 @@ urlpatterns = [
     path("storage/", include("app.storage_manager.urls")),
     path("engagement/", include("app.engagement.urls")),
     path("imports/", include("app.data_import.urls")),
+    path("subscriptions/", include("app.subscriptions.urls")),
 ]

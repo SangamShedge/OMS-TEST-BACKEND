@@ -402,6 +402,12 @@ def _run_employee(job, item, ctx, row_to_employee, user):
     from app.employees.serializers import EmployeeCreateSerializer
     from app.employees.services import apply_org_assignments, create_employee_user, resolve_org_assignments
     from common.numbering import employee_code
+    from django.apps import apps as _apps
+    if _apps.is_installed("app.subscriptions"):          # batch 54: plan employee limit, row by row
+        from app.subscriptions.services import capacity_error
+        limit_msg = capacity_error(job.organization)
+        if limit_msg:
+            raise ValueError(limit_msg)
     s = EmployeeCreateSerializer(data=item["data"], context={"organization": job.organization})
     if not s.is_valid():
         raise ValueError("; ".join(f"{k}: {' '.join(str(x) for x in v)}" for k, v in s.errors.items()))
@@ -607,4 +613,12 @@ def job_row(job, full=False):
         row["sample"] = [{"row": r["row"], "label": r.get("label"), "data": r["data"]}
                          for r in job.rows if not r["errors"]][:20]
         row["results"] = job.results[:2000]
+        if job.kind == "EMPLOYEES" and job.status == "PREVIEW":
+            # Batch 54: how many more active employees the plan allows (None = no limit)
+            from django.apps import apps as _apps
+            if _apps.is_installed("app.subscriptions"):
+                from app.subscriptions.services import employee_room
+                limit, active, room = employee_room(job.organization)
+                row["plan_limit"] = {"limit": limit, "active": active, "room": room,
+                                     "over_by": max(job.valid_rows - room, 0) if room is not None else 0}
     return row

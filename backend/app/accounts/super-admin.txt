@@ -912,3 +912,8 @@ POST organization/su/owner-login/  {organization_id}  NEW  super admin only
 POST organization/assign-user/  + email or mobile instead of user_id; role_id optional (default: Employee role).
   {organization_id, user_id | email | mobile, role_id?}. Rules unchanged (owner or super admin; one active
   company per login; not the Admin role).
+
+BATCH 54 — PLANS
+  platform/setup/status + run: new item "plans" (Basic / Standard / Pro + Pro as the trial plan for new companies).
+  organization/create/: the new company starts a trial of the default plan (when plans are set up and trials on).
+  Plans and company subscriptions: see app/subscriptions/super-admin.txt.

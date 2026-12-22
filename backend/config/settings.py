@@ -79,6 +79,7 @@ INSTALLED_APPS = [
     "app.storage_manager",
     "app.engagement",
     "app.data_import",
+    "app.subscriptions",
 ]
 
 # Middleware
@@ -323,6 +324,10 @@ CELERY_BEAT_SCHEDULE = {
         "task": "app.accounts.tasks.apply_organization_status_task",
         "schedule": crontab(hour=0, minute=15),
     },
+    "subscription-daily": {
+        "task": "app.subscriptions.tasks.subscription_daily_task",
+        "schedule": crontab(hour=6, minute=17),
+    }
 }
 
 

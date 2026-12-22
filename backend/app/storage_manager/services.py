@@ -78,6 +78,7 @@ CATEGORIES = [
     ("PROFILE_AND_LOGOS", "User photos and company logos", ("users/", "organizations/"), False, False, None, ""),
 ]
 DB_BACKUP_DEFAULT_KEEP = 7
+LARGEST_PER_COMPANY = 20          # batch 54: largest files kept per company in a scan
 OTHER = ("OTHER", "Other files")
 
 SPEC = {c[0]: {"category": c[0], "label": c[1], "prefixes": c[2], "deletable": c[3], "default_enabled": c[4],
@@ -479,8 +480,9 @@ def _org_path(model):
 EXTRA_KEY_FIELDS = [("platform_support.PlatformTicketAttachment", "file_key")]
 
 
-def reference_index():
-    """{object key: organization_id or None} for every file a record points to."""
+def reference_index(detail=False):
+    """{object key: organization_id or None} for every file a record points to.
+    detail=True (batch 54): {key: (organization_id or None, "app.Model", pk)}."""
     refs = {}
     sources = []
     for model in apps.get_models():
@@ -495,6 +497,13 @@ def reference_index():
         path = _org_path(model)
         qs = model.objects.exclude(**{f"{field}__isnull": True}).exclude(**{field: ""})
         try:
+            if detail:
+                label = model._meta.label
+                for value, org, pk in qs.values_list(field, path or "pk", "pk").iterator(chunk_size=2000):
+                    k = _key(value)
+                    if k:
+                        refs[k] = (org if path else None, label, pk)
+                continue
             for value, org in qs.values_list(field, path or "pk").iterator(chunk_size=2000):
                 k = _key(value)
                 if k:
@@ -520,8 +529,10 @@ def take_snapshot(snap):
     """Scan the whole bucket into an existing RUNNING snapshot."""
     now = timezone.now()
     try:
-        refs = reference_index()
+        import heapq
+        refs = reference_index(detail=True)
         cats, orgs, folders = {}, {}, {}
+        org_cats, org_top = {}, {}      # batch 54: per company by type + largest files
         total_b = total_f = orphan_f = orphan_b = 0
         sample = []
         min_age = timedelta(hours=ORPHAN_SCAN_MIN_AGE_HOURS)
@@ -533,9 +544,19 @@ def take_snapshot(snap):
             c[0] += size
             c[1] += 1
             if key in refs:
-                o = orgs.setdefault(refs[key], [0, 0])
+                org_id, label, pk = refs[key]
+                o = orgs.setdefault(org_id, [0, 0])
                 o[0] += size
                 o[1] += 1
+                oc = org_cats.setdefault(org_id, {}).setdefault(cat, [0, 0])
+                oc[0] += size
+                oc[1] += 1
+                top = org_top.setdefault(org_id, [])
+                item = (size, key, cat, label, pk, lm.isoformat() if lm else None)
+                if len(top) < LARGEST_PER_COMPANY:
+                    heapq.heappush(top, item)
+                elif size > top[0][0]:
+                    heapq.heapreplace(top, item)
             elif _orphan_ok(key, lm, now, min_age):
                 orphan_f += 1
                 orphan_b += size
@@ -554,6 +575,14 @@ def take_snapshot(snap):
                             for c in order if c in cats or c in SPEC]
         unlinked = orgs.pop("UNLINKED", None)
         rows = _org_names([{"organization_id": o, "bytes": v[0], "files": v[1]} for o, v in orgs.items()])
+        for r in rows:
+            oid = r.get("organization_id")
+            r["categories"] = [{"category": c, "label": label_for(c), "bytes": v[0], "files": v[1]}
+                               for c, v in sorted(org_cats.get(oid, {}).items(), key=lambda x: -x[1][0])]
+            r["largest"] = [{"key": k, "name": k.rsplit("/", 1)[-1], "bytes": sz, "category": c,
+                             "label": label_for(c), "record_type": lab.split(".")[-1], "record_id": pk,
+                             "last_modified": when}
+                            for sz, k, c, lab, pk, when in sorted(org_top.get(oid, []), reverse=True)]
         if unlinked:
             rows.append({"organization_id": None, "name": "Not linked to a record (new or orphan)",
                          "bytes": unlinked[0], "files": unlinked[1], "unlinked": True})

@@ -41,3 +41,7 @@ Dates: YYYY-MM-DD, DD-MM-YYYY, DD/MM/YYYY or Excel dates.
 BATCH 53
   Employees: every column marked required in the template is checked (mobile was let through empty).
   Mobile must be 10 digits; +91 / 0 in front and spaces are removed.
+
+BATCH 54
+  EMPLOYEES preview (job detail while PREVIEW) + plan_limit {limit, active, room, over_by}. Rows past the plan
+  limit fail on import with the limit message.

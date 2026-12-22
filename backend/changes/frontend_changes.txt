@@ -1,59 +1,49 @@
-BATCH 53 — FRONTEND CHANGES (gap fixes + bulk tools)
-All changes are additive: existing calls and response keys keep working.
+BATCH 54 — FRONTEND CHANGES (plans, module lock, limits, trial, storage)
+Additive. Companies without a plan behave exactly as before (has_plan false, every module on).
 
 ================================================================================
 1. EMPLOYEE APP (#E, #RM)
 ================================================================================
-- Reporting managers (no access role): gatepass/list/ + detail/ and worklog/list/ + detail/ now return
-  actions.can_review = true for their team's items at their step, and gatepass/list/ {awaiting_me: true}
-  works for them. Show Approve / Reject (Verify / Return) from actions.can_review; remove any app-side
-  workaround that guessed it.
-- attendance corrections rows: + paired_correction_id (only on a missed-day request). Show the pair as one item.
+- accounts/my-profile/ + plan_access {has_plan, plan, status, read_only, modules [codes], trial_days_left,
+  trial_ends_on, grace_ends_on}. Also POST subscriptions/my-access/ (same block).
+  Hide screens whose module code is not in modules (attendance, leave, payroll, payroll_extras = income tax /
+  loans / bonus, expenses, assets, helpdesk, gatepass, visitors, worklog, recruitment, performance, engagement,
+  exits, projects).
+- Any 403 with data.reason MODULE_NOT_IN_PLAN or READ_ONLY: show body.message as is (no retry).
+  Punching, My payslips and other views keep working when the company is read-only.
 
 ================================================================================
 2. ADMIN WEBSITE (#A, perm)
 ================================================================================
-Fixes
-- employees/update/ now saves probation_end_date (before probation starts only). On probation the field is
-  read-only: use Extend / Confirm. 400 errors.probation_end_date otherwise.
-- clients/update/, projects/update/, expenses/update/, expenses/recurring/entries/update/,
-  payments/project/payment-update/, communications/announcements/update/ accept JSON. remove_document_ids /
-  delete_document_ids / remove_attachment_ids may be a JSON list. The app-side workaround can be removed.
-- Gate passes / work diary: see 1. (reporting managers get can_review).
-- Imports (employees): mobile is required and must be 10 digits (+91 / spaces removed). Errors per row as before.
-- attendance corrections: paired_correction_id on both halves of a missed-day request (key absent otherwise);
-  the app no longer needs to match pairs itself.
-- Payroll accounting journal / export: LOP is no longer posted to Salary Adjustments / Other deductions.
-NEW
-- employees/bulk-transfer/ {employee_ids, designation_id? department_id? branch_id? reports_to_id?
-  access_role_id? event_type? effective_date? note? apply?}: preview first (apply false), then apply.
-  rows[].status READY / CHANGED / NO_CHANGE / ERROR (+ changes, errors).
-- employees/manager-handover/ {from_employee_id, to_employee_id, employee_ids?, note?, apply?}: preview shows
-  rows + pending_requests {label: n}; apply moves them.
-- employees/deactivate/ + data.direct_reports {count, employees, pending_requests, pending_total} and
-  exits/detail/ + direct_reports: show "N people report to X" with a "Hand over team" button.
-- employees/bulk-create-logins/ {employee_ids | all_without_login, apply?} and
-  employees/bulk-resend-login/ {employee_ids | not_signed_in}: multi-select actions on the Employees list.
-- employees/export/ {status? ACTIVE|INACTIVE|ALL, department_id?, branch_id?, designation_id?} -> xlsx download.
-- projects/team-allocation/bulk-create/ {project, employee_ids, project_role?, allocation_percentage?,
-  start_date?, end_date?, notes?}: "Add people" with multi-select on the project team.
-- assets/asset/bulk-assign/ JSON {items: [{asset_id, employee_id, condition?, note?}], assigned_on?} and
-  assets/asset/bulk-return/ {asset_ids | employee_id, returned_on?, condition?, note?, status_after?}.
-- engagement/surveys/admin-detail/ {survey_id}: load a survey (drafts too) for the edit / view page:
-  questions, audience names, audience_size, responses, response_rate, can_edit.
-- recruitment/applicant/detail/ + preboarding_sent_at, preboarding_submitted_at, preboarding_status
-  (NOT_SENT | SENT | SUBMITTED): show the pre-joining link status.
-- accounts/organization/assign-user/ (owner): {organization_id, email | mobile, role_id?} — "Add existing
-  login" by email or mobile; role defaults to Employee. (Fixes the "no user list" gap.)
+- Menu: hide modules not in my-profile.plan_access.modules (core always shown).
+- NEW Admin -> Plan & billing (perm settings.manage; owner always):
+  subscriptions/my-plan/ (plan card, status, trial days / renewal date, modules with source PLAN / ADDED /
+  REMOVED / NOT_IN_PLAN, employees active vs limit, storage used vs quota, extras added),
+  subscriptions/plans/compare/ (side by side, current marked), subscriptions/history/,
+  subscriptions/request-change/ {plan_id?, modules?, employee_limit?, note?} = "Request upgrade" button.
+- NEW Admin -> Storage: subscriptions/storage/summary/ (bar + level OK / WARNING / FULL),
+  storage/breakdown/ (by type), storage/largest-files/ {category?}, storage/history/ (monthly).
+- Banners from plan_access: TRIAL "N days left", PAST_DUE "renewal date passed — read-only on <grace_ends_on>",
+  read_only "Company is read-only".
+- 403 handling (all screens): data.reason
+    MODULE_NOT_IN_PLAN -> "Not in your plan" page + Request upgrade
+    READ_ONLY          -> toast with message; disable save buttons when plan_access.read_only
+    EMPLOYEE_LIMIT     -> dialog (employees/create, employees/reactivate, applicant convert) + Request upgrade
+- imports preview (EMPLOYEES) + plan_limit {limit, active, room, over_by}: warn "only N more can be added".
 
 ================================================================================
 3. SUPER ADMIN (#SU)
 ================================================================================
-- NEW accounts/user/lookup/ {email | mobile | username}: "Find a login" box; shows companies (owner flag,
-  company status) and employee records.
-- NEW accounts/organization/su/owner-login/ {organization_id}: "Send owner new sign-in details" on the
-  company page (temporary password + link emailed; owner signed out everywhere).
-- accounts/organization/assign-user/ also takes email / mobile instead of user_id; role_id optional.
+- NEW Plans screen: subscriptions/su/plans/list/, su/plans/save/ (modules from su/modules/), su/plans/set-active/.
+- NEW Plan defaults: subscriptions/su/settings/ (default trial plan, trial on/off, trial days, grace days,
+  reminder days).
+- NEW Companies (plans): su/companies/list/ {status?, plan_id?, search?, trial_ending_days?} and company page
+  su/company/detail/ with buttons Assign plan (su/company/assign-plan/), Extend trial (su/company/extend-trial/),
+  Set status / mark paid (su/company/set-status/ ACTIVE + period_end), Overrides (su/overrides/add/ with
+  kind / module / value / ends_on / reason, su/overrides/remove/ with reason), History, Storage
+  (su/company/storage/).
+- NEW Dashboard cards: su/dashboard/ (by status, by plan, trials ending, over limits).
+- accounts/platform/setup/status + run: new item "plans".
 
 ================================================================================
 4. PUBLIC / KIOSK (#PUB, #KIOSK)

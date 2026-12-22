@@ -1,0 +1,60 @@
+SUBSCRIPTIONS — SUPER ADMIN (batch 54)                         all POST, prefix /subscriptions/
+Every endpoint: super admin only (403 otherwise). Envelope {status, message, data, errors?}.
+
+HOW IT WORKS
+  A company with no plan row has no limits (companies from before plans keep working).
+  Platform setup (accounts/platform/setup/run/) creates Basic / Standard / Pro and makes Pro the trial plan.
+  New companies (organization/create/) start a trial of the default plan (settings: new_company_trial, trial_days).
+  What a company may use = plan modules + MODULE_GRANT - MODULE_REMOVE; limits = plan, or the override.
+  Core (company, employees, roles, calendar, approvals, announcements, imports, audit, support) is always on.
+  Status: TRIAL -> (trial_ends_on passed) EXPIRED.  ACTIVE -> (current_period_end passed) PAST_DUE for
+  grace_days (still works) -> EXPIRED.  EXPIRED / CANCELLED = read-only (view / download / punch / payslips).
+  Blocked calls: 403 {status:false, message, data:{reason: MODULE_NOT_IN_PLAN | READ_ONLY | EMPLOYEE_LIMIT, ...}}.
+  Super admins are never blocked.
+
+MODULES
+  su/modules/          catalogue [{code, label, url_prefixes}] + core text.
+  Codes: attendance, leave, payroll, payroll_extras (tax, loans, bonus, direct pay, arrears, one-time pay,
+  accounting export), expenses, assets, helpdesk, gatepass, visitors, worklog, recruitment, performance,
+  engagement, exits, projects (projects, clients, vendors, payments, project chat), social_media.
+
+PLANS
+  su/plans/list/       {include_inactive? (true)} -> [{id, code, name, description, modules [{code,label}],
+                       employee_limit (null = unlimited), storage_quota_mb, base_price, price_per_employee,
+                       billing_cycle, is_public, is_active, sort_order, companies, updated_at}]
+  su/plans/save/       create (no plan_id) / update {plan_id?, code, name, description?, modules [codes],
+                       employee_limit?, storage_quota_mb? (empty / UNLIMITED = unlimited), base_price?,
+                       price_per_employee?, billing_cycle MONTHLY|YEARLY, is_public?, sort_order?}
+                       A change applies to every company on the plan at once (overrides stay).
+  su/plans/set-active/ {plan_id, is_active}. Off = cannot be given to more companies; the default trial plan
+                       cannot be switched off.
+  su/settings/         get (empty body) / save {default_plan_id?, new_company_trial?, trial_days 1-365,
+                       grace_days 0-90, trial_reminder_days 0-30}
+
+COMPANIES
+  su/dashboard/        {by_status {TRIAL, ACTIVE, PAST_DUE, EXPIRED, CANCELLED, NO_PLAN: n}, by_plan, trials_ending
+                       (7 days), over_limits [employees / storage over the limit], plans}
+  su/companies/list/   {status?, plan_id?, search?, trial_ending_days?} -> rows with plan, status, read_only,
+                       trial / renewal dates, employees {active, limit}, storage_mb vs quota, over_* flags, overrides
+  su/company/detail/   {organization_id} -> the plan block (as my-plan + custom_price), all_overrides (removed
+                       too), history (everything), storage (by type, largest files)
+  su/company/assign-plan/ {organization_id, plan_id, status? ACTIVE (default) | TRIAL, trial_days?,
+                       period_end? (renewal date), reason?}
+  su/company/extend-trial/ {organization_id, days (1-365, from the later of today / current end) | until, reason?}
+  su/company/set-status/ {organization_id, status ACTIVE|PAST_DUE|EXPIRED|CANCELLED, period_end?, reason?}
+                       Until online payments (batch 55): mark a company paid = ACTIVE + period_end.
+  su/company/storage/  {organization_id} storage + monthly history.
+
+OVERRIDES (per company, on top of the plan)
+  su/overrides/add/    {organization_id, kind, module?, value?, ends_on? (last day), reason (required)}
+     MODULE_GRANT / MODULE_REMOVE  module = code
+     EMPLOYEE_LIMIT / STORAGE_QUOTA value = number (MB for storage) or UNLIMITED
+     PRICE                         value = amount per billing cycle (never shown to the company)
+     A newer override of the same kind (same module) replaces the older one. After ends_on the plan applies.
+  su/overrides/remove/ {override_id, reason}
+  Every change -> history (company sees it, except prices) + audit log.
+
+DAILY JOB
+  python manage.py subscription_daily [--dry-run]   (task app.subscriptions.tasks.subscription_daily_task)
+  Trial ending reminder (trial_reminder_days before, once), ended trials / expired subscriptions stored as
+  EXPIRED + owner told. Read-only already applies from the date without the job.

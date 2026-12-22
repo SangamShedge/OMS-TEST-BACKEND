@@ -532,6 +532,13 @@ class ApplicantConvertAPIView(ApplicantBaseAPIView):
         applicant, error = self.get_applicant(request, organization)
         if error:
             return error
+        # Batch 54: plan employee limit
+        from django.apps import apps as _apps
+        if _apps.is_installed("app.subscriptions"):
+            from app.subscriptions.services import capacity_error
+            limit_msg = capacity_error(organization)
+            if limit_msg:
+                return self.fail(limit_msg, http_status=status.HTTP_403_FORBIDDEN)
         # Default: create the login when the caller may create user accounts.
         create_user = self.parse_bool(request.data.get("create_user"))
         if create_user is None:

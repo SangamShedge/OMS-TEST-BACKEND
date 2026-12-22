@@ -76,3 +76,8 @@ COMMAND
 CELERY BEAT (config/settings.py)
   "storage-usage-scan":   app.storage_manager.tasks.storage_usage_task          daily 01:40
   "storage-auto-cleanup": app.storage_manager.tasks.storage_auto_cleanup_task   daily 02:40
+
+BATCH 54
+  Each scan row in by_organization now also has categories [{category, label, bytes, files}] and largest (top 20
+  files: key, name, bytes, category, label, record_type, record_id, last_modified). Used by the company storage
+  page (subscriptions/storage/...).

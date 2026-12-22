@@ -695,6 +695,11 @@ def build_access_profile(request, user):
     profile["organization"] = {"id": organization.id, "name": organization.organization_name}
     profile["is_org_owner"] = is_org_owner(user, organization)
     profile["permissions"] = get_permission_codes(user, organization)
+    # Batch 54: plan access (modules switched on, read-only) so the apps hide what the plan does not include
+    from django.apps import apps as _apps
+    if _apps.is_installed("app.subscriptions"):
+        from app.subscriptions.services import public_access
+        profile["plan_access"] = public_access(organization)
 
     employee = get_user_employee(user, organization)
     if employee:

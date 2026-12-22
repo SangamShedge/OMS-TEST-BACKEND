@@ -1,0 +1,6 @@
+SUBSCRIPTIONS — EMPLOYEE APP (batch 54)
+  POST subscriptions/my-access/  {has_plan, plan, status, read_only, modules [codes], trial_days_left,
+                                 trial_ends_on, grace_ends_on}
+  accounts/my-profile/ + plan_access (same block).
+  Hide screens whose module is not in modules. A blocked call answers 403 with data.reason
+  MODULE_NOT_IN_PLAN or READ_ONLY (show the message).

@@ -675,3 +675,6 @@ BATCH 51 — FIRST SIGN-IN
   login/ and my-profile/ + password_is_temporary (true until the person sets his own password via
   change-password/, forgot password, or the "Set your password" link in the welcome email).
   The welcome email has the temporary password and the link (one use, 72 h).
+
+BATCH 54
+  my-profile/ + plan_access (modules switched on for the company, read_only). Hide what is not included.

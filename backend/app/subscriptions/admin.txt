@@ -1,0 +1,26 @@
+SUBSCRIPTIONS — COMPANY ADMIN (batch 54)                       all POST, prefix /subscriptions/
+perm settings.manage (the owner always). 403 otherwise.
+
+  my-plan/            {has_plan, plan {id, code, name}, status, effective_status, read_only, trial_ends_on,
+                      trial_days_left, current_period_end, grace_ends_on, core (text),
+                      modules [{code, label, source PLAN|ADDED|REMOVED|NOT_IN_PLAN|NO_PLAN, enabled}],
+                      employees {active, limit, plan_limit, room, level OK|WARNING|FULL},
+                      storage_quota_mb, plan_storage_quota_mb, price {base_price, price_per_employee, billing_cycle},
+                      overrides [extras added for the company], storage {scanned_at, bytes, mb, files, quota_mb,
+                      used_percent, level}}
+  plans/compare/      {current_plan_id, core, modules [catalogue], plans [{..., module_codes, is_current}]}
+  history/            plan changes, trial, extras added / removed (prices hidden)
+  request-change/     {plan_id?, modules? [codes], employee_limit?, note?} -> asks the platform team (super admins
+                      notified). Until online payments this is the "Upgrade" button.
+  storage/summary/    used vs quota from the latest scan (daily), level OK / WARNING (80%) / FULL
+  storage/breakdown/  by type [{category, label, bytes, mb, files}]
+  storage/largest-files/ {category?} up to 20 [{key, name, bytes, mb, category, label, record_type, record_id,
+                      last_modified}]
+  storage/history/    one point per month [{month, scanned_at, bytes, mb, files}]
+
+WHAT THE PLAN CHANGES ELSEWHERE
+  Any call into a module not in the plan: 403 data.reason MODULE_NOT_IN_PLAN (data.module, data.plan).
+  Read-only (trial ended / expired / cancelled): 403 data.reason READ_ONLY for anything that changes data;
+    lists, details, downloads, reports, my payslips, punching, the plan page and help stay open.
+  Employee limit: employees/create/, employees/reactivate/, recruitment applicant convert and each import row:
+    403 data.reason EMPLOYEE_LIMIT. imports preview (EMPLOYEES) + plan_limit {limit, active, room, over_by}.

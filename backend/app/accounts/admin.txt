@@ -769,3 +769,7 @@ BATCH 53
   POST /accounts/organization/assign-user/  (company owner) {organization_id, user_id | email | mobile, role_id?}
   The login can now be named by its exact email or mobile (owners have no user list); role_id defaults to the
   Employee role. Same rules as before: the login must not belong to another active company.
+
+BATCH 54
+  my-profile/ + plan_access {has_plan, plan, status, read_only, modules, trial_days_left, trial_ends_on,
+  grace_ends_on}: hide modules the plan does not include. Plan page: app/subscriptions/admin.txt.

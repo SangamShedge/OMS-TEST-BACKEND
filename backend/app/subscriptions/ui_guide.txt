@@ -1,0 +1,16 @@
+SUBSCRIPTIONS — UI GUIDE (batch 54)
+Admin website
+  Menu: read accounts/my-profile/ plan_access.modules and hide modules that are off (Core always shown).
+  Admin -> Plan & billing (my-plan/): plan card (name, status chip, trial days left / renewal date), modules
+    list with "Added for you" / "Removed" chips, employees bar (active / limit), storage bar (used / quota),
+    "Compare plans" (plans/compare/) and "Request upgrade" (request-change/), History tab (history/).
+  Admin -> Storage: summary bar + breakdown by type + largest files table + monthly chart (storage/...).
+  Banners: TRIAL (days left), PAST_DUE ("renewal date passed; read-only on <grace_ends_on>"), read-only.
+  Any 403 with data.reason: MODULE_NOT_IN_PLAN -> "Not in your plan" page with Request upgrade;
+    READ_ONLY -> toast with the message; EMPLOYEE_LIMIT -> dialog with the message + Request upgrade.
+Super admin
+  Plans screen (su/plans/...), Defaults (su/settings/), Companies list with filters (su/companies/list/),
+  Company page: plan card, Assign plan, Extend trial, Set status, Overrides table (add with reason / end date,
+  remove), History, Storage. Dashboard cards (su/dashboard/).
+Employee app
+  Hide modules not in plan_access.modules; show the read-only message on a 403 READ_ONLY.

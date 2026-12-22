@@ -667,3 +667,6 @@ BATCH 53 — BULK TOOLS, MANAGER HANDOVER, PROBATION DATE ON EDIT, MASTER EXPORT
   POST export/ {status? ACTIVE (default) | INACTIVE | ALL, department_id?, branch_id?, designation_id?}
        perm employee.update | view_all | view_team (scope applies) -> xlsx: every employee field (personal,
        job, statutory, bank, emergency contact, login). PAN / account / UPI in full only with employee.update.
+
+BATCH 54 — PLAN EMPLOYEE LIMIT
+  create/ and reactivate/: 403 {data.reason: "EMPLOYEE_LIMIT"} when the plan's active-employee limit is reached.

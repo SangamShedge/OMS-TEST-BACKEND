@@ -54,6 +54,12 @@ class EmployeeCreateAPIView(APIView):
         if denied:
             return denied
 
+        # Batch 54: plan employee limit
+        limit_msg = _plan_capacity_error(organization)
+        if limit_msg:
+            return Response({"status": False, "message": limit_msg, "data": {"reason": "EMPLOYEE_LIMIT"}},
+                            status=status.HTTP_403_FORBIDDEN)
+
         # -------------------------------------------------
         # VALIDATE EMPLOYEE DATA
         # -------------------------------------------------
@@ -1751,6 +1757,12 @@ class EmployeeReactivateAPIView(APIView):
                 status=status.HTTP_404_NOT_FOUND,
             )
 
+        # Batch 54: plan employee limit
+        limit_msg = _plan_capacity_error(organization)
+        if limit_msg:
+            return Response({"status": False, "message": limit_msg, "data": {"reason": "EMPLOYEE_LIMIT"}},
+                            status=status.HTTP_403_FORBIDDEN)
+
         raw_joining = request.data.get("joining_date")
         try:
             joining_date = _date.fromisoformat(str(raw_joining)) if raw_joining else None
@@ -3147,3 +3159,13 @@ class EmployeeExportAPIView(_B45):
                   "rows": rows, "totals": {}}
         self.audit(request, "DOWNLOAD", "Employee", None, f"Employee master exported ({len(rows)} rows).")
         return xlsx_response(report, organization)
+
+
+
+def _plan_capacity_error(organization, adding=1):
+    """Batch 54: message when the plan's employee limit is reached (None when fine / no plan)."""
+    from django.apps import apps as _apps
+    if not _apps.is_installed("app.subscriptions"):
+        return None
+    from app.subscriptions.services import capacity_error
+    return capacity_error(organization, adding)

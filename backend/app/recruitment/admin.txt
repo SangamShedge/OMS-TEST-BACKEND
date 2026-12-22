@@ -288,3 +288,6 @@ REFERRAL REWARDS
 BATCH 53
   applicant/detail/ + preboarding_sent_at, preboarding_submitted_at, preboarding_status
   (NOT_SENT | SENT = waiting for the candidate | SUBMITTED).
+
+BATCH 54
+  applicant/convert/: 403 with the plan message when the employee limit is reached.
