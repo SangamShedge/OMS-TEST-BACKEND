@@ -678,3 +678,12 @@ BATCH 51 — FIRST SIGN-IN
 
 BATCH 54
   my-profile/ + plan_access (modules switched on for the company, read_only). Hide what is not included.
+
+BATCH 57 — SIGN-IN SECURITY
+  login/ may answer two_factor_required + challenge_token -> code screen -> login/verify-2fa/ {challenge_token,
+  code, trust_device}; keep trusted_device_token and send it with the next login. login/resend-2fa/.
+  403 data.reason LOCKED (show the message). 401 data.reason IDLE_TIMEOUT / SIGNED_OUT -> back to sign-in.
+  security/my/ {two_factor_rule, two_factor_on, can_choose, my_choice, trusted_devices, password_change_required}
+  security/my/two-factor/ {enable, password} (only when can_choose)
+  security/my/devices/revoke/ {device_id | all}
+  password_change_required (login + my-profile): show the change-password screen.

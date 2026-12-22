@@ -235,8 +235,15 @@ class SuSettingsAPIView(_SuBase):
                 cfg.default_plan, changed = p, True
         if "new_company_trial" in d:
             cfg.new_company_trial, changed = bool(self.parse_bool(d.get("new_company_trial"))), True
-        if "public_signup_enabled" in d:          # batch 56
+        if "public_signup_enabled" in d:          # batch 56 (kept: true = OPEN, false = CLOSED)
             cfg.public_signup_enabled, changed = bool(self.parse_bool(d.get("public_signup_enabled"))), True
+            cfg.signup_mode = "OPEN" if cfg.public_signup_enabled else "CLOSED"
+        if "signup_mode" in d:                    # batch 57
+            mode = str(d.get("signup_mode") or "").upper()
+            if mode not in ("CLOSED", "REQUEST", "OPEN"):
+                errors["signup_mode"] = ["CLOSED, REQUEST or OPEN."]
+            else:
+                cfg.signup_mode, cfg.public_signup_enabled, changed = mode, mode == "OPEN", True
         if "deletion_warning_days" in d:
             parts = [x.strip() for x in str(d.get("deletion_warning_days") or "").split(",") if x.strip()]
             if not all(x.isdigit() and int(x) <= 365 for x in parts):
@@ -262,6 +269,7 @@ class SuSettingsAPIView(_SuBase):
             "default_plan": svc.plan_row(cfg.default_plan, full=False) if cfg.default_plan else None,
             "new_company_trial": cfg.new_company_trial, "trial_days": cfg.trial_days, "grace_days": cfg.grace_days,
             "trial_reminder_days": cfg.trial_reminder_days, "public_signup_enabled": cfg.public_signup_enabled,
+            "signup_mode": cfg.signup_mode,
             "data_retention_days": cfg.data_retention_days, "deletion_warning_days": cfg.deletion_warning_days,
             "export_expiry_days": cfg.export_expiry_days, "updated_at": cfg.updated_at})
 
@@ -1216,7 +1224,9 @@ class PublicPlansAPIView(_PublicBase):
     def post(self, request):
         cfg = PlatformSubscriptionSettings.get()
         return self.ok("Plans fetched.", {
-            "signup_open": cfg.public_signup_enabled, "trial_days": cfg.trial_days,
+            "signup_open": cfg.signup_mode == "OPEN", "signup_mode": cfg.signup_mode,
+            "request_open": cfg.signup_mode == "REQUEST",
+            "trial_days": cfg.trial_days if cfg.new_company_trial else 0,
             "trial_plan": cfg.default_plan.name if cfg.default_plan_id else None, "core": CORE_AREAS,
             "modules": [{"code": c, "label": LABELS[c]} for c in MODULE_CODES],
             "plans": [{**svc.plan_row(p, full=False), "module_codes": p.modules}
@@ -1490,3 +1500,176 @@ class SuDeletionRunAPIView(_SuBase):
                org=org, new={"purge_id": p.id, "reason": p.reason})
         return self.ok("Deletion started. It cannot be undone.", dataprivacy.purge_row(p),
                        http_status=status.HTTP_201_CREATED)
+
+
+
+# =========================================================
+# BATCH 57: DEMO / TRIAL REQUESTS (LEADS)
+# =========================================================
+from . import leads  # noqa: E402
+from .models import DemoRequest  # noqa: E402
+
+
+class LeadSubmitAPIView(_PublicBase):
+    """#PUB {company_name, contact_name, email, mobile, employee_count?, city?, preferred_time?, message?, source?}
+    -> emails a code (only when signup_mode is REQUEST). Nothing is created; it becomes a request for the team."""
+
+    def post(self, request):
+        try:
+            lead = leads.submit(request.data, request)
+        except svc.SubscriptionError as exc:
+            return self.err(exc)
+        return self.ok(f"We sent a 6-digit code to {lead.email} to confirm your email.",
+                       {"request_token": lead.token, "email": lead.email, "expires_in_minutes": leads.CODE_MINUTES},
+                       http_status=status.HTTP_201_CREATED)
+
+
+class LeadVerifyAPIView(_PublicBase):
+    """#PUB {request_token, code} -> request sent to the team (super admins notified)."""
+
+    def post(self, request):
+        try:
+            leads.verify(request.data.get("request_token"), request.data.get("code"))
+        except svc.SubscriptionError as exc:
+            return self.err(exc)
+        return self.ok("Thank you! Our team will contact you soon.")
+
+
+class LeadResendAPIView(_PublicBase):
+    """#PUB {request_token} new code."""
+
+    def post(self, request):
+        try:
+            lead = leads.resend(request.data.get("request_token"))
+        except svc.SubscriptionError as exc:
+            return self.err(exc)
+        return self.ok(f"A new code was sent to {lead.email}.")
+
+
+class _LeadBase(_SuBase):
+    def lead(self, request):
+        lead = DemoRequest.objects.filter(id=request.data.get("lead_id") or 0).first()
+        if lead is None:
+            return None, self.fail("Request not found.", http_status=status.HTTP_404_NOT_FOUND)
+        return lead, None
+
+
+class SuLeadListAPIView(_LeadBase):
+    """#SU {status? (default: all confirmed), search?, follow_up_due? (true), include_unverified?} + counts."""
+
+    def post(self, request):
+        if (e := self.guard(request)):
+            return e
+        d = request.data
+        qs = DemoRequest.objects.all()
+        if not self.parse_bool(d.get("include_unverified")):
+            qs = qs.exclude(status="UNVERIFIED")
+        if d.get("status"):
+            qs = qs.filter(status=str(d.get("status")).upper())
+        if d.get("search"):
+            s_ = str(d.get("search"))
+            qs = qs.filter(Q(company_name__icontains=s_) | Q(contact_name__icontains=s_) | Q(email__icontains=s_)
+                           | Q(mobile__icontains=s_))
+        if self.parse_bool(d.get("follow_up_due")):
+            qs = qs.filter(follow_up_on__lte=svc.today())
+        counts = {k: DemoRequest.objects.filter(status=k).count() for k in ("NEW", "CONTACTED", "DEMO_DONE",
+                                                                             "APPROVED", "REJECTED")}
+        return self.ok("Requests fetched.", {"counts": counts, "rows": [leads.lead_row(x) for x in qs[:500]]})
+
+
+class SuLeadDetailAPIView(_LeadBase):
+    """#SU {lead_id}."""
+
+    def post(self, request):
+        if (e := self.guard(request)):
+            return e
+        lead, err = self.lead(request)
+        if err:
+            return err
+        return self.ok("Request fetched.", leads.lead_row(lead, full=True))
+
+
+class SuLeadUpdateAPIView(_LeadBase):
+    """#SU {lead_id, status? NEW|CONTACTED|DEMO_DONE, follow_up_on? (YYYY-MM-DD, empty clears), note?}."""
+
+    def post(self, request):
+        if (e := self.guard(request)):
+            return e
+        lead, err = self.lead(request)
+        if err:
+            return err
+        d = request.data
+        try:
+            fu = self.date(request, "follow_up_on") if d.get("follow_up_on") else None
+            leads.update(lead, request.user, status=str(d.get("status") or "").upper() or None, follow_up_on=fu,
+                         note=str(d.get("note") or "").strip() or None,
+                         clear_follow_up="follow_up_on" in d and not d.get("follow_up_on"))
+        except svc.SubscriptionError as exc:
+            return self.err(exc)
+        return self.ok("Saved.", leads.lead_row(lead, full=True))
+
+
+class SuLeadApproveAPIView(_LeadBase):
+    """#SU {lead_id, plan_id, trial_days? (0 = no trial), period_end? (paid offline -> ACTIVE until then),
+    organization_name? (default: the request's)} -> company + owner (set-password link emailed). No trial and no
+    period_end = the plan waits for the first payment."""
+
+    def post(self, request):
+        if (e := self.guard(request)):
+            return e
+        lead, err = self.lead(request)
+        if err:
+            return err
+        plan = Plan.objects.filter(id=request.data.get("plan_id") or 0).first()
+        if plan is None:
+            return self.fail("Validation failed.", {"plan_id": ["Plan not found."]})
+        td = str(request.data.get("trial_days") or "0")
+        if not td.isdigit() or int(td) > 365:
+            return self.fail("Validation failed.", {"trial_days": ["0 to 365."]})
+        try:
+            org = leads.approve(lead, request.user, plan, trial_days=int(td), period_end=self.date(request, "period_end"),
+                                organization_name=request.data.get("organization_name"),
+                                base_url=request.build_absolute_uri("/").rstrip("/"))
+        except svc.SubscriptionError as exc:
+            return self.err(exc)
+        _audit(request, "CREATE", "Organization", org.id, f"Company created from demo request {lead.id}.", org=org)
+        return self.ok("Company created; the owner was emailed sign-in details.",
+                       {"lead": leads.lead_row(lead, full=True), "organization_id": org.id,
+                        "organization_code": org.organization_code, "plan": _ent_row(org, su=True)},
+                       http_status=status.HTTP_201_CREATED)
+
+
+class SuLeadRejectAPIView(_LeadBase):
+    """#SU {lead_id, reason, send_email? (false)}."""
+
+    def post(self, request):
+        if (e := self.guard(request)):
+            return e
+        lead, err = self.lead(request)
+        if err:
+            return err
+        try:
+            leads.reject(lead, request.user, str(request.data.get("reason") or ""),
+                         send_email=bool(self.parse_bool(request.data.get("send_email"))))
+        except svc.SubscriptionError as exc:
+            return self.err(exc)
+        return self.ok("Request rejected.", leads.lead_row(lead, full=True))
+
+
+class SuLeadLinkAPIView(_LeadBase):
+    """#SU {lead_id, organization_id} the company was created by hand: mark the request done and link it."""
+
+    def post(self, request):
+        if (e := self.guard(request)):
+            return e
+        lead, err = self.lead(request)
+        if err:
+            return err
+        org, err = self.company(request)
+        if err:
+            return err
+        try:
+            leads.link(lead, org, request.user)
+        except svc.SubscriptionError as exc:
+            return self.err(exc)
+        return self.ok("Linked.", leads.lead_row(lead, full=True))

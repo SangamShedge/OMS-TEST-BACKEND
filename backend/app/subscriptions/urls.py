@@ -109,3 +109,21 @@ urlpatterns += [
     path("su/deletion/preview/", SuDeletionPreviewAPIView.as_view()),        #SU {organization_id}
     path("su/deletion/run/", SuDeletionRunAPIView.as_view()),                #SU {organization_id, confirm_name, reason, before_retention?}
 ]
+
+from .views import (  # noqa: E402  batch 57
+    LeadResendAPIView, LeadSubmitAPIView, LeadVerifyAPIView, SuLeadApproveAPIView, SuLeadDetailAPIView,
+    SuLeadLinkAPIView, SuLeadListAPIView, SuLeadRejectAPIView, SuLeadUpdateAPIView,
+)
+
+# Batch 57: demo / trial requests (signup_mode REQUEST)
+urlpatterns += [
+    path("lead/submit/", LeadSubmitAPIView.as_view()),        #PUB {company_name, contact_name, email, mobile, employee_count?, city?, preferred_time?, message?, source?}
+    path("lead/verify/", LeadVerifyAPIView.as_view()),        #PUB {request_token, code}
+    path("lead/resend/", LeadResendAPIView.as_view()),        #PUB {request_token}
+    path("su/leads/list/", SuLeadListAPIView.as_view()),      #SU {status?, search?, follow_up_due?, include_unverified?}
+    path("su/leads/detail/", SuLeadDetailAPIView.as_view()),  #SU {lead_id}
+    path("su/leads/update/", SuLeadUpdateAPIView.as_view()),  #SU {lead_id, status?, follow_up_on?, note?}
+    path("su/leads/approve/", SuLeadApproveAPIView.as_view()),  #SU {lead_id, plan_id, trial_days?, period_end?, organization_name?}
+    path("su/leads/reject/", SuLeadRejectAPIView.as_view()),  #SU {lead_id, reason, send_email?}
+    path("su/leads/link/", SuLeadLinkAPIView.as_view()),      #SU {lead_id, organization_id}
+]

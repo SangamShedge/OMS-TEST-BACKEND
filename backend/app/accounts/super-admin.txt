@@ -917,3 +917,16 @@ BATCH 54 — PLANS
   platform/setup/status + run: new item "plans" (Basic / Standard / Pro + Pro as the trial plan for new companies).
   organization/create/: the new company starts a trial of the default plan (when plans are set up and trials on).
   Plans and company subscriptions: see app/subscriptions/super-admin.txt.
+
+BATCH 57 — PLATFORM SECURITY
+  su/security/settings/ get / save {superadmin_2fa (default off — keep ON in production), superadmin_trust_device_days,
+    force_admin_2fa (every company's admins must use 2-step), lockout_attempts, lockout_minutes (logins without a
+    company), password_min_length (also the sign-up minimum)} + warnings.
+  security/unlock/ {user_id} unlock any login.
+  platform/setup/status + run: item "encryption" (warning while FIELD_ENCRYPTION_KEY is not set).
+ENCRYPTION OF PAN / BANK ACCOUNT NUMBERS
+  .env FIELD_ENCRYPTION_KEY (generate once per server; NEVER change it after data is saved; keep a copy):
+    python -c "from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())"
+  Employee.pan_number / bank_account_number are stored as enc1:<token>; the app reads plain values. Without the
+  key they stay plain text. After setting the key and migrating: python manage.py encrypt_sensitive_fields
+  (--dry-run first). Losing the key = those values cannot be read.

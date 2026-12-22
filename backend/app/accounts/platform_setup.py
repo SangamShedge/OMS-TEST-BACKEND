@@ -235,6 +235,16 @@ LWF_NOTE = _item("lwf", "Labour Welfare Fund", "info",
                  "wages, so keep LWF off in company statutory settings. Nothing is added.")
 
 
+def _encryption():
+    """Batch 57: PAN / bank account encryption key."""
+    from common.fields import encryption_on
+    if encryption_on():
+        return _item("encryption", "Encryption of PAN / bank account numbers", "ok",
+                     "FIELD_ENCRYPTION_KEY is set. Run encrypt_sensitive_fields once for older rows.")
+    return _item("encryption", "Encryption of PAN / bank account numbers", "warning",
+                 "FIELD_ENCRYPTION_KEY is not set in .env: PAN / bank numbers are stored as plain text.")
+
+
 def _plans():
     """Batch 54: default plans Basic / Standard / Pro and the trial plan for new companies."""
     from django.apps import apps as _apps
@@ -253,7 +263,7 @@ def run_setup(apply=False, fix_outdated=False):
     with transaction.atomic():
         items = [_roles(), _permissions(), _tax_rules(), _statutory_rates(fix_outdated), _pt_maharashtra(),
                  dict(LWF_NOTE), *_support_and_storage(), _company_settings(), _user_links(), _location(),
-                 _plans()]
+                 _plans(), _encryption()]
         if not apply:
             transaction.set_rollback(True)
     missing = [i for i in items if i["added"]]

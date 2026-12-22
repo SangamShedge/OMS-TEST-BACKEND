@@ -127,7 +127,7 @@ def quote(org, plan):
     ent = entitlement(org)
     t = today()
     cycle = plan.billing_cycle
-    if sub is None or ent["effective_status"] in ("TRIAL", "EXPIRED", "CANCELLED") or not sub.current_period_end:
+    if sub is None or ent["effective_status"] in ("TRIAL", "EXPIRED", "CANCELLED", "UNPAID") or not sub.current_period_end:
         start, end = period_after(t, cycle)
         lines = price_lines(org, plan)
         return _q("NEW", plan, lines, start, end, f"{plan.name} from {start:%d %b %Y} to {end:%d %b %Y}.")

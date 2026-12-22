@@ -356,3 +356,95 @@ class PasswordSetupToken(models.Model):
 
     class Meta:
         db_table = "password_setup_tokens"
+
+
+# =========================================================
+# BATCH 57: SECURITY SETTINGS, 2-STEP SIGN-IN, LOCKOUT
+# =========================================================
+TWO_FA_CHOICES = [("OFF", "Off"), ("OPTIONAL", "Each person decides"), ("REQUIRED", "Required")]
+
+
+class CompanySecuritySettings(models.Model):
+    organization = models.OneToOneField(Organization, on_delete=models.CASCADE, related_name="security_settings")
+    admin_2fa = models.CharField(max_length=10, choices=TWO_FA_CHOICES, default="OPTIONAL")
+    employee_2fa = models.CharField(max_length=10, choices=TWO_FA_CHOICES, default="OFF")
+    trust_device_days = models.PositiveIntegerField(default=30)      # 0 = ask every time
+    password_min_length = models.PositiveIntegerField(default=8)
+    password_require_mix = models.BooleanField(default=False)        # upper + lower + digit + symbol
+    password_expiry_days = models.PositiveIntegerField(default=0)    # 0 = never
+    lockout_attempts = models.PositiveIntegerField(default=5)        # 0 = never lock
+    lockout_minutes = models.PositiveIntegerField(default=15)
+    idle_timeout_minutes = models.PositiveIntegerField(default=0)    # 0 = off
+    max_devices = models.PositiveIntegerField(default=0)             # 0 = no limit
+    updated_by = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, blank=True,
+                                   related_name="+")
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        db_table = "company_security_settings"
+
+
+class PlatformSecuritySettings(models.Model):
+    """One row: super admin sign-in rules and platform-wide rules for companies."""
+    superadmin_2fa = models.BooleanField(default=False)
+    superadmin_trust_device_days = models.PositiveIntegerField(default=7)
+    force_admin_2fa = models.BooleanField(default=False)     # every company's admins must use 2-step sign-in
+    lockout_attempts = models.PositiveIntegerField(default=5)   # for logins without a company (super admins)
+    lockout_minutes = models.PositiveIntegerField(default=15)
+    password_min_length = models.PositiveIntegerField(default=8)
+    updated_by = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, blank=True,
+                                   related_name="+")
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        db_table = "platform_security_settings"
+
+    @classmethod
+    def get(cls):
+        obj = cls.objects.order_by("id").first()
+        return obj or cls.objects.create()
+
+
+class UserSecurity(models.Model):
+    user = models.OneToOneField(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="security")
+    two_factor_enabled = models.BooleanField(default=False)     # own choice when the company says OPTIONAL
+    failed_logins = models.PositiveIntegerField(default=0)
+    locked_until = models.DateTimeField(null=True, blank=True)
+    password_changed_at = models.DateTimeField(null=True, blank=True)
+    last_activity_at = models.DateTimeField(null=True, blank=True)
+    signed_out_at = models.DateTimeField(null=True, blank=True)    # tokens issued before this stop working
+
+    class Meta:
+        db_table = "user_security"
+
+
+class LoginChallenge(models.Model):
+    token = models.CharField(max_length=64, unique=True)
+    user = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="+")
+    code_hash = models.CharField(max_length=200)
+    expires_at = models.DateTimeField()
+    attempts = models.PositiveIntegerField(default=0)
+    resends = models.PositiveIntegerField(default=0)
+    last_sent_at = models.DateTimeField()
+    used_at = models.DateTimeField(null=True, blank=True)
+    ip = models.CharField(max_length=45, blank=True)
+    user_agent = models.CharField(max_length=300, blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        db_table = "login_challenges"
+
+
+class TrustedDevice(models.Model):
+    user = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="trusted_devices")
+    token_hash = models.CharField(max_length=64, unique=True)       # sha256 of the device token
+    expires_at = models.DateTimeField()
+    revoked = models.BooleanField(default=False)
+    user_agent = models.CharField(max_length=300, blank=True)
+    ip = models.CharField(max_length=45, blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+    last_used_at = models.DateTimeField(null=True, blank=True)
+
+    class Meta:
+        db_table = "trusted_devices"
+        ordering = ["-created_at", "-id"]

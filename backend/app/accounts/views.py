@@ -292,6 +292,13 @@ class LoginAPIView(APIView):
                 status=status.HTTP_401_UNAUTHORIZED,
             )
 
+        # Batch 57: locked after too many wrong passwords
+        from . import security as _sec
+        try:
+            _sec.check_locked(user)
+        except _sec.SecurityError as exc:
+            return Response({"status": False, "message": exc.message, "data": exc.data}, status=exc.http_status)
+
         # Authenticate using the actual username
         authenticated_user = authenticate(
             request=request,
@@ -302,6 +309,10 @@ class LoginAPIView(APIView):
         if authenticated_user is None:
             log_activity(request=request, user=user, action="LOGIN_FAILED", module="AUTH", object_type="User",
                          object_id=user.id, description=f"Failed sign-in for '{user.username}': wrong password.")
+            locked = _sec.register_failure(user) if user.is_active else None      # batch 57
+            if locked:
+                return Response({"status": False, "message": locked, "data": {"reason": "LOCKED"}},
+                                status=status.HTTP_403_FORBIDDEN)
             return Response(
                 {
                     "status": False,
@@ -342,30 +353,22 @@ class LoginAPIView(APIView):
                 status=status.HTTP_403_FORBIDDEN,
             )
 
-        refresh = RefreshToken.for_user(authenticated_user)
+        _sec.register_success(authenticated_user)
 
-        log_activity(
-            request=request,
-            user=authenticated_user,
-            action="LOGIN",
-            module="AUTH",
-            object_type="User",
-            object_id=authenticated_user.id,
-            description=f"User '{authenticated_user.username}' logged in successfully.",
-        )
+        # Batch 57: 2-step sign-in (emailed code) unless this device is trusted
+        pol = _sec.policy(authenticated_user)
+        if _sec.needs_two_factor(authenticated_user, pol) and not _sec.device_trusted(
+                authenticated_user, request.data.get("trusted_device_token")):
+            try:
+                with transaction.atomic():
+                    _ch, data = _sec.start_challenge(authenticated_user, request)
+            except _sec.SecurityError as exc:
+                return Response({"status": False, "message": exc.message, "data": exc.data}, status=exc.http_status)
+            data["trust_device_days"] = pol.get("trust_days") or 0
+            return Response({"status": True, "message": f"Enter the code sent to {data['sent_to']}.", "data": data},
+                            status=status.HTTP_200_OK)
 
-        return Response(
-            {
-                "status": True,
-                "message": "Login successful.",
-                "data": {
-                    "access": str(refresh.access_token),
-                    "refresh": str(refresh),
-                    "user": UserSerializer(authenticated_user).data,
-                },
-            },
-            status=status.HTTP_200_OK,
-        )
+        return finish_login(request, authenticated_user, pol)
 
 
 
@@ -491,10 +494,18 @@ class ChangePasswordAPIView(APIView):
         #         status=status.HTTP_400_BAD_REQUEST,
         #     )
 
+        # Batch 57: the company's password rules
+        from . import security as _sec
+        rule_errors = _sec.password_errors(user, new_password)
+        if rule_errors:
+            return Response({"status": False, "message": " ".join(rule_errors), "errors": {"new_password": rule_errors},
+                             "data": None}, status=status.HTTP_400_BAD_REQUEST)
+
         # Update password
         user.set_password(new_password)
         user.password_is_temporary = False          # batch 51
         user.save(update_fields=["password", "password_is_temporary", "updated_at"])
+        _sec.mark_password_changed(user)            # batch 57
         # Batch 21: every refresh token of this user stops working; the
         # response already says "Please login again".
         logout_all_sessions(user)
@@ -579,10 +590,18 @@ class ForgotPasswordAPIView(APIView):
                 user = User.objects.filter(email__iexact=email, is_active=True).first()
                 if otp_record is None or user is None:
                     return not_verified
+                from . import security as _sec              # batch 57: password rules
+                rule_errors = _sec.password_errors(user, new_password)
+                if rule_errors:
+                    return Response({"status": False, "message": " ".join(rule_errors),
+                                     "errors": {"new_password": rule_errors}, "data": None},
+                                    status=status.HTTP_400_BAD_REQUEST)
 
                 user.set_password(new_password)
                 user.password_is_temporary = False          # batch 51
                 user.save(update_fields=["password", "password_is_temporary", "updated_at"])
+                _sec.mark_password_changed(user)
+                _sec.unlock(user)                           # a reset also clears a lockout
 
                 # Single use: every verified reset OTP of this email is spent.
                 EmailOTP.objects.filter(email__iexact=email, is_verified=True).filter(
@@ -682,6 +701,12 @@ def build_access_profile(request, user):
     organization, error = get_user_organization(request)
     # Batch 51: still on the temporary password from the welcome email -> app shows a tip
     profile["password_is_temporary"] = bool(getattr(user, "password_is_temporary", False))
+    # Batch 57: password older than the company's expiry -> the app asks for a new one
+    try:
+        from .security import password_change_required
+        profile["password_change_required"] = password_change_required(user)
+    except Exception:
+        profile["password_change_required"] = False
     # Batch 50: company status (ACTIVE / SUSPENDED / CLOSED) for the screen to show
     from .org_status import inactive_membership_org, status_brief
     if organization is not None:
@@ -3438,3 +3463,237 @@ class SuOwnerLoginHelpAPIView(OrgAPIView):
         return self.ok("New sign-in details are being emailed to the owner.",
                        {"organization_id": org.id, "owner": {"id": owner.id, "username": owner.username,
                                                              "email": owner.email}})
+
+
+# =========================================================
+# BATCH 57: SIGN-IN FINISH, 2-STEP SIGN-IN, SECURITY SETTINGS
+# =========================================================
+def finish_login(request, user, pol=None, trusted_device_token=None, message="Login successful."):
+    """Tokens + the usual login response; signs out the oldest devices beyond the company's limit."""
+    from . import security as _sec
+    pol = pol or _sec.policy(user)
+    refresh = RefreshToken.for_user(user)
+    signed_out = _sec.enforce_device_limit(user, pol)
+    log_activity(request=request, user=user, action="LOGIN", module="AUTH", object_type="User", object_id=user.id,
+                 description=f"User '{user.username}' logged in successfully.")
+    data = {"access": str(refresh.access_token), "refresh": str(refresh), "user": UserSerializer(user).data,
+            "password_change_required": _sec.password_change_required(user, pol)}
+    if trusted_device_token:
+        data["trusted_device_token"] = trusted_device_token
+    if signed_out:
+        data["devices_signed_out"] = signed_out
+    return Response({"status": True, "message": message, "data": data}, status=status.HTTP_200_OK)
+
+
+class LoginVerifyTwoFactorAPIView(APIView):
+    """#PUB {challenge_token, code, trust_device? (true)} -> tokens (+ trusted_device_token to send as
+    trusted_device_token on the next login from this device)."""
+    permission_classes = [AllowAny]
+    throttle_classes = [LoginRateThrottle]
+
+    def post(self, request):
+        from . import security as _sec
+        try:
+            user = _sec.verify_challenge(request.data.get("challenge_token"), request.data.get("code"))
+        except _sec.SecurityError as exc:
+            return Response({"status": False, "message": exc.message, "data": exc.data}, status=exc.http_status)
+        if not user.is_active:
+            return Response({"status": False, "message": "Your account is inactive.", "data": None},
+                            status=status.HTTP_403_FORBIDDEN)
+        pol = _sec.policy(user)
+        token = None
+        trust = str(request.data.get("trust_device") or "").lower() in ("1", "true", "yes")
+        if trust and pol.get("trust_days"):
+            token = _sec.trust_device(user, pol["trust_days"], request)
+        return finish_login(request, user, pol, trusted_device_token=token)
+
+
+class LoginResendTwoFactorAPIView(APIView):
+    """#PUB {challenge_token} new code (once a minute, 5 times)."""
+    permission_classes = [AllowAny]
+    throttle_classes = [LoginRateThrottle]
+
+    def post(self, request):
+        from . import security as _sec
+        try:
+            _sec.resend_challenge(request.data.get("challenge_token"))
+        except _sec.SecurityError as exc:
+            return Response({"status": False, "message": exc.message, "data": exc.data}, status=exc.http_status)
+        return Response({"status": True, "message": "A new code was sent.", "data": None})
+
+
+SEC_FIELDS = {"admin_2fa": "choice", "employee_2fa": "choice", "trust_device_days": (0, 90),
+              "password_min_length": (6, 64), "password_require_mix": "bool", "password_expiry_days": (0, 365),
+              "lockout_attempts": (0, 20), "lockout_minutes": (1, 1440), "idle_timeout_minutes": (0, 1440),
+              "max_devices": (0, 20)}
+
+
+def _sec_row(s):
+    from .models import PlatformSecuritySettings
+    row = {k: getattr(s, k) for k in SEC_FIELDS}
+    row["admin_2fa_forced_by_platform"] = PlatformSecuritySettings.get().force_admin_2fa
+    row["updated_at"] = s.updated_at
+    return row
+
+
+class CompanySecuritySettingsAPIView(OrgAPIView):
+    """#A perm settings.manage: get (empty body) / save {admin_2fa OFF|OPTIONAL|REQUIRED, employee_2fa, trust_device_days
+    0-90 (0 = ask every time), password_min_length 6-64, password_require_mix, password_expiry_days 0-365 (0 = never),
+    lockout_attempts 0-20 (0 = never), lockout_minutes, idle_timeout_minutes 0-1440 (0 = off), max_devices 0-20}."""
+
+    def post(self, request):
+        from . import security as _sec
+        from common.permissions import require_perm
+        org, err = get_user_organization(request)
+        if err:
+            return err
+        denied = require_perm(request, org, "settings.manage")
+        if denied:
+            return denied
+        s = _sec.company_settings(org)
+        d, errors, changed = request.data, {}, {}
+        for k, kind in SEC_FIELDS.items():
+            if k not in d:
+                continue
+            v = d.get(k)
+            if kind == "choice":
+                v = str(v or "").upper()
+                if v not in ("OFF", "OPTIONAL", "REQUIRED"):
+                    errors[k] = ["OFF, OPTIONAL or REQUIRED."]
+                    continue
+            elif kind == "bool":
+                v = str(v).lower() in ("1", "true", "yes")
+            else:
+                lo, hi = kind
+                if not str(v).isdigit() or not lo <= int(v) <= hi:
+                    errors[k] = [f"{lo} to {hi}."]
+                    continue
+                v = int(v)
+            if getattr(s, k) != v:
+                changed[k] = v
+        if errors:
+            return self.fail("Validation failed.", errors)
+        if changed:
+            for k, v in changed.items():
+                setattr(s, k, v)
+            s.updated_by = request.user
+            s.save()
+            log_activity(request=request, action="UPDATE", module="SECURITY", object_type="CompanySecuritySettings",
+                         object_id=s.id, description="Security settings changed.", new_data=changed, organization=org)
+        return self.ok("Saved." if changed else "Security settings fetched.", _sec_row(s))
+
+
+class MySecurityAPIView(OrgAPIView):
+    """#E #A #SU my sign-in security: 2-step rule for me, my choice, trusted devices, password expiry."""
+
+    def post(self, request):
+        from . import security as _sec
+        from .models import TrustedDevice
+        pol = _sec.policy(request.user)
+        sec = _sec.user_sec(request.user)
+        return self.ok("Fetched.", {
+            "two_factor_rule": pol["two_factor"], "two_factor_on": _sec.needs_two_factor(request.user, pol),
+            "can_choose": pol["two_factor"] == "OPTIONAL", "my_choice": sec.two_factor_enabled,
+            "trust_device_days": pol.get("trust_days") or 0,
+            "password_change_required": _sec.password_change_required(request.user, pol),
+            "password_changed_at": sec.password_changed_at,
+            "trusted_devices": [_sec.device_row(t) for t in TrustedDevice.objects.filter(
+                user=request.user, revoked=False, expires_at__gt=timezone.now())]})
+
+
+class MyTwoFactorAPIView(OrgAPIView):
+    """#E #A #SU {enable true|false, password} turn my own 2-step sign-in on / off (only when the rule is OPTIONAL)."""
+
+    def post(self, request):
+        from . import security as _sec
+        pol = _sec.policy(request.user)
+        if pol["two_factor"] != "OPTIONAL":
+            return self.fail("2-step sign-in is " + ("required" if pol["two_factor"] == "REQUIRED" else "switched off")
+                             + " by your company; you cannot change it.")
+        if not request.user.check_password(str(request.data.get("password") or "")):
+            return self.fail("Validation failed.", {"password": ["Wrong password."]})
+        enable = self.parse_bool(request.data.get("enable"))
+        if enable is None:
+            return self.fail("Validation failed.", {"enable": ["true or false."]})
+        sec = _sec.user_sec(request.user)
+        sec.two_factor_enabled = bool(enable)
+        sec.save(update_fields=["two_factor_enabled"])
+        log_activity(request=request, action="UPDATE", module="SECURITY", object_type="User", object_id=request.user.id,
+                     description=f"2-step sign-in turned {'on' if enable else 'off'}.")
+        return self.ok("2-step sign-in is " + ("on." if enable else "off."), {"my_choice": bool(enable)})
+
+
+class MyDevicesRevokeAPIView(OrgAPIView):
+    """#E #A #SU {device_id | all: true} forget trusted devices (the code is asked again there)."""
+
+    def post(self, request):
+        from .models import TrustedDevice
+        qs = TrustedDevice.objects.filter(user=request.user, revoked=False)
+        if not self.parse_bool(request.data.get("all")):
+            qs = qs.filter(id=request.data.get("device_id") or 0)
+        n = qs.update(revoked=True)
+        return self.ok(f"{n} device(s) forgotten.", {"revoked": n})
+
+
+class SecurityUnlockAPIView(OrgAPIView):
+    """#A perm employee.update {employee_id} unlock a login locked by wrong passwords. #SU: {user_id} any login."""
+
+    def post(self, request):
+        from . import security as _sec
+        if is_super_admin(request.user) and request.data.get("user_id"):
+            target = User.objects.filter(id=request.data.get("user_id")).first()
+        else:
+            from app.employees.models import Employee
+            from common.permissions import require_perm
+            org, err = get_user_organization(request)
+            if err:
+                return err
+            denied = require_perm(request, org, "employee.update")
+            if denied:
+                return denied
+            emp = Employee.objects.filter(organization=org, id=request.data.get("employee_id") or 0).first()
+            target = emp.user if emp and emp.user_id else None
+        if target is None:
+            return self.fail("Login not found.", http_status=status.HTTP_404_NOT_FOUND)
+        _sec.unlock(target)
+        log_activity(request=request, action="UPDATE", module="SECURITY", object_type="User", object_id=target.id,
+                     description=f"Login '{target.username}' unlocked.")
+        return self.ok("Unlocked.")
+
+
+class SuSecuritySettingsAPIView(OrgAPIView):
+    """#SU get / save {superadmin_2fa, superadmin_trust_device_days 0-90, force_admin_2fa, lockout_attempts 0-20,
+    lockout_minutes, password_min_length 6-64}. Warning in the answer when super admin 2-step sign-in is off."""
+
+    def post(self, request):
+        from .models import PlatformSecuritySettings
+        denied = _super_admin_only(request)
+        if denied:
+            return denied
+        p = PlatformSecuritySettings.get()
+        d, errors, changed = request.data, {}, {}
+        for k in ("superadmin_2fa", "force_admin_2fa"):
+            if k in d:
+                changed[k] = str(d.get(k)).lower() in ("1", "true", "yes")
+        for k, lo, hi in (("superadmin_trust_device_days", 0, 90), ("lockout_attempts", 0, 20),
+                          ("lockout_minutes", 1, 1440), ("password_min_length", 6, 64)):
+            if k in d:
+                if not str(d.get(k)).isdigit() or not lo <= int(d.get(k)) <= hi:
+                    errors[k] = [f"{lo} to {hi}."]
+                else:
+                    changed[k] = int(d.get(k))
+        if errors:
+            return self.fail("Validation failed.", errors)
+        if changed:
+            for k, v in changed.items():
+                setattr(p, k, v)
+            p.updated_by = request.user
+            p.save()
+            log_activity(request=request, action="UPDATE", module="SECURITY", object_type="PlatformSecuritySettings",
+                         object_id=p.id, description="Platform security settings changed.", new_data=changed)
+        row = {k: getattr(p, k) for k in ("superadmin_2fa", "superadmin_trust_device_days", "force_admin_2fa",
+                                          "lockout_attempts", "lockout_minutes", "password_min_length")}
+        row["warnings"] = [] if p.superadmin_2fa else [
+            "2-step sign-in for super admins is off. Keep it on in production: this login controls every company."]
+        row["updated_at"] = p.updated_at
+        return self.ok("Saved." if changed else "Fetched.", row)

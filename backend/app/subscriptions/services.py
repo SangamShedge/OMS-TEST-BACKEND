@@ -119,7 +119,7 @@ def entitlement(org, on=None):
     return {
         "has_subscription": True,
         "plan": {"id": plan.id, "code": plan.code, "name": plan.name, "is_active": plan.is_active},
-        "status": status, "effective_status": eff, "read_only": eff in ("EXPIRED", "CANCELLED"),
+        "status": status, "effective_status": eff, "read_only": eff in ("EXPIRED", "CANCELLED", "UNPAID"),
         "modules": modules, "module_sources": sources,
         "employee_limit": emp_limit, "plan_employee_limit": plan.employee_limit,
         "storage_quota_mb": quota, "plan_storage_quota_mb": plan.storage_quota_mb,
@@ -279,8 +279,9 @@ def extend_trial(org, user, days=None, until=None, reason=""):
 
 @transaction.atomic
 def set_status(org, status, user, period_end=None, reason=""):
-    if status not in ("ACTIVE", "PAST_DUE", "EXPIRED", "CANCELLED"):
-        raise SubscriptionError("Validation failed.", {"status": ["Use ACTIVE, PAST_DUE, EXPIRED or CANCELLED."]})
+    if status not in ("ACTIVE", "PAST_DUE", "EXPIRED", "CANCELLED", "UNPAID"):
+        raise SubscriptionError("Validation failed.", {"status": ["Use ACTIVE, PAST_DUE, EXPIRED, CANCELLED or "
+                                                                  "UNPAID."]})
     sub = Subscription.objects.select_for_update().filter(organization=org).first()
     if sub is None:
         raise SubscriptionError("This company has no plan yet. Assign one first.")
@@ -411,3 +412,19 @@ def storage_history(org, limit=12):
             seen.add(key)
             months.append({"month": key, **p, "mb": round(p["bytes"] / 1048576, 1)})
     return months[:limit]
+
+
+
+def start_unpaid(org, plan=None, user=None, reason=""):
+    """Batch 57: no trial -> the company starts on a plan that waits for its first payment (read-only until paid)."""
+    if Subscription.objects.filter(organization=org).exists():
+        return None
+    cfg = PlatformSubscriptionSettings.get()
+    plan = plan or cfg.default_plan
+    if plan is None:
+        return None
+    sub = Subscription.objects.create(organization=org, plan=plan, status="UNPAID", started_on=today(),
+                                      updated_by=user)
+    event(org, "STATUS_CHANGED", f"Plan {plan.name} waits for the first payment (no trial).", user,
+          {"to": "UNPAID", "reason": reason})
+    return sub

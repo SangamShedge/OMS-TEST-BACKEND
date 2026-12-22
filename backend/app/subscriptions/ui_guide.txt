@@ -36,3 +36,12 @@ BATCH 56
   Owner: Plan & billing -> Data tab: "Download all company data" (data-export/request/), list with Download.
   Super admin: Sign-ups list, Legal documents (publish new version), Data exports per company, Data deletion
   (closed companies, preview, run with typed name + reason).
+
+BATCH 57
+  Public site: read public/plans/ signup_mode: OPEN -> "Start free trial" (sign-up form); REQUEST -> "Request a
+    demo / free trial" form (lead/submit/ -> code screen lead/verify/, resend lead/resend/) -> "Thank you, our team
+    will contact you"; CLOSED -> "Contact us" only.
+  Super admin: Plan defaults -> Sign-up mode selector. Leads screen (tabs New / Contacted / Demo done / Approved /
+    Rejected, follow-up due filter, notes, Approve dialog: plan + trial days or paid until date, Reject with reason,
+    Link to company).
+  Admin website: when plan_access.status is UNPAID show "Your plan starts after the first payment" + Pay now.

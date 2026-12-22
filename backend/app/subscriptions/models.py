@@ -19,6 +19,9 @@ class PlatformSubscriptionSettings(models.Model):
     trial_reminder_days = models.PositiveIntegerField(default=3)
     # Batch 56: public sign-up and data rights
     public_signup_enabled = models.BooleanField(default=False)
+    # Batch 57: CLOSED (no sign-up) | REQUEST (demo / trial request = a lead only) | OPEN (self sign-up)
+    signup_mode = models.CharField(max_length=10, choices=[("CLOSED", "Closed"), ("REQUEST", "Request a demo / trial"),
+                                                           ("OPEN", "Open sign-up")], default="CLOSED")
     data_retention_days = models.PositiveIntegerField(default=90)      # closed company -> data deleted after
     deletion_warning_days = models.CharField(max_length=40, default="30,7")
     export_expiry_days = models.PositiveIntegerField(default=7)
@@ -70,6 +73,7 @@ class Subscription(models.Model):
         ("PAST_DUE", "Payment overdue"),
         ("EXPIRED", "Expired"),
         ("CANCELLED", "Cancelled"),
+        ("UNPAID", "Waiting for the first payment"),     # batch 57: no trial; read-only until paid
     ]
 
     organization = models.OneToOneField("accounts.Organization", on_delete=models.CASCADE,
@@ -146,6 +150,7 @@ class SubscriptionEvent(models.Model):
         ("DELETION_WARNING", "Data deletion warning"),
         ("DELETION_DUE", "Data deletion due"),
         ("DATA_EXPORTED", "Data exported"),
+        ("LEAD_CONVERTED", "Created from a demo request"),
     ]
 
     organization = models.ForeignKey("accounts.Organization", on_delete=models.CASCADE,
@@ -398,3 +403,44 @@ class OrganizationPurge(models.Model):
     class Meta:
         db_table = "organization_purges"
         ordering = ["-started_at", "-id"]
+
+
+# =========================================================
+# BATCH 57: DEMO / TRIAL REQUESTS (LEADS)
+# =========================================================
+class DemoRequest(models.Model):
+    STATUS_CHOICES = [("UNVERIFIED", "Email not confirmed"), ("NEW", "New"), ("CONTACTED", "Contacted"),
+                      ("DEMO_DONE", "Demo done"), ("APPROVED", "Company created"), ("REJECTED", "Rejected")]
+
+    token = models.CharField(max_length=64, unique=True)
+    company_name = models.CharField(max_length=200)
+    contact_name = models.CharField(max_length=150)
+    email = models.EmailField(db_index=True)
+    mobile = models.CharField(max_length=15)
+    employee_count = models.CharField(max_length=20, blank=True)
+    city = models.CharField(max_length=100, blank=True)
+    preferred_time = models.CharField(max_length=100, blank=True)
+    message = models.TextField(blank=True)
+    source = models.CharField(max_length=100, blank=True)        # utm / page
+    status = models.CharField(max_length=12, choices=STATUS_CHOICES, default="UNVERIFIED", db_index=True)
+    otp_hash = models.CharField(max_length=200, blank=True)
+    otp_expires_at = models.DateTimeField(null=True, blank=True)
+    attempts = models.PositiveIntegerField(default=0)
+    resends = models.PositiveIntegerField(default=0)
+    last_sent_at = models.DateTimeField(null=True, blank=True)
+    notes = models.JSONField(default=list, blank=True)           # [{text, by, at}]
+    follow_up_on = models.DateField(null=True, blank=True)
+    reject_reason = models.TextField(blank=True)
+    organization = models.ForeignKey("accounts.Organization", on_delete=models.SET_NULL, null=True, blank=True,
+                                     related_name="+")
+    ip = models.CharField(max_length=45, blank=True)
+    user_agent = models.CharField(max_length=300, blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+    verified_at = models.DateTimeField(null=True, blank=True)
+    updated_at = models.DateTimeField(auto_now=True)
+    updated_by = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, blank=True,
+                                   related_name="+")
+
+    class Meta:
+        db_table = "demo_requests"
+        ordering = ["-created_at", "-id"]

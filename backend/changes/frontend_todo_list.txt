@@ -201,364 +201,453 @@ BATCH 49 — Payroll variance + accounting export, engagement (polls, surveys, r
 
 FIX 49b — Income tax slabs (backend only)
 
-1. EMPLOYEE APP  (#E, #RM)
-   No change.
+    1. EMPLOYEE APP  (#E, #RM)
+       No change.
 
-2. ADMIN WEBSITE  (#A, #perm)
-   No change. (If tax slabs overlap, payroll / tax screens now show the 400 message
-   "Income tax slabs for 2026-27 (new regime) overlap ..." — display it like any other error.)
+    2. ADMIN WEBSITE  (#A, #perm)
+       No change. (If tax slabs overlap, payroll / tax screens now show the 400 message
+       "Income tax slabs for 2026-27 (new regime) overlap ..." — display it like any other error.)
 
-3. SUPER ADMIN CONSOLE  (#SU)
-   No change.
+    3. SUPER ADMIN CONSOLE  (#SU)
+       No change.
 
-4. PUBLIC / KIOSK  (#PUB, #KIOSK)
-   No change.
+    4. PUBLIC / KIOSK  (#PUB, #KIOSK)
+       No change.
 
 
 BATCH 50 — Company status: deactivate / close requests, super admin review, suspend / reactivate
 
-   1. EMPLOYEE APP  (#E, #RM)
-      CHANGED accounts/login/          403 when the company is suspended / closed (not for its owner):
-                                       "Your company account is deactivated|closed. Contact your administrator."
-                                       + data.organization_status {id, name, status} -> show on the sign-in screen
-      CHANGED accounts/refresh-token/  403 in the same case -> sign out
-      CHANGED any company endpoint     403 + data.organization_status (was 404 "No active organization membership")
-                                       -> sign out with the message
-      CHANGED accounts/my-profile/     + organization_status {id, name, status ACTIVE|SUSPENDED|CLOSED, reason,
-                                       changed_at, is_owner, message, open_request}
-      New notification: ORGANIZATION_REACTIVATED
-      Details: accounts/employee.txt, accounts/ui_guide.txt (batch 50)
-   
-   2. ADMIN WEBSITE  (#A, #perm)   — owner only
-      NEW     accounts/organization/status/                 status card, impact, open request, history, can_request
-      NEW     accounts/organization/status-request/         {request_type DEACTIVATE|CLOSE|REACTIVATE, reason,
-                                                             effective_date?, document?} (multipart for the document)
-      NEW     accounts/organization/status-request/cancel/  {request_id}
-      CHANGED accounts/organization/deactivate/            now needs reason; sends a request (201), does not switch off
-      CHANGED accounts/organization/update/                is_active / status can no longer be changed (read-only)
-      CHANGED organization rows                            + status, status_reason, status_changed_at
-      Owner signed in while stopped: show the "Company suspended / closed" page + "Request reactivation"
-      New notifications: ORGANIZATION_REQUEST_REVIEWED, ORGANIZATION_STATUS_CHANGED
-      Details: accounts/admin.txt, accounts/ui_guide.txt (batch 50)
-   
-   3. SUPER ADMIN CONSOLE  (#SU)
-      NEW     accounts/organization/su/status-requests/          queue (filters, page)
-      NEW     accounts/organization/su/status-requests/review/   {request_id, approve, review_note}
-      NEW     accounts/organization/su/set-status/               {organization_id, status, reason}
-      NEW     accounts/organization/su/status-history/           {organization_id}
-      CHANGED accounts/organization/list/    {status: ACTIVE|SUSPENDED|CLOSED|ALL, q?} for the super admin
-      CHANGED accounts/organization/detail/  super admin can open suspended / closed companies
-      New notification: ORGANIZATION_STATUS_REQUESTED
-      Details: accounts/super-admin.txt (batch 50)
-   
-   4. PUBLIC / KIOSK  (#PUB, #KIOSK)
-      No change.
+    1. EMPLOYEE APP  (#E, #RM)
+       CHANGED accounts/login/          403 when the company is suspended / closed (not for its owner):
+                                        "Your company account is deactivated|closed. Contact your administrator."
+                                        + data.organization_status {id, name, status} -> show on the sign-in screen
+       CHANGED accounts/refresh-token/  403 in the same case -> sign out
+       CHANGED any company endpoint     403 + data.organization_status (was 404 "No active organization membership")
+                                        -> sign out with the message
+       CHANGED accounts/my-profile/     + organization_status {id, name, status ACTIVE|SUSPENDED|CLOSED, reason,
+                                        changed_at, is_owner, message, open_request}
+       New notification: ORGANIZATION_REACTIVATED
+       Details: accounts/employee.txt, accounts/ui_guide.txt (batch 50)
+
+    2. ADMIN WEBSITE  (#A, #perm)   — owner only
+       NEW     accounts/organization/status/                 status card, impact, open request, history, can_request
+       NEW     accounts/organization/status-request/         {request_type DEACTIVATE|CLOSE|REACTIVATE, reason,
+                                                              effective_date?, document?} (multipart for the document)
+       NEW     accounts/organization/status-request/cancel/  {request_id}
+       CHANGED accounts/organization/deactivate/            now needs reason; sends a request (201), does not switch off
+       CHANGED accounts/organization/update/                is_active / status can no longer be changed (read-only)
+       CHANGED organization rows                            + status, status_reason, status_changed_at
+       Owner signed in while stopped: show the "Company suspended / closed" page + "Request reactivation"
+       New notifications: ORGANIZATION_REQUEST_REVIEWED, ORGANIZATION_STATUS_CHANGED
+       Details: accounts/admin.txt, accounts/ui_guide.txt (batch 50)
+
+    3. SUPER ADMIN CONSOLE  (#SU)
+       NEW     accounts/organization/su/status-requests/          queue (filters, page)
+       NEW     accounts/organization/su/status-requests/review/   {request_id, approve, review_note}
+       NEW     accounts/organization/su/set-status/               {organization_id, status, reason}
+       NEW     accounts/organization/su/status-history/           {organization_id}
+       CHANGED accounts/organization/list/    {status: ACTIVE|SUSPENDED|CLOSED|ALL, q?} for the super admin
+       CHANGED accounts/organization/detail/  super admin can open suspended / closed companies
+       New notification: ORGANIZATION_STATUS_REQUESTED
+       Details: accounts/super-admin.txt (batch 50)
+
+    4. PUBLIC / KIOSK  (#PUB, #KIOSK)
+       No change.
 
 
 BATCH 51 — FRONTEND CHANGES (codes, old staff number, login emails, imports)
-   All additive; no existing key removed or renamed. Codes now come without hyphens (old ones keep theirs).
-   
-   ================================================================================
-   1. EMPLOYEE APP (#E, #RM)
-   ================================================================================
-   - login/ user + password_is_temporary; accounts/my-profile/ + password_is_temporary.
-     true -> show a dismissible tip/banner "You are using a temporary password - set your own" -> Change password.
-     Do NOT force the change. It turns false after change-password/ (refresh my-profile after success).
-   - Username is now the employee code in capitals (e.g. QS001); sign-in ignores case. Login hint: "Username
-     or email".
-   - employees my-profile + old_staff_number (show under employee code when not empty).
-   - Codes shown as they come (QS001, EXP260001, TKT260003 ...). Don't format or add hyphens.
-   
-   ================================================================================
-   2. ADMIN WEBSITE (#A, perm)
-   ================================================================================
-   Employees
-   - Create form: no employee code field (automatic). Add "Old staff number" (optional, max 30, unique;
-     400 errors.old_staff_number "Another employee already has this number."). Same field on edit.
-   - List: optional column "Old staff no."; search finds codes / old staff numbers with or without hyphens.
-   - Detail: login_status {has_login, username, email_sent_at, password_is_temporary, last_login}
-     -> box "Login QS001 - email sent <date> - temporary password still in use".
-     Button "Resend login email": POST employees/resend-login/ {employee_id}  (perm employee.create_user;
-     confirm first: "A new temporary password and link will be emailed. The old ones stop working.")
-   - Create also 400 now for employment_end_date before joining_date and VPF outside 0-88 (were checked on edit only).
-   Imports (new)  — base /imports/, see app/data_import/admin.txt + ui_guide.txt
-   - templates/ {kind EMPLOYEES|LEAVE_BALANCES|SALARY} -> xlsx
-   - preview/ multipart {kind, file, create_logins?} -> job with errors / sample
-   - confirm/ {job_id}, cancel/ {job_id}, list/ {kind?, status?, page?}, detail/ {job_id}, result-file/ {job_id} -> xlsx
-   - Entry points: Employees "Import employees" (perm employee.update; "create logins" checkbox needs
-     employee.create_user), Leave "Import opening balances" (settings.manage), Payroll "Import salaries"
-     (salary.assign), Settings "Import history". Bell: IMPORT_FINISHED (reference_type "import_job").
-   Platform ticket
-   - Category list + COMPANY_SETTINGS "Company settings" (from the categories response): used to ask the
-     super admin to change the company letters.
-   Notifications (new codes): TEMP_PASSWORD_REMINDER, EMPLOYEE_CODE_CHANGED, IMPORT_FINISHED.
-   
-   ================================================================================
-   3. SUPER ADMIN (#SU)
-   ================================================================================
-   - organization/create/ + code_letters (2-4 letters, optional; suggested from the name if empty).
-     400 errors.code_letters. Response + code_prefix; organization_code = letters + YYMMDD (e.g. QS261023).
-   - POST organization/su/code-check/ {letters, organization_id?} or {name}
-     -> {letters, available, reason, suggestion}   (check while typing; "Use suggestion" link)
-   - POST organization/su/set-code/ {organization_id, letters, confirm?}
-     preview -> {old_letters, letters, organization_code, employees_keeping_old_codes, warning}; confirm true applies.
-   - POST organization/su/renumber-employees/ {organization_id, confirm?}
-     preview -> {employees [{id, name, old_code, new_code}], count}; confirm true applies.
-     400 after the company's first finalised payroll (show the message, hide the button).
-   - Company page: show code_prefix with "Change letters" and "Renumber employees" actions.
-   - Platform tickets: category COMPANY_SETTINGS in filters.
-   
-   ================================================================================
-   4. PUBLIC / KIOSK (#PUB, #KIOSK)
-   ================================================================================
-   - GET/POST /accounts/set-password/<token>/ — server-rendered page from the welcome email (company logo,
-     new password + confirm). Not used by the apps; nothing to build. Link is one-use, 72 hours.
+    All additive; no existing key removed or renamed. Codes now come without hyphens (old ones keep theirs).
+
+    ================================================================================
+    1. EMPLOYEE APP (#E, #RM)
+    ================================================================================
+    - login/ user + password_is_temporary; accounts/my-profile/ + password_is_temporary.
+      true -> show a dismissible tip/banner "You are using a temporary password - set your own" -> Change password.
+      Do NOT force the change. It turns false after change-password/ (refresh my-profile after success).
+    - Username is now the employee code in capitals (e.g. QS001); sign-in ignores case. Login hint: "Username
+      or email".
+    - employees my-profile + old_staff_number (show under employee code when not empty).
+    - Codes shown as they come (QS001, EXP260001, TKT260003 ...). Don't format or add hyphens.
+
+    ================================================================================
+    2. ADMIN WEBSITE (#A, perm)
+    ================================================================================
+    Employees
+    - Create form: no employee code field (automatic). Add "Old staff number" (optional, max 30, unique;
+      400 errors.old_staff_number "Another employee already has this number."). Same field on edit.
+    - List: optional column "Old staff no."; search finds codes / old staff numbers with or without hyphens.
+    - Detail: login_status {has_login, username, email_sent_at, password_is_temporary, last_login}
+      -> box "Login QS001 - email sent <date> - temporary password still in use".
+      Button "Resend login email": POST employees/resend-login/ {employee_id}  (perm employee.create_user;
+      confirm first: "A new temporary password and link will be emailed. The old ones stop working.")
+    - Create also 400 now for employment_end_date before joining_date and VPF outside 0-88 (were checked on edit only).
+    Imports (new)  — base /imports/, see app/data_import/admin.txt + ui_guide.txt
+    - templates/ {kind EMPLOYEES|LEAVE_BALANCES|SALARY} -> xlsx
+    - preview/ multipart {kind, file, create_logins?} -> job with errors / sample
+    - confirm/ {job_id}, cancel/ {job_id}, list/ {kind?, status?, page?}, detail/ {job_id}, result-file/ {job_id} -> xlsx
+    - Entry points: Employees "Import employees" (perm employee.update; "create logins" checkbox needs
+      employee.create_user), Leave "Import opening balances" (settings.manage), Payroll "Import salaries"
+      (salary.assign), Settings "Import history". Bell: IMPORT_FINISHED (reference_type "import_job").
+    Platform ticket
+    - Category list + COMPANY_SETTINGS "Company settings" (from the categories response): used to ask the
+      super admin to change the company letters.
+    Notifications (new codes): TEMP_PASSWORD_REMINDER, EMPLOYEE_CODE_CHANGED, IMPORT_FINISHED.
+
+    ================================================================================
+    3. SUPER ADMIN (#SU)
+    ================================================================================
+    - organization/create/ + code_letters (2-4 letters, optional; suggested from the name if empty).
+      400 errors.code_letters. Response + code_prefix; organization_code = letters + YYMMDD (e.g. QS261023).
+    - POST organization/su/code-check/ {letters, organization_id?} or {name}
+      -> {letters, available, reason, suggestion}   (check while typing; "Use suggestion" link)
+    - POST organization/su/set-code/ {organization_id, letters, confirm?}
+      preview -> {old_letters, letters, organization_code, employees_keeping_old_codes, warning}; confirm true applies.
+    - POST organization/su/renumber-employees/ {organization_id, confirm?}
+      preview -> {employees [{id, name, old_code, new_code}], count}; confirm true applies.
+      400 after the company's first finalised payroll (show the message, hide the button).
+    - Company page: show code_prefix with "Change letters" and "Renumber employees" actions.
+    - Platform tickets: category COMPANY_SETTINGS in filters.
+
+    ================================================================================
+    4. PUBLIC / KIOSK (#PUB, #KIOSK)
+    ================================================================================
+    - GET/POST /accounts/set-password/<token>/ — server-rendered page from the welcome email (company logo,
+      new password + confirm). Not used by the apps; nothing to build. Link is one-use, 72 hours.
 
 
 BATCH 52 — FRONTEND CHANGES (colleague search, company defaults, platform setup, renumber, list safety cap, PT gender)
-   All additive; no existing key removed or renamed.
-   
-   ================================================================================
-   1. EMPLOYEE APP (#E, #RM)
-   ================================================================================
-   - NEW POST employees/colleagues/  {search? (2+ letters), department_id?, page?, page_size? (max 20)}
-     -> data [{id, employee_code, name, designation, department, profile_photo}] + pagination
-     Use it for the kudos "Give to" picker (engagement recognition/give/ to_employee_id = the picked id): type-ahead after 2 letters,
-     ~300 ms debounce, optional department filter. Anyone can thank anyone in the company now.
-     400 when search has 1 letter or neither search nor department_id is sent.
-   - my/payslips, my-attendance, applications/my (leave), reimbursements/my, ticket/my-tickets, announcements/my,
-     task/my-tasks: optional page / page_size. Without page nothing changes unless there are more than 500 rows; then
-     only 500 come back with "pagination": {..., "truncated": true}. Prefer sending a date range / page.
-   
-   ================================================================================
-   2. ADMIN WEBSITE (#A, perm)
-   ================================================================================
-   - A new company already has (nothing for the admin to create first):
-       shift "General" 09:00-18:00 + Sunday off; leave types CL 12 / SL 6 / EL 15; helpdesk categories IT / HR /
-       Payroll / Admin; asset categories Laptop / Mobile / ID card / Other; work log categories Development /
-       Meeting / Support / Other; salary structures "Standard" and "Consolidated".
-     Screens just show them; empty-state texts ("create your first shift ...") will rarely appear for new companies.
-   - Lists with optional page / page_size + 500-row safety cap (see 1): attendance corrections/list,
-     shift-assignments/list; payroll records/list, payments/list, assignments/list, runs/list; leave
-     transactions/list, balances/list; recruitment applicant/list; projects list, task/list, team-allocation/list;
-     clients list; vendors list; payments project/payment-list; communications announcements/list; social_media
-     publications/list. If response.pagination.truncated is true, show "Showing the first 500 - narrow the filters"
-     or switch the table to paging (page, page_size, pagination.total_pages).
-   - statutory/effective/ pt_slabs rows + "gender" ("" everyone, MALE, FEMALE): show it in the PT table.
-   
-   ================================================================================
-   3. SUPER ADMIN (#SU)
-   ================================================================================
-   - NEW POST accounts/organization/su/apply-defaults/  {organization_id, starter_data?, confirm?}
-     preview without confirm -> {settings: [...], starter_data: [...] | null, applied}. Company page button
-     "Apply defaults" (checkbox "include starter data"), preview list, then confirm.
-   - NEW POST accounts/platform/setup/status/  {fix_outdated?} -> {items: [{key, label, status, detail, added}],
-     to_add, warnings}. status: ok | missing | added | warning | info.
-   - NEW POST accounts/platform/setup/run/  {confirm?, fix_outdated?} -> same shape + added.
-     "Platform setup" page: checklist (badges), "Fill in missing" (confirm true), "Update PF ceiling"
-     (confirm + fix_outdated) when statutory_rates is a warning. Safe to press again; press after each deploy.
-   - NEW POST accounts/platform/renumber/  {tables? all | location | platform, confirm?}
-     -> {tables: [{table, rows, max_id, ids_changing}], references: [{table, column, rows}], changes, applied}.
-     #DEV: only for your PC before exporting (403 when DEBUG is off); renumbers only the 7 export tables.
-   - statutory-slabs create / update / list: new field "gender" ("" default, MALE, FEMALE) - a select in the PT slab
-     form ("Everyone / Men / Women").
-   - organization/list, user/list, database/backup/list: optional page / page_size + 500-row cap.
-   
-   ================================================================================
-   4. PUBLIC / KIOSK (#PUB, #KIOSK)
-   ================================================================================
-   - No changes.
+    All additive; no existing key removed or renamed.
+
+    ================================================================================
+    1. EMPLOYEE APP (#E, #RM)
+    ================================================================================
+    - NEW POST employees/colleagues/  {search? (2+ letters), department_id?, page?, page_size? (max 20)}
+      -> data [{id, employee_code, name, designation, department, profile_photo}] + pagination
+      Use it for the kudos "Give to" picker (engagement recognition/give/ to_employee_id = the picked id): type-ahead after 2 letters,
+      ~300 ms debounce, optional department filter. Anyone can thank anyone in the company now.
+      400 when search has 1 letter or neither search nor department_id is sent.
+    - my/payslips, my-attendance, applications/my (leave), reimbursements/my, ticket/my-tickets, announcements/my,
+      task/my-tasks: optional page / page_size. Without page nothing changes unless there are more than 500 rows; then
+      only 500 come back with "pagination": {..., "truncated": true}. Prefer sending a date range / page.
+
+    ================================================================================
+    2. ADMIN WEBSITE (#A, perm)
+    ================================================================================
+    - A new company already has (nothing for the admin to create first):
+        shift "General" 09:00-18:00 + Sunday off; leave types CL 12 / SL 6 / EL 15; helpdesk categories IT / HR /
+        Payroll / Admin; asset categories Laptop / Mobile / ID card / Other; work log categories Development /
+        Meeting / Support / Other; salary structures "Standard" and "Consolidated".
+      Screens just show them; empty-state texts ("create your first shift ...") will rarely appear for new companies.
+    - Lists with optional page / page_size + 500-row safety cap (see 1): attendance corrections/list,
+      shift-assignments/list; payroll records/list, payments/list, assignments/list, runs/list; leave
+      transactions/list, balances/list; recruitment applicant/list; projects list, task/list, team-allocation/list;
+      clients list; vendors list; payments project/payment-list; communications announcements/list; social_media
+      publications/list. If response.pagination.truncated is true, show "Showing the first 500 - narrow the filters"
+      or switch the table to paging (page, page_size, pagination.total_pages).
+    - statutory/effective/ pt_slabs rows + "gender" ("" everyone, MALE, FEMALE): show it in the PT table.
+
+    ================================================================================
+    3. SUPER ADMIN (#SU)
+    ================================================================================
+    - NEW POST accounts/organization/su/apply-defaults/  {organization_id, starter_data?, confirm?}
+      preview without confirm -> {settings: [...], starter_data: [...] | null, applied}. Company page button
+      "Apply defaults" (checkbox "include starter data"), preview list, then confirm.
+    - NEW POST accounts/platform/setup/status/  {fix_outdated?} -> {items: [{key, label, status, detail, added}],
+      to_add, warnings}. status: ok | missing | added | warning | info.
+    - NEW POST accounts/platform/setup/run/  {confirm?, fix_outdated?} -> same shape + added.
+      "Platform setup" page: checklist (badges), "Fill in missing" (confirm true), "Update PF ceiling"
+      (confirm + fix_outdated) when statutory_rates is a warning. Safe to press again; press after each deploy.
+    - NEW POST accounts/platform/renumber/  {tables? all | location | platform, confirm?}
+      -> {tables: [{table, rows, max_id, ids_changing}], references: [{table, column, rows}], changes, applied}.
+      #DEV: only for your PC before exporting (403 when DEBUG is off); renumbers only the 7 export tables.
+    - statutory-slabs create / update / list: new field "gender" ("" default, MALE, FEMALE) - a select in the PT slab
+      form ("Everyone / Men / Women").
+    - organization/list, user/list, database/backup/list: optional page / page_size + 500-row cap.
+
+    ================================================================================
+    4. PUBLIC / KIOSK (#PUB, #KIOSK)
+    ================================================================================
+    - No changes.
 
 
 BATCH 52d — FRONTEND CHANGES (platform accounts: security + reactivate)
-   ================================================================================
-   1. EMPLOYEE APP (#E, #RM)
-   ================================================================================
-   - No changes. (If the app ever called accounts/user/... or accounts/role/..., it now gets 403: use
-     accounts/my-profile/ for the signed-in person.)
-
-   ================================================================================
-   2. ADMIN WEBSITE (#A, perm)
-   ================================================================================
-   - accounts/user/list/, user/detail/, user/update/, user/deactivate/, role/... and register/ now answer 403 for
-     company admins (they are platform super admin tools). Employees are managed with employees/... as before
-     (employees/list inactive_only, employees/reactivate/). Remove any call to the accounts/user or role endpoints.
-
-   ================================================================================
-   3. SUPER ADMIN (#SU)
-   ================================================================================
-   - accounts/user/list/ + {status: "ACTIVE" (default) | "INACTIVE" | "ALL", search?}: add a status filter
-     (Active / Inactive / All) and a search box to the accounts screen; inactive rows show an "Inactive" badge.
-   - NEW POST accounts/user/reactivate/ {id, reason?}: "Reactivate" button on inactive accounts (optional reason).
-     Show the 400 message as is: it explains when to reactivate the employee (company side) or the company first.
-   - accounts/user/deactivate/: new 400 messages "You cannot deactivate your own account." and "This is the last
-     active super admin ...". Confirm text: "The person is signed out everywhere and cannot sign in until reactivated."
-   - accounts/register/ now needs the super admin's token (it was public).
-
-   ================================================================================
-   4. PUBLIC / KIOSK (#PUB, #KIOSK)
-   ================================================================================
-   - register/ is no longer public: any public sign-up page that used it stops working (company owners are created
-     by the super admin; employees through employees/create-user/).
+    ================================================================================
+    1. EMPLOYEE APP (#E, #RM)
+    ================================================================================
+    - No changes. (If the app ever called accounts/user/... or accounts/role/..., it now gets 403: use
+      accounts/my-profile/ for the signed-in person.) 
+    ================================================================================
+    2. ADMIN WEBSITE (#A, perm)
+    ================================================================================
+    - accounts/user/list/, user/detail/, user/update/, user/deactivate/, role/... and register/ now answer 403 for
+      company admins (they are platform super admin tools). Employees are managed with employees/... as before
+      (employees/list inactive_only, employees/reactivate/). Remove any call to the accounts/user or role endpoints.  
+    ================================================================================
+    3. SUPER ADMIN (#SU)
+    ================================================================================
+    - accounts/user/list/ + {status: "ACTIVE" (default) | "INACTIVE" | "ALL", search?}: add a status filter
+      (Active / Inactive / All) and a search box to the accounts screen; inactive rows show an "Inactive" badge.
+    - NEW POST accounts/user/reactivate/ {id, reason?}: "Reactivate" button on inactive accounts (optional reason).
+      Show the 400 message as is: it explains when to reactivate the employee (company side) or the company first.
+    - accounts/user/deactivate/: new 400 messages "You cannot deactivate your own account." and "This is the last
+      active super admin ...". Confirm text: "The person is signed out everywhere and cannot sign in until reactivated."
+    - accounts/register/ now needs the super admin's token (it was public). 
+    ================================================================================
+    4. PUBLIC / KIOSK (#PUB, #KIOSK)
+    ================================================================================
+    - register/ is no longer public: any public sign-up page that used it stops working (company owners are created
+      by the super admin; employees through employees/create-user/).
 
 
 BATCH 53 — FRONTEND CHANGES (gap fixes + bulk tools)
-   All changes are additive: existing calls and response keys keep working.
-
-   ================================================================================
-   1. EMPLOYEE APP (#E, #RM)
-   ================================================================================
-   - Reporting managers (no access role): gatepass/list/ + detail/ and worklog/list/ + detail/ now return
-     actions.can_review = true for their team's items at their step, and gatepass/list/ {awaiting_me: true}
-     works for them. Show Approve / Reject (Verify / Return) from actions.can_review; remove any app-side
-     workaround that guessed it.
-   - attendance corrections rows: + paired_correction_id (only on a missed-day request). Show the pair as one item.
-
-   ================================================================================
-   2. ADMIN WEBSITE (#A, perm)
-   ================================================================================
-   Fixes
-   - employees/update/ now saves probation_end_date (before probation starts only). On probation the field is
-     read-only: use Extend / Confirm. 400 errors.probation_end_date otherwise.
-   - clients/update/, projects/update/, expenses/update/, expenses/recurring/entries/update/,
-     payments/project/payment-update/, communications/announcements/update/ accept JSON. remove_document_ids /
-     delete_document_ids / remove_attachment_ids may be a JSON list. The app-side workaround can be removed.
-   - Gate passes / work diary: see 1. (reporting managers get can_review).
-   - Imports (employees): mobile is required and must be 10 digits (+91 / spaces removed). Errors per row as before.
-   - attendance corrections: paired_correction_id on both halves of a missed-day request (key absent otherwise);
-     the app no longer needs to match pairs itself.
-   - Payroll accounting journal / export: LOP is no longer posted to Salary Adjustments / Other deductions.
-   NEW
-   - employees/bulk-transfer/ {employee_ids, designation_id? department_id? branch_id? reports_to_id?
-     access_role_id? event_type? effective_date? note? apply?}: preview first (apply false), then apply.
-     rows[].status READY / CHANGED / NO_CHANGE / ERROR (+ changes, errors).
-   - employees/manager-handover/ {from_employee_id, to_employee_id, employee_ids?, note?, apply?}: preview shows
-     rows + pending_requests {label: n}; apply moves them.
-   - employees/deactivate/ + data.direct_reports {count, employees, pending_requests, pending_total} and
-     exits/detail/ + direct_reports: show "N people report to X" with a "Hand over team" button.
-   - employees/bulk-create-logins/ {employee_ids | all_without_login, apply?} and
-     employees/bulk-resend-login/ {employee_ids | not_signed_in}: multi-select actions on the Employees list.
-   - employees/export/ {status? ACTIVE|INACTIVE|ALL, department_id?, branch_id?, designation_id?} -> xlsx download.
-   - projects/team-allocation/bulk-create/ {project, employee_ids, project_role?, allocation_percentage?,
-     start_date?, end_date?, notes?}: "Add people" with multi-select on the project team.
-   - assets/asset/bulk-assign/ JSON {items: [{asset_id, employee_id, condition?, note?}], assigned_on?} and
-     assets/asset/bulk-return/ {asset_ids | employee_id, returned_on?, condition?, note?, status_after?}.
-   - engagement/surveys/admin-detail/ {survey_id}: load a survey (drafts too) for the edit / view page:
-     questions, audience names, audience_size, responses, response_rate, can_edit.
-   - recruitment/applicant/detail/ + preboarding_sent_at, preboarding_submitted_at, preboarding_status
-     (NOT_SENT | SENT | SUBMITTED): show the pre-joining link status.
-   - accounts/organization/assign-user/ (owner): {organization_id, email | mobile, role_id?} — "Add existing
-     login" by email or mobile; role defaults to Employee. (Fixes the "no user list" gap.)
-
-   ================================================================================
-   3. SUPER ADMIN (#SU)
-   ================================================================================
-   - NEW accounts/user/lookup/ {email | mobile | username}: "Find a login" box; shows companies (owner flag,
-     company status) and employee records.
-   - NEW accounts/organization/su/owner-login/ {organization_id}: "Send owner new sign-in details" on the
-     company page (temporary password + link emailed; owner signed out everywhere).
-   - accounts/organization/assign-user/ also takes email / mobile instead of user_id; role_id optional.
-
-   ================================================================================
-   4. PUBLIC / KIOSK (#PUB, #KIOSK)
-   ================================================================================
-   - No changes.
+    All changes are additive: existing calls and response keys keep working.  
+    ================================================================================
+    1. EMPLOYEE APP (#E, #RM)
+    ================================================================================
+    - Reporting managers (no access role): gatepass/list/ + detail/ and worklog/list/ + detail/ now return
+      actions.can_review = true for their team's items at their step, and gatepass/list/ {awaiting_me: true}
+      works for them. Show Approve / Reject (Verify / Return) from actions.can_review; remove any app-side
+      workaround that guessed it.
+    - attendance corrections rows: + paired_correction_id (only on a missed-day request). Show the pair as one item.  
+    ================================================================================
+    2. ADMIN WEBSITE (#A, perm)
+    ================================================================================
+    Fixes
+    - employees/update/ now saves probation_end_date (before probation starts only). On probation the field is
+      read-only: use Extend / Confirm. 400 errors.probation_end_date otherwise.
+    - clients/update/, projects/update/, expenses/update/, expenses/recurring/entries/update/,
+      payments/project/payment-update/, communications/announcements/update/ accept JSON. remove_document_ids /
+      delete_document_ids / remove_attachment_ids may be a JSON list. The app-side workaround can be removed.
+    - Gate passes / work diary: see 1. (reporting managers get can_review).
+    - Imports (employees): mobile is required and must be 10 digits (+91 / spaces removed). Errors per row as before.
+    - attendance corrections: paired_correction_id on both halves of a missed-day request (key absent otherwise);
+      the app no longer needs to match pairs itself.
+    - Payroll accounting journal / export: LOP is no longer posted to Salary Adjustments / Other deductions.
+    NEW
+    - employees/bulk-transfer/ {employee_ids, designation_id? department_id? branch_id? reports_to_id?
+      access_role_id? event_type? effective_date? note? apply?}: preview first (apply false), then apply.
+      rows[].status READY / CHANGED / NO_CHANGE / ERROR (+ changes, errors).
+    - employees/manager-handover/ {from_employee_id, to_employee_id, employee_ids?, note?, apply?}: preview shows
+      rows + pending_requests {label: n}; apply moves them.
+    - employees/deactivate/ + data.direct_reports {count, employees, pending_requests, pending_total} and
+      exits/detail/ + direct_reports: show "N people report to X" with a "Hand over team" button.
+    - employees/bulk-create-logins/ {employee_ids | all_without_login, apply?} and
+      employees/bulk-resend-login/ {employee_ids | not_signed_in}: multi-select actions on the Employees list.
+    - employees/export/ {status? ACTIVE|INACTIVE|ALL, department_id?, branch_id?, designation_id?} -> xlsx download.
+    - projects/team-allocation/bulk-create/ {project, employee_ids, project_role?, allocation_percentage?,
+      start_date?, end_date?, notes?}: "Add people" with multi-select on the project team.
+    - assets/asset/bulk-assign/ JSON {items: [{asset_id, employee_id, condition?, note?}], assigned_on?} and
+      assets/asset/bulk-return/ {asset_ids | employee_id, returned_on?, condition?, note?, status_after?}.
+    - engagement/surveys/admin-detail/ {survey_id}: load a survey (drafts too) for the edit / view page:
+      questions, audience names, audience_size, responses, response_rate, can_edit.
+    - recruitment/applicant/detail/ + preboarding_sent_at, preboarding_submitted_at, preboarding_status
+      (NOT_SENT | SENT | SUBMITTED): show the pre-joining link status.
+    - accounts/organization/assign-user/ (owner): {organization_id, email | mobile, role_id?} — "Add existing
+      login" by email or mobile; role defaults to Employee. (Fixes the "no user list" gap.) 
+    ================================================================================
+    3. SUPER ADMIN (#SU)
+    ================================================================================
+    - NEW accounts/user/lookup/ {email | mobile | username}: "Find a login" box; shows companies (owner flag,
+      company status) and employee records.
+    - NEW accounts/organization/su/owner-login/ {organization_id}: "Send owner new sign-in details" on the
+      company page (temporary password + link emailed; owner signed out everywhere).
+    - accounts/organization/assign-user/ also takes email / mobile instead of user_id; role_id optional.  
+    ================================================================================
+    4. PUBLIC / KIOSK (#PUB, #KIOSK)
+    ================================================================================
+    - No changes.
 
 
 BATCH 54 — FRONTEND CHANGES (plans, module lock, limits, trial, storage)
-Additive. Companies without a plan behave exactly as before (has_plan false, every module on).
+    Additive. Companies without a plan behave exactly as before (has_plan false, every module on).
 
-================================================================================
-1. EMPLOYEE APP (#E, #RM)
-================================================================================
-- accounts/my-profile/ + plan_access {has_plan, plan, status, read_only, modules [codes], trial_days_left,
-  trial_ends_on, grace_ends_on}. Also POST subscriptions/my-access/ (same block).
-  Hide screens whose module code is not in modules (attendance, leave, payroll, payroll_extras = income tax /
-  loans / bonus, expenses, assets, helpdesk, gatepass, visitors, worklog, recruitment, performance, engagement,
-  exits, projects).
-- Any 403 with data.reason MODULE_NOT_IN_PLAN or READ_ONLY: show body.message as is (no retry).
-  Punching, My payslips and other views keep working when the company is read-only.
+    ================================================================================
+    1. EMPLOYEE APP (#E, #RM)
+    ================================================================================
+    - accounts/my-profile/ + plan_access {has_plan, plan, status, read_only, modules [codes], trial_days_left,
+      trial_ends_on, grace_ends_on}. Also POST subscriptions/my-access/ (same block).
+      Hide screens whose module code is not in modules (attendance, leave, payroll, payroll_extras = income tax /
+      loans / bonus, expenses, assets, helpdesk, gatepass, visitors, worklog, recruitment, performance, engagement,
+      exits, projects).
+    - Any 403 with data.reason MODULE_NOT_IN_PLAN or READ_ONLY: show body.message as is (no retry).
+      Punching, My payslips and other views keep working when the company is read-only.
 
-================================================================================
-2. ADMIN WEBSITE (#A, perm)
-================================================================================
-- Menu: hide modules not in my-profile.plan_access.modules (core always shown).
-- NEW Admin -> Plan & billing (perm settings.manage; owner always):
-  subscriptions/my-plan/ (plan card, status, trial days / renewal date, modules with source PLAN / ADDED /
-  REMOVED / NOT_IN_PLAN, employees active vs limit, storage used vs quota, extras added),
-  subscriptions/plans/compare/ (side by side, current marked), subscriptions/history/,
-  subscriptions/request-change/ {plan_id?, modules?, employee_limit?, note?} = "Request upgrade" button.
-- NEW Admin -> Storage: subscriptions/storage/summary/ (bar + level OK / WARNING / FULL),
-  storage/breakdown/ (by type), storage/largest-files/ {category?}, storage/history/ (monthly).
-- Banners from plan_access: TRIAL "N days left", PAST_DUE "renewal date passed — read-only on <grace_ends_on>",
-  read_only "Company is read-only".
-- 403 handling (all screens): data.reason
-    MODULE_NOT_IN_PLAN -> "Not in your plan" page + Request upgrade
-    READ_ONLY          -> toast with message; disable save buttons when plan_access.read_only
-    EMPLOYEE_LIMIT     -> dialog (employees/create, employees/reactivate, applicant convert) + Request upgrade
-- imports preview (EMPLOYEES) + plan_limit {limit, active, room, over_by}: warn "only N more can be added".
+    ================================================================================
+    2. ADMIN WEBSITE (#A, perm)
+    ================================================================================
+    - Menu: hide modules not in my-profile.plan_access.modules (core always shown).
+    - NEW Admin -> Plan & billing (perm settings.manage; owner always):
+      subscriptions/my-plan/ (plan card, status, trial days / renewal date, modules with source PLAN / ADDED /
+      REMOVED / NOT_IN_PLAN, employees active vs limit, storage used vs quota, extras added),
+      subscriptions/plans/compare/ (side by side, current marked), subscriptions/history/,
+      subscriptions/request-change/ {plan_id?, modules?, employee_limit?, note?} = "Request upgrade" button.
+    - NEW Admin -> Storage: subscriptions/storage/summary/ (bar + level OK / WARNING / FULL),
+      storage/breakdown/ (by type), storage/largest-files/ {category?}, storage/history/ (monthly).
+    - Banners from plan_access: TRIAL "N days left", PAST_DUE "renewal date passed — read-only on <grace_ends_on>",
+      read_only "Company is read-only".
+    - 403 handling (all screens): data.reason
+        MODULE_NOT_IN_PLAN -> "Not in your plan" page + Request upgrade
+        READ_ONLY          -> toast with message; disable save buttons when plan_access.read_only
+        EMPLOYEE_LIMIT     -> dialog (employees/create, employees/reactivate, applicant convert) + Request upgrade
+    - imports preview (EMPLOYEES) + plan_limit {limit, active, room, over_by}: warn "only N more can be added".
 
-================================================================================
-3. SUPER ADMIN (#SU)
-================================================================================
-- NEW Plans screen: subscriptions/su/plans/list/, su/plans/save/ (modules from su/modules/), su/plans/set-active/.
-- NEW Plan defaults: subscriptions/su/settings/ (default trial plan, trial on/off, trial days, grace days,
-  reminder days).
-- NEW Companies (plans): su/companies/list/ {status?, plan_id?, search?, trial_ending_days?} and company page
-  su/company/detail/ with buttons Assign plan (su/company/assign-plan/), Extend trial (su/company/extend-trial/),
-  Set status / mark paid (su/company/set-status/ ACTIVE + period_end), Overrides (su/overrides/add/ with
-  kind / module / value / ends_on / reason, su/overrides/remove/ with reason), History, Storage
-  (su/company/storage/).
-- NEW Dashboard cards: su/dashboard/ (by status, by plan, trials ending, over limits).
-- accounts/platform/setup/status + run: new item "plans".
+    ================================================================================
+    3. SUPER ADMIN (#SU)
+    ================================================================================
+    - NEW Plans screen: subscriptions/su/plans/list/, su/plans/save/ (modules from su/modules/), su/plans/set-active/.
+    - NEW Plan defaults: subscriptions/su/settings/ (default trial plan, trial on/off, trial days, grace days,
+      reminder days).
+    - NEW Companies (plans): su/companies/list/ {status?, plan_id?, search?, trial_ending_days?} and company page
+      su/company/detail/ with buttons Assign plan (su/company/assign-plan/), Extend trial (su/company/extend-trial/),
+      Set status / mark paid (su/company/set-status/ ACTIVE + period_end), Overrides (su/overrides/add/ with
+      kind / module / value / ends_on / reason, su/overrides/remove/ with reason), History, Storage
+      (su/company/storage/).
+    - NEW Dashboard cards: su/dashboard/ (by status, by plan, trials ending, over limits).
+    - accounts/platform/setup/status + run: new item "plans".
 
-================================================================================
-4. PUBLIC / KIOSK (#PUB, #KIOSK)
-================================================================================
-- No changes.
+    ================================================================================
+    4. PUBLIC / KIOSK (#PUB, #KIOSK)
+    ================================================================================
+    - No changes.
 
 
 BATCH 55 — FRONTEND CHANGES (billing: Razorpay, GST invoices, failed payments, history)
-Additive. All endpoints under /subscriptions/.
+    Additive. All endpoints under /subscriptions/.
 
-================================================================================
-1. EMPLOYEE APP (#E, #RM)
-================================================================================
-- No new screens. plan_access (accounts/my-profile, subscriptions/my-access) has 3 new keys: payment_due,
-  cancel_at_period_end, scheduled_plan. The employee app can ignore them.
+    ================================================================================
+    1. EMPLOYEE APP (#E, #RM)
+    ================================================================================
+    - No new screens. plan_access (accounts/my-profile, subscriptions/my-access) has 3 new keys: payment_due,
+      cancel_at_period_end, scheduled_plan. The employee app can ignore them.
 
-================================================================================
-2. ADMIN WEBSITE (#A, perm settings.manage)
-================================================================================
-- Plan & billing:
-  * "Choose plan" on each plan in Compare: billing/quote/ {plan_id} (show message + amount + GST lines), then
-    billing/checkout/ {plan_id}. If data.checkout is present, open Razorpay Checkout
-    (script https://checkout.razorpay.com/v1/checkout.js) with key / order_id / amount / currency / name /
-    description / prefill from data.checkout; handler -> billing/verify/ {razorpay_order_id,
-    razorpay_payment_id, razorpay_signature}; on payment.failed -> billing/failed/ {razorpay_order_id, reason}.
-    type DOWNGRADE -> show "Moves to X on <date>" (no payment). applied true -> plan changed, no payment.
-  * Banner from plan_access.payment_due: amount, due date / overdue days, "Pay now" -> billing/pay-invoice/
-    {invoice_id} -> same Checkout.
-  * Invoices tab: billing/invoices/list/ {status?}, detail, PDF (billing/invoices/pdf/ -> file download).
-  * Payments tab: billing/payments/list/ (failed attempts with reason).
-  * Billing details form: billing/details/ (GSTIN, billing name, address, state, email, phone).
-  * Scheduled change chip (plan_access.scheduled_plan) + "Cancel change" -> billing/downgrade/cancel/.
-  * Owner only: "Cancel subscription" (billing/cancel/ {reason?}) and "Resume" (billing/resume/) while
-    plan_access.cancel_at_period_end.
-- A 503 from checkout / pay-invoice means online payment is not set up: show the message (pay by transfer).
+    ================================================================================
+    2. ADMIN WEBSITE (#A, perm settings.manage)
+    ================================================================================
+    - Plan & billing:
+      * "Choose plan" on each plan in Compare: billing/quote/ {plan_id} (show message + amount + GST lines), then
+        billing/checkout/ {plan_id}. If data.checkout is present, open Razorpay Checkout
+        (script https://checkout.razorpay.com/v1/checkout.js) with key / order_id / amount / currency / name /
+        description / prefill from data.checkout; handler -> billing/verify/ {razorpay_order_id,
+        razorpay_payment_id, razorpay_signature}; on payment.failed -> billing/failed/ {razorpay_order_id, reason}.
+        type DOWNGRADE -> show "Moves to X on <date>" (no payment). applied true -> plan changed, no payment.
+      * Banner from plan_access.payment_due: amount, due date / overdue days, "Pay now" -> billing/pay-invoice/
+        {invoice_id} -> same Checkout.
+      * Invoices tab: billing/invoices/list/ {status?}, detail, PDF (billing/invoices/pdf/ -> file download).
+      * Payments tab: billing/payments/list/ (failed attempts with reason).
+      * Billing details form: billing/details/ (GSTIN, billing name, address, state, email, phone).
+      * Scheduled change chip (plan_access.scheduled_plan) + "Cancel change" -> billing/downgrade/cancel/.
+      * Owner only: "Cancel subscription" (billing/cancel/ {reason?}) and "Resume" (billing/resume/) while
+        plan_access.cancel_at_period_end.
+    - A 503 from checkout / pay-invoice means online payment is not set up: show the message (pay by transfer).
 
-================================================================================
-3. SUPER ADMIN (#SU)
-================================================================================
-- NEW Billing profile: subscriptions/su/billing/profile/ (seller name, address, state, GSTIN, PAN, SAC, invoice
-  prefix, GST %, renewal invoice days, reminder days, suspend after days, bank details, footer) + gateway status
-  card (configured, TEST / LIVE, webhook secret set, webhook path).
-- NEW Revenue: su/revenue/ {from?, to?} (collected, refunded, net, outstanding, overdue count, MRR, by plan).
-- NEW Invoices: su/invoices/list/ (filters), detail, PDF, create (one-off charge), void (reason),
-  record-payment (UTR / cheque — also lifts a suspension for non-payment), send-reminder.
-- Refund button on a payment: su/payments/refund/ {payment_id, amount?, reason}.
+    ================================================================================
+    3. SUPER ADMIN (#SU)
+    ================================================================================
+    - NEW Billing profile: subscriptions/su/billing/profile/ (seller name, address, state, GSTIN, PAN, SAC, invoice
+      prefix, GST %, renewal invoice days, reminder days, suspend after days, bank details, footer) + gateway status
+      card (configured, TEST / LIVE, webhook secret set, webhook path).
+    - NEW Revenue: su/revenue/ {from?, to?} (collected, refunded, net, outstanding, overdue count, MRR, by plan).
+    - NEW Invoices: su/invoices/list/ (filters), detail, PDF, create (one-off charge), void (reason),
+      record-payment (UTR / cheque — also lifts a suspension for non-payment), send-reminder.
+    - Refund button on a payment: su/payments/refund/ {payment_id, amount?, reason}.
 
-================================================================================
-4. PUBLIC / KIOSK (#PUB, #KIOSK)
-================================================================================
-- subscriptions/billing/webhook/ is for Razorpay only (no frontend use).
+    ================================================================================
+    4. PUBLIC / KIOSK (#PUB, #KIOSK)
+    ================================================================================
+    - subscriptions/billing/webhook/ is for Razorpay only (no frontend use).
+
+BATCH 56 — FRONTEND CHANGES (sign-up, terms, data export, data deletion)
+    Additive. All endpoints under /subscriptions/.
+
+    ================================================================================
+    1. EMPLOYEE APP (#E, #RM)
+    ================================================================================
+    - plan_access (accounts/my-profile, subscriptions/my-access) + legal_to_accept (filled only for the company
+      owner). The employee app can ignore it.
+
+    ================================================================================
+    2. ADMIN WEBSITE (#A)
+    ================================================================================
+    - When plan_access.legal_to_accept is not empty (owner): modal "We updated our Terms / Privacy Policy" with the
+      text or link from public/legal/ and "Accept" -> legal/accept/ {kinds}.
+    - Owner only, Plan & billing -> Data tab: "Download all company data" -> data-export/request/; list
+      data-export/list/ (status Queued / Building / Ready / Failed / Expired, size, expires_at);
+      Download -> data-export/download/ {export_id} (ZIP file).
+
+    ================================================================================
+    3. SUPER ADMIN (#SU)
+    ================================================================================
+    - Plan defaults (su/settings/) new fields: public_signup_enabled (switch), data_retention_days,
+      deletion_warning_days ("30,7"), export_expiry_days.
+    - NEW Legal documents: su/legal/list/, su/legal/publish/ {kind, version, title, content | url}.
+    - NEW Sign-ups: su/signups/list/ {status?, search?}.
+    - NEW Data export per company: su/data-export/request/ / list/ / download/.
+    - NEW Data deletion: su/deletion/list/ (closed companies with WAITING days_left / DUE / DELETED + history),
+      su/deletion/preview/ {organization_id}, su/deletion/run/ {organization_id, confirm_name, reason,
+      before_retention?} — show a strong warning and ask for the exact company name.
+
+    ================================================================================
+    4. PUBLIC / KIOSK (#PUB, #KIOSK)
+    ================================================================================
+    - NEW public site pages (no token):
+      * Pricing: subscriptions/public/plans/ (plans, modules, trial_days, signup_open).
+      * Terms / Privacy: subscriptions/public/legal/ {kind?}.
+      * Sign-up: subscriptions/signup/start/ {organization_name, first_name, last_name?, email, mobile, password,
+        accept_terms: true} -> data.signup_token; code screen: signup/verify/ {signup_token, code} -> data.access /
+        refresh / user / organization (signed in) ; "Resend code": signup/resend/ {signup_token}.
+        Errors: 403 sign-up closed, 400 field errors, 429 too many tries / wait a minute, 410 expired (start again).
+
+
+BATCH 57 — FRONTEND CHANGES (sign-in security, security settings, sign-up modes, demo requests)
+    Additive. Login keeps its old answer unless 2-step sign-in applies to the person.
+    
+    ================================================================================
+    1. EMPLOYEE APP (#E, #RM)
+    ================================================================================
+    - accounts/login/: if data.two_factor_required -> code screen. POST accounts/login/verify-2fa/ {challenge_token,
+      code, trust_device: true|false} -> the usual access / refresh / user (+ trusted_device_token: keep it on the
+      device and send it as trusted_device_token in the next accounts/login/ body). "Resend code" ->
+      accounts/login/resend-2fa/ {challenge_token} (429 = wait a minute). 410 = sign in again.
+    - 403 data.reason LOCKED on login: show the message (locked until …; forgot password also unlocks).
+    - Any 401 with data.reason IDLE_TIMEOUT or SIGNED_OUT: clear tokens, go to sign-in, show the message.
+    - password_change_required (login data, my-profile): open the change-password screen.
+    - My account -> Security: accounts/security/my/ (rule, switch when can_choose, trusted devices),
+      accounts/security/my/two-factor/ {enable, password}, accounts/security/my/devices/revoke/ {device_id | all}.
+    - change-password / forgot-password may answer 400 errors.new_password with the company's password rules.
+    
+    ================================================================================
+    2. ADMIN WEBSITE (#A)
+    ================================================================================
+    - Same sign-in changes as the app (code screen, LOCKED, IDLE_TIMEOUT / SIGNED_OUT, password_change_required).
+    - NEW Settings -> Security: accounts/security/settings/ (perm settings.manage): admin_2fa, employee_2fa
+      (OFF / OPTIONAL / REQUIRED), trust_device_days, password_min_length, password_require_mix,
+      password_expiry_days, lockout_attempts, lockout_minutes, idle_timeout_minutes, max_devices.
+      If admin_2fa_forced_by_platform is true, show admin 2-step as "Required by the platform" (read-only).
+    - Employee page: "Unlock sign-in" -> accounts/security/unlock/ {employee_id} (perm employee.update).
+    - plan_access.status UNPAID: banner "Your plan starts after the first payment" + Pay now (billing/checkout/);
+      everything else read-only (403 READ_ONLY).
+    
+    ================================================================================
+    3. SUPER ADMIN (#SU)
+    ================================================================================
+    - NEW Security: accounts/su/security/settings/ (superadmin_2fa, superadmin_trust_device_days, force_admin_2fa,
+      lockout_attempts, lockout_minutes, password_min_length) + data.warnings banner. Super admin login uses the same
+      code screen when superadmin_2fa is on.
+    - accounts/security/unlock/ {user_id} on any login.
+    - Plan defaults (subscriptions/su/settings/): NEW signup_mode CLOSED | REQUEST | OPEN (selector).
+    - NEW Leads (demo / trial requests): subscriptions/su/leads/list/ (counts, filters), detail, update (status,
+      note, follow_up_on), approve {plan_id, trial_days, period_end?, organization_name?}, reject {reason,
+      send_email?}, link {organization_id}.
+    - set-status also accepts UNPAID.
+    - platform/setup/status: new item "encryption" (warning until FIELD_ENCRYPTION_KEY is set).
+    
+    ================================================================================
+    4. PUBLIC / KIOSK (#PUB, #KIOSK)
+    ================================================================================
+    - subscriptions/public/plans/ + signup_mode, request_open (signup_open = OPEN only); trial_days is 0 when trials
+      are off.
+    - NEW request form (signup_mode REQUEST): subscriptions/lead/submit/ {company_name, contact_name, email, mobile,
+      employee_count?, city?, preferred_time?, message?, source?} -> data.request_token; code screen
+      subscriptions/lead/verify/ {request_token, code}; subscriptions/lead/resend/ {request_token}.
+      Errors: 403 not open, 400 field errors / already requested, 429 tries, 410 expired.
+    - accounts/login/verify-2fa/ and accounts/login/resend-2fa/ need no token (sign-in step).

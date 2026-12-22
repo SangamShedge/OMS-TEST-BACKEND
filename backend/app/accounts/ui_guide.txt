@@ -80,3 +80,11 @@ BATCH 53
   Super admin: "Find a login" box (email / mobile / username) -> user/lookup/; show the companies and employee
   records. Company page: "Send owner new sign-in details" -> organization/su/owner-login/.
   Owner (admin website): "Add existing login" form with email or mobile -> organization/assign-user/.
+
+BATCH 57
+  Sign-in: handle two_factor_required (code screen, "Resend code", "Trust this device for N days" checkbox),
+    store trusted_device_token per device, LOCKED message, IDLE_TIMEOUT / SIGNED_OUT -> sign-in page.
+  Admin -> Settings -> Security (security/settings/): 2-step for admins / employees, trusted days, password rules,
+    lockout, auto sign-out, device limit. Employee page: "Unlock sign-in" (security/unlock/).
+  My account -> Security (security/my/): 2-step switch when allowed, trusted devices list with "Forget".
+  Super admin -> Security (su/security/settings/) with the warning banner.

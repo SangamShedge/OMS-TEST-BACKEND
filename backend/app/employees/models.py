@@ -2,6 +2,7 @@ from django.conf import settings
 from django.db import models
 
 from common.document_types import DOCUMENT_TYPE_CHOICES
+from common.fields import EncryptedCharField  # batch 57
 
 # =========================================================
 # DEPARTMENT  (per organization)
@@ -141,7 +142,7 @@ class Employee(models.Model):
     # organization's PF contribution type is VPF. 0 = no VPF.
     vpf_percentage = models.DecimalField(max_digits=5, decimal_places=2, default=0)
     esi_ip_number = models.CharField(max_length=17, blank=True, null=True)
-    pan_number = models.CharField(max_length=10, blank=True, null=True)
+    pan_number = EncryptedCharField(max_length=10, storage_length=255, blank=True, null=True)   # batch 57: encrypted
 
     work_state = models.ForeignKey("location_master.StateMaster", on_delete=models.SET_NULL, null=True, blank=True, related_name="employees_working_here")
 
@@ -151,7 +152,7 @@ class Employee(models.Model):
 
     tax_regime = models.CharField(max_length=10, choices=[("OLD", "Old Regime"), ("NEW", "New Regime")], default="NEW", blank=True, null=True)
 
-    bank_account_number = models.CharField(max_length=30, blank=True, null=True)
+    bank_account_number = EncryptedCharField(max_length=30, storage_length=255, blank=True, null=True)  # batch 57: encrypted
     bank_ifsc = models.CharField(max_length=11, blank=True, null=True)
     bank_name = models.CharField(max_length=100, blank=True, null=True)
     bank_branch = models.CharField(max_length=100, blank=True, null=True)

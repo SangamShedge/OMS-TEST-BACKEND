@@ -73,6 +73,8 @@ def use(raw, password, confirm):
         raise SetupError({"USED": "This link was already used.", "EXPIRED": "This link has expired.",
                           "MISSING": "This link is not valid."}[state])
     errors = check_password(password, confirm)
+    from .security import mark_password_changed, password_errors, unlock    # batch 57: company rules
+    errors += [e for e in password_errors(t.user, password) if e not in errors]
     if errors:
         raise SetupError(" ".join(errors))
     with transaction.atomic():
@@ -80,6 +82,8 @@ def use(raw, password, confirm):
         user.set_password(password)
         user.password_is_temporary = False
         user.save(update_fields=["password", "password_is_temporary", "updated_at"])
+        mark_password_changed(user)
+        unlock(user)
         t.used_at = timezone.now()
         t.save(update_fields=["used_at"])
         PasswordSetupToken.objects.filter(user=user, used_at__isnull=True).update(used_at=timezone.now())

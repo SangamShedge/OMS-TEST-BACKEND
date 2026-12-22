@@ -197,7 +197,7 @@ def apply_company_defaults(organization, user=None, starter_data=False, apply=Tr
     return {"settings": settings_added, "starter_data": starter, "applied": bool(apply)}
 
 
-def defaults_for_new_company(organization, user=None):
+def defaults_for_new_company(organization, user=None, start_trial=True):
     """Called by organization/create/. A failure here never stops the company from being created."""
     result = None
     try:
@@ -208,7 +208,7 @@ def defaults_for_new_company(organization, user=None):
     # Batch 54: a trial of the default plan (when plans are set up and trials are on)
     try:
         from django.apps import apps as _apps
-        if _apps.is_installed("app.subscriptions"):
+        if start_trial and _apps.is_installed("app.subscriptions"):
             from app.subscriptions.services import start_trial_for_new_company
             with transaction.atomic():
                 start_trial_for_new_company(organization, user)

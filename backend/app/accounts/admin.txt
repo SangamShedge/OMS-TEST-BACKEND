@@ -773,3 +773,24 @@ BATCH 53
 BATCH 54
   my-profile/ + plan_access {has_plan, plan, status, read_only, modules, trial_days_left, trial_ends_on,
   grace_ends_on}: hide modules the plan does not include. Plan page: app/subscriptions/admin.txt.
+
+BATCH 57 — SECURITY SETTINGS (company)
+  POST security/settings/  perm settings.manage. get (empty body) / save:
+    admin_2fa OFF|OPTIONAL|REQUIRED (default OPTIONAL)   employee_2fa (default OFF)
+       admin = owner, account role Admin, or an employee with an access role. OPTIONAL = each person decides
+       (security/my/two-factor/). The platform can force admin 2-step for every company (admin_2fa_forced_by_platform).
+    trust_device_days 0-90 (30; 0 = code every time)   password_min_length 6-64 (8)   password_require_mix
+    password_expiry_days 0-365 (0 = never)   lockout_attempts 0-20 (5; 0 = never)   lockout_minutes (15)
+    idle_timeout_minutes 0-1440 (0 = off)   max_devices 0-20 (0 = no limit)
+  POST security/unlock/ {employee_id}  perm employee.update: unlock a login locked by wrong passwords.
+SIGN-IN (accounts/login/) — same request; new answers:
+  2-step needed: 200 {data: {two_factor_required: true, challenge_token, channel EMAIL, sent_to (masked),
+    expires_in_minutes 10, trust_device_days}} and no tokens -> POST login/verify-2fa/ {challenge_token, code,
+    trust_device?} -> the usual tokens + trusted_device_token (store it; send it as trusted_device_token in the next
+    login body to skip the code on this device). login/resend-2fa/ {challenge_token} (once a minute, 5 times).
+    5 wrong codes -> sign in again.
+  Locked: 403 {data.reason LOCKED, locked_until}. Forgot-password / set-password also unlock.
+  Login data + password_change_required (expiry); my-profile too. devices_signed_out when over max_devices.
+  Idle: any call answers 401 {data.reason IDLE_TIMEOUT} after the idle time; tokens from before stay refused
+  (SIGNED_OUT). Sign in again.
+  Password rules apply to change-password, forgot-password and the set-password page.

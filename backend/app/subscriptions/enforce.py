@@ -61,6 +61,9 @@ def check_request(request):
     route = _route(request)
     if not route:
         return
+    # Batch 57: auto sign-out after the company's idle time; tokens from before a sign-out stop working
+    from app.accounts.security import check_activity
+    check_activity(request, route)
     module = module_for_route(route)
     org = _organization(request)
     if org is None:
@@ -75,6 +78,10 @@ def check_request(request):
             f"{LABELS.get(module, module)} is not in your plan ({plan}). Ask the company owner to upgrade.",
             {"reason": "MODULE_NOT_IN_PLAN", "module": module, "plan": plan})
     if ent["read_only"] and not read_allowed(route):
+        if ent["effective_status"] == "UNPAID":
+            raise PlanBlocked(
+                f"Your {ent['plan']['name']} plan starts after the first payment. Pay from Plan & billing to start "
+                f"using the app.", {"reason": "READ_ONLY", "status": "UNPAID", "plan": ent["plan"]["name"]})
         word = "trial has ended" if ent["status"] == "TRIAL" else (
             "subscription is cancelled" if ent["effective_status"] == "CANCELLED" else "subscription has expired")
         raise PlanBlocked(

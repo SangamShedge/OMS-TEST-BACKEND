@@ -1,5 +1,7 @@
 from django.urls import path
 from .views import (
+    LoginVerifyTwoFactorAPIView, LoginResendTwoFactorAPIView, CompanySecuritySettingsAPIView,  # batch 57
+    MySecurityAPIView, MyTwoFactorAPIView, MyDevicesRevokeAPIView, SecurityUnlockAPIView, SuSecuritySettingsAPIView,
     UserLookupAPIView, SuOwnerLoginHelpAPIView,  # batch 53
     RegisterAPIView, LoginAPIView, RefreshTokenAPIView, ChangePasswordAPIView, ForgotPasswordAPIView,
     LogoutAPIView, LogoutAllAPIView,
@@ -34,6 +36,14 @@ urlpatterns = [
     # Authentication
     path("register/", RegisterAPIView.as_view()),                                    #SU
     path("login/", LoginAPIView.as_view()),                                          #E #A #SU
+    path("login/verify-2fa/", LoginVerifyTwoFactorAPIView.as_view()),               #PUB batch 57 {challenge_token, code, trust_device?} -> tokens
+    path("login/resend-2fa/", LoginResendTwoFactorAPIView.as_view()),               #PUB batch 57 {challenge_token}
+    path("security/settings/", CompanySecuritySettingsAPIView.as_view()),           #A   batch 57 perm: settings.manage
+    path("security/my/", MySecurityAPIView.as_view()),                              #E #A #SU batch 57
+    path("security/my/two-factor/", MyTwoFactorAPIView.as_view()),                  #E #A #SU batch 57 {enable, password}
+    path("security/my/devices/revoke/", MyDevicesRevokeAPIView.as_view()),          #E #A #SU batch 57 {device_id | all}
+    path("security/unlock/", SecurityUnlockAPIView.as_view()),                      #A #SU batch 57 perm: employee.update {employee_id} | SU {user_id}
+    path("su/security/settings/", SuSecuritySettingsAPIView.as_view()),             #SU  batch 57
     path("refresh-token/", RefreshTokenAPIView.as_view()),                           #E #A #SU
     path("change-password/", ChangePasswordAPIView.as_view()),                       #E #A #SU
     path("forgot-password/", ForgotPasswordAPIView.as_view()),                       #E #A #SU

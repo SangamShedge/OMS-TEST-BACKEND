@@ -1,40 +1,53 @@
-BATCH 56 — FRONTEND CHANGES (sign-up, terms, data export, data deletion)
-Additive. All endpoints under /subscriptions/.
+BATCH 57 — FRONTEND CHANGES (sign-in security, security settings, sign-up modes, demo requests)
+Additive. Login keeps its old answer unless 2-step sign-in applies to the person.
 
 ================================================================================
 1. EMPLOYEE APP (#E, #RM)
 ================================================================================
-- plan_access (accounts/my-profile, subscriptions/my-access) + legal_to_accept (filled only for the company
-  owner). The employee app can ignore it.
+- accounts/login/: if data.two_factor_required -> code screen. POST accounts/login/verify-2fa/ {challenge_token,
+  code, trust_device: true|false} -> the usual access / refresh / user (+ trusted_device_token: keep it on the
+  device and send it as trusted_device_token in the next accounts/login/ body). "Resend code" ->
+  accounts/login/resend-2fa/ {challenge_token} (429 = wait a minute). 410 = sign in again.
+- 403 data.reason LOCKED on login: show the message (locked until …; forgot password also unlocks).
+- Any 401 with data.reason IDLE_TIMEOUT or SIGNED_OUT: clear tokens, go to sign-in, show the message.
+- password_change_required (login data, my-profile): open the change-password screen.
+- My account -> Security: accounts/security/my/ (rule, switch when can_choose, trusted devices),
+  accounts/security/my/two-factor/ {enable, password}, accounts/security/my/devices/revoke/ {device_id | all}.
+- change-password / forgot-password may answer 400 errors.new_password with the company's password rules.
 
 ================================================================================
 2. ADMIN WEBSITE (#A)
 ================================================================================
-- When plan_access.legal_to_accept is not empty (owner): modal "We updated our Terms / Privacy Policy" with the
-  text or link from public/legal/ and "Accept" -> legal/accept/ {kinds}.
-- Owner only, Plan & billing -> Data tab: "Download all company data" -> data-export/request/; list
-  data-export/list/ (status Queued / Building / Ready / Failed / Expired, size, expires_at);
-  Download -> data-export/download/ {export_id} (ZIP file).
+- Same sign-in changes as the app (code screen, LOCKED, IDLE_TIMEOUT / SIGNED_OUT, password_change_required).
+- NEW Settings -> Security: accounts/security/settings/ (perm settings.manage): admin_2fa, employee_2fa
+  (OFF / OPTIONAL / REQUIRED), trust_device_days, password_min_length, password_require_mix,
+  password_expiry_days, lockout_attempts, lockout_minutes, idle_timeout_minutes, max_devices.
+  If admin_2fa_forced_by_platform is true, show admin 2-step as "Required by the platform" (read-only).
+- Employee page: "Unlock sign-in" -> accounts/security/unlock/ {employee_id} (perm employee.update).
+- plan_access.status UNPAID: banner "Your plan starts after the first payment" + Pay now (billing/checkout/);
+  everything else read-only (403 READ_ONLY).
 
 ================================================================================
 3. SUPER ADMIN (#SU)
 ================================================================================
-- Plan defaults (su/settings/) new fields: public_signup_enabled (switch), data_retention_days,
-  deletion_warning_days ("30,7"), export_expiry_days.
-- NEW Legal documents: su/legal/list/, su/legal/publish/ {kind, version, title, content | url}.
-- NEW Sign-ups: su/signups/list/ {status?, search?}.
-- NEW Data export per company: su/data-export/request/ / list/ / download/.
-- NEW Data deletion: su/deletion/list/ (closed companies with WAITING days_left / DUE / DELETED + history),
-  su/deletion/preview/ {organization_id}, su/deletion/run/ {organization_id, confirm_name, reason,
-  before_retention?} — show a strong warning and ask for the exact company name.
+- NEW Security: accounts/su/security/settings/ (superadmin_2fa, superadmin_trust_device_days, force_admin_2fa,
+  lockout_attempts, lockout_minutes, password_min_length) + data.warnings banner. Super admin login uses the same
+  code screen when superadmin_2fa is on.
+- accounts/security/unlock/ {user_id} on any login.
+- Plan defaults (subscriptions/su/settings/): NEW signup_mode CLOSED | REQUEST | OPEN (selector).
+- NEW Leads (demo / trial requests): subscriptions/su/leads/list/ (counts, filters), detail, update (status,
+  note, follow_up_on), approve {plan_id, trial_days, period_end?, organization_name?}, reject {reason,
+  send_email?}, link {organization_id}.
+- set-status also accepts UNPAID.
+- platform/setup/status: new item "encryption" (warning until FIELD_ENCRYPTION_KEY is set).
 
 ================================================================================
 4. PUBLIC / KIOSK (#PUB, #KIOSK)
 ================================================================================
-- NEW public site pages (no token):
-  * Pricing: subscriptions/public/plans/ (plans, modules, trial_days, signup_open).
-  * Terms / Privacy: subscriptions/public/legal/ {kind?}.
-  * Sign-up: subscriptions/signup/start/ {organization_name, first_name, last_name?, email, mobile, password,
-    accept_terms: true} -> data.signup_token; code screen: signup/verify/ {signup_token, code} -> data.access /
-    refresh / user / organization (signed in) ; "Resend code": signup/resend/ {signup_token}.
-    Errors: 403 sign-up closed, 400 field errors, 429 too many tries / wait a minute, 410 expired (start again).
+- subscriptions/public/plans/ + signup_mode, request_open (signup_open = OPEN only); trial_days is 0 when trials
+  are off.
+- NEW request form (signup_mode REQUEST): subscriptions/lead/submit/ {company_name, contact_name, email, mobile,
+  employee_count?, city?, preferred_time?, message?, source?} -> data.request_token; code screen
+  subscriptions/lead/verify/ {request_token, code}; subscriptions/lead/resend/ {request_token}.
+  Errors: 403 not open, 400 field errors / already requested, 429 tries, 410 expired.
+- accounts/login/verify-2fa/ and accounts/login/resend-2fa/ need no token (sign-in step).

@@ -670,3 +670,7 @@ BATCH 53 — BULK TOOLS, MANAGER HANDOVER, PROBATION DATE ON EDIT, MASTER EXPORT
 
 BATCH 54 — PLAN EMPLOYEE LIMIT
   create/ and reactivate/: 403 {data.reason: "EMPLOYEE_LIMIT"} when the plan's active-employee limit is reached.
+
+BATCH 57
+  pan_number and bank_account_number are encrypted in the database when FIELD_ENCRYPTION_KEY is set (no change in
+  the API). Command: python manage.py encrypt_sensitive_fields [--dry-run] encrypts older rows.

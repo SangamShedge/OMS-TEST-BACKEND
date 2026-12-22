@@ -125,3 +125,21 @@ DATA DELETION (DPDP: closed company, after data_retention_days)
   renamed "Deleted company <id>" with contacts cleared.
   Kept (law / accounting): invoices, payments, subscription history, status log, audit log, the deletion record.
   Daily: owner emailed 30 and 7 days before; super admins notified when due (nothing is deleted automatically).
+
+BATCH 57 — SIGN-UP MODE, DEMO REQUESTS, "WAITING FOR PAYMENT"
+  su/settings/ + signup_mode CLOSED (default) | REQUEST | OPEN. public_signup_enabled still works (true = OPEN).
+  new_company_trial stays a separate switch.
+  CLOSED: no public form.  OPEN: self sign-up (batch 56).
+  REQUEST (like Keka): the visitor fills "Request a demo / free trial", confirms the email with a code -> a request
+    (lead) for the team. NOTHING is created. Super admins are notified.
+  Leads: su/leads/list/ {status?, search?, follow_up_due?, include_unverified?} + counts
+         su/leads/detail/ {lead_id}
+         su/leads/update/ {lead_id, status NEW|CONTACTED|DEMO_DONE?, follow_up_on?, note?}
+         su/leads/approve/ {lead_id, plan_id, trial_days? (0), period_end? (paid offline), organization_name?}
+            -> company + owner login (username = email) + starter data; owner emailed a temporary password +
+            set-password link. trial_days > 0 = trial; period_end = ACTIVE until then; neither = UNPAID.
+         su/leads/reject/ {lead_id, reason, send_email?}
+         su/leads/link/ {lead_id, organization_id} (company made by hand with organization/create/)
+  UNPAID = "waiting for the first payment": read-only (403 READ_ONLY "…starts after the first payment"); Plan &
+    billing works, checkout = NEW. Used when there is no trial (approve without trial, OPEN sign-up with the trial
+    off). set-status also accepts UNPAID.

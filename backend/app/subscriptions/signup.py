@@ -90,7 +90,7 @@ def publish(kind, version, title, content, url, user):
 def _check_open():
     from .models import Plan
     cfg = PlatformSubscriptionSettings.get()
-    if not cfg.public_signup_enabled:
+    if cfg.signup_mode != "OPEN":           # batch 57: CLOSED / REQUEST / OPEN
         raise SubscriptionError("Sign-up is not open. Contact us to create your company account.", http_status=403)
     if cfg.default_plan_id is None or not Plan.objects.filter(id=cfg.default_plan_id, is_active=True).exists():
         raise SubscriptionError("Sign-up is not available right now. Please try again later.", http_status=503)
@@ -131,6 +131,10 @@ def start(data, request):
         validate_password(d["password"])
     except DjangoValidationError as exc:
         errors["password"] = list(exc.messages)
+    from app.accounts.security import password_errors          # batch 57: platform minimum length
+    extra = [e for e in password_errors(None, d["password"]) if e not in errors.get("password", [])]
+    if extra:
+        errors.setdefault("password", []).extend(extra)
     accept = str(data.get("accept_terms") or "").lower() in ("1", "true", "yes")
     if not accept:
         errors["accept_terms"] = ["Please accept the Terms of Service and Privacy Policy."]
@@ -204,30 +208,17 @@ def verify(token, code, request):
     # create everything in one transaction; a clash found now (someone took the email / name) is reported
     with transaction.atomic():
         req = _pending(token)
-        if User.objects.filter(email__iexact=req.email).exists() or \
-                User.objects.filter(mobile__in=[req.mobile, f"+91{req.mobile}"]).exists():
-            raise SubscriptionError("An account with this email or mobile was created meanwhile. Sign in instead.")
-        if Organization.objects.filter(organization_name__iexact=req.organization_name).exists():
-            raise SubscriptionError("A company with this name was created meanwhile. Start again with another name.")
-        admin_role = Role.objects.filter(name__iexact="Admin", is_active=True).first()
-        user = User(username=req.email, email=req.email, mobile=req.mobile, first_name=req.first_name,
-                    last_name=req.last_name, role=admin_role, is_active=True)
-        user.password = req.password_hash
-        user.save()
-        ser = OrganizationSerializer(data={"organization_name": req.organization_name, "email": req.email})
-        if not ser.is_valid():
-            raise SubscriptionError("Validation failed.", ser.errors)
-        org_code, letters = generate_organization_code(req.organization_name, None)
-        org = ser.save(organization_code=org_code, code_prefix=letters, owner=user, created_by=user, updated_by=user)
-        OrganizationMembership.objects.create(organization=org, user=user, is_active=True)
-        seed_organization_defaults(org, created_by=user)
-        from app.accounts.company_defaults import defaults_for_new_company
-        defaults_for_new_company(org, user)
+        user, org = create_company(req.organization_name, req.first_name, req.last_name, req.email, req.mobile,
+                                   req.password_hash, request=request)
         ip, ua = _client(request)
         for kind, version in (req.accepted or {}).items():
             doc = LegalDocument.objects.filter(kind=kind, version=version).first()
             if doc:
                 LegalAcceptance.objects.create(document=doc, user=user, organization=org, ip=ip, user_agent=ua)
+        from .models import Subscription
+        if not Subscription.objects.filter(organization=org).exists():     # batch 57: trial off -> pay first
+            from .services import start_unpaid
+            start_unpaid(org, user=user, reason="Open sign-up without a trial")
         req.status, req.organization, req.user, req.finished_at = "DONE", org, user, timezone.now()
         req.save(update_fields=["status", "organization", "user", "finished_at"])
         event(org, "SIGNED_UP", f"Company created by public sign-up ({req.email}).", user,
@@ -240,3 +231,42 @@ def signup_row(r):
             "name": f"{r.first_name} {r.last_name}".strip(), "status": r.status, "attempts": r.attempts,
             "resends": r.resends, "ip": r.ip or None, "created_at": r.created_at, "finished_at": r.finished_at,
             "organization_id": r.organization_id}
+
+
+
+def create_company(organization_name, first_name, last_name, email, mobile, password_hash=None, request=None,
+                   actor=None, start_trial=True):
+    """Owner login (username = email) + company + membership + access roles + starter data (+ trial).
+    password_hash None = no usable password yet (a set-password link is sent separately)."""
+    from app.accounts.models import Organization, OrganizationMembership, Role, User
+    from app.accounts.serializers import OrganizationSerializer
+    from app.accounts.services import seed_organization_defaults
+    from common.code_generators import generate_organization_code
+    email = (email or "").strip().lower()
+    mobile = re.sub(r"\D", "", mobile or "")
+    if len(mobile) == 12 and mobile.startswith("91"):
+        mobile = mobile[2:]
+    if User.objects.filter(email__iexact=email).exists() or \
+            User.objects.filter(mobile__in=[mobile, f"+91{mobile}"]).exists():
+        raise SubscriptionError("An account with this email or mobile already exists.")
+    if Organization.objects.filter(organization_name__iexact=organization_name).exists():
+        raise SubscriptionError("A company with this name already exists.")
+    admin_role = Role.objects.filter(name__iexact="Admin", is_active=True).first()
+    user = User(username=email, email=email, mobile=mobile, first_name=first_name, last_name=last_name or "",
+                role=admin_role, is_active=True)
+    if password_hash:
+        user.password = password_hash
+    else:
+        user.set_unusable_password()
+    user.save()
+    ser = OrganizationSerializer(data={"organization_name": organization_name, "email": email})
+    if not ser.is_valid():
+        raise SubscriptionError("Validation failed.", ser.errors)
+    org_code, letters = generate_organization_code(organization_name, None)
+    org = ser.save(organization_code=org_code, code_prefix=letters, owner=user, created_by=actor or user,
+                   updated_by=actor or user)
+    OrganizationMembership.objects.create(organization=org, user=user, is_active=True)
+    seed_organization_defaults(org, created_by=actor or user)
+    from app.accounts.company_defaults import defaults_for_new_company
+    defaults_for_new_company(org, actor or user, start_trial=start_trial)
+    return user, org
