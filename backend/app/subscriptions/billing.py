@@ -506,6 +506,8 @@ def invoice_pdf(inv):
         "words": amount_to_words(inv.total), "tax_invoice": inv.status in ("PAID", "REFUNDED") and bool(
             (inv.seller or {}).get("gstin")),
         "paid": inv.status in ("PAID", "REFUNDED")})
+    # The PDF fonts have no ₹ glyph (it would print as a box): write "Rs." in the PDF only.
+    html = html.replace("₹ ", "Rs. ").replace("₹", "Rs. ")
     buf = BytesIO()
     result = pisa.CreatePDF(html, dest=buf, encoding="utf-8")
     if result.err:
