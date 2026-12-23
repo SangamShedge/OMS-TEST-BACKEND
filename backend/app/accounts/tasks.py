@@ -13,3 +13,10 @@ def temp_password_reminder_task():
     """Batch 51: daily — one reminder to people still on the emailed temporary password after 7 days."""
     from .password_setup import send_reminders
     return {"reminded": send_reminders()}
+
+
+@shared_task(name="app.accounts.tasks.database_auto_backup_task")
+def database_auto_backup_task():
+    """Batch 60, daily ~01:15: automatic database backup when switched on in backup settings."""
+    from .backup_services import run_auto_backup
+    return run_auto_backup()

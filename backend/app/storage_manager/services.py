@@ -60,7 +60,7 @@ CATEGORIES = [
     ("SUPPORT_FILES", "Platform support attachments", ("platform_support/",), True, True, 180,
      "N days after the ticket was closed."),
     ("DB_BACKUPS", "Database backups", ("database_backups/",), True, True, None,
-     "Keep the last N backups; older backups are deleted."),
+     "Keep the last N automatic backups; manual backups are kept for the days set in backup settings (30)."),
     ("REJECTED_APPLICANT_FILES", "Rejected applicants' documents", ("recruitment/documents/",), True, False, 180,
      "Applicants rejected more than N days ago (last update)."),
     ("WORKLOG_FILES", "Worklog attachments", ("worklog/",), True, False, 365,
@@ -300,7 +300,16 @@ def targets(category, older_than_days=None, organization_id=None, keep_last=None
             return []
         M = _model("accounts.DatabaseBackup")
         keep = keep_last if keep_last is not None else DB_BACKUP_DEFAULT_KEEP
-        old_ids = list(M.objects.order_by("-created_at", "-id").values_list("id", flat=True)[keep:])
+        # Batch 60: keep the last N AUTOMATIC backups; manual ones are kept BackupSettings.keep_manual_days days
+        # (so manual backups never push out the daily ones).
+        old_ids = list(M.objects.filter(kind="AUTO").order_by("-created_at", "-id").values_list("id", flat=True)[keep:])
+        try:
+            from app.accounts.models import BackupSettings
+            manual_days = BackupSettings.get().keep_manual_days or 30
+        except Exception:                                      # noqa: BLE001 - before the migration
+            manual_days = 30
+        old_ids += list(M.objects.filter(kind="MANUAL", created_at__lt=now - timedelta(days=manual_days))
+                        .values_list("id", flat=True))
         return _file_targets(M.objects.filter(id__in=old_ids), "file", None, kind="delete_row")
     if category == "REJECTED_APPLICANT_FILES":
         M = _model("recruitment.ApplicantDocument")

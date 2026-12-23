@@ -140,6 +140,8 @@ class ApplicantListSerializer(serializers.ModelSerializer):
     department = serializers.SerializerMethodField()
     branch = serializers.SerializerMethodField()
     assigned_to = serializers.SerializerMethodField()
+    job_opening = serializers.SerializerMethodField()      # batch 60
+    referrer = serializers.SerializerMethodField()         # batch 60 (referred_by stays the id in detail)
 
     class Meta:
         model = Applicant
@@ -148,7 +150,17 @@ class ApplicantListSerializer(serializers.ModelSerializer):
             "designation", "position_title", "department", "branch",
             "source", "applied_on", "total_experience_years", "expected_ctc",
             "stage", "status", "assigned_to", "joining_date", "employee", "created_at",
+            "job_opening", "applied_via_link", "referrer",          # batch 60
         ]
+
+    def get_job_opening(self, obj):
+        o = obj.job_opening
+        return {"id": o.id, "title": o.title} if o else None
+
+    def get_referrer(self, obj):
+        e = obj.referred_by
+        return {"id": e.id, "name": f"{e.first_name} {e.last_name or ''}".strip(), "employee_code": e.employee_code} \
+            if e else None
 
     def get_designation(self, obj):
         return _ref(obj.designation)
@@ -242,6 +254,7 @@ class ApplicantDetailSerializer(ApplicantListSerializer):
             "reports_to", "access_role", "onboarding_data", "converted_at", "updated_at",
             # Batch 53: pre-joining link status
             "preboarding_sent_at", "preboarding_submitted_at", "preboarding_status",
+            "answers",                                                     # batch 60: application form answers
         ]
 
     preboarding_status = serializers.SerializerMethodField()

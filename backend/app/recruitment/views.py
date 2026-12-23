@@ -122,7 +122,7 @@ class ApplicantBaseAPIView(RequiredPermsMixin, OrgAPIView):
     # ---- visibility ----
     def visible_queryset(self, request, organization):
         qs = Applicant.objects.filter(organization=organization, is_active=True).select_related(
-            "designation", "department", "branch", "assigned_to", "state", "referred_by",
+            "designation", "department", "branch", "assigned_to", "state", "referred_by", "job_opening",
             "reports_to", "access_role", "employee",
         )
         if has_any_perm(request, organization, FULL_ACCESS_CODES):
@@ -293,13 +293,16 @@ class ApplicantListAPIView(ApplicantBaseAPIView):
             if value:
                 qs = qs.filter(**{lookup: str(value).upper()})
         for key, lookup in (("designation_id", "designation_id"), ("department_id", "department_id"),
-                            ("branch_id", "branch_id"), ("assigned_to_id", "assigned_to_id")):
+                            ("branch_id", "branch_id"), ("assigned_to_id", "assigned_to_id"),
+                            ("job_opening_id", "job_opening_id"), ("referred_by_id", "referred_by_id")):  # batch 60
             value = request.data.get(key)
             if value not in (None, ""):
                 try:
                     qs = qs.filter(**{lookup: int(value)})
                 except (TypeError, ValueError):
                     return self.fail(f"{key} must be a number.")
+        if request.data.get("applied_via_link") not in (None, ""):                          # batch 60
+            qs = qs.filter(applied_via_link=bool(self.parse_bool(request.data.get("applied_via_link"))))
         if self.parse_bool(request.data.get("assigned_to_me")):
             qs = qs.filter(assigned_to__user=request.user)
         for key, lookup in (("applied_from", "applied_on__gte"), ("applied_to", "applied_on__lte")):
@@ -1033,3 +1036,343 @@ class MyReferralsAPIView(ApplicantBaseAPIView):
         return self.ok("Your referrals fetched successfully.",
                        {"program": {"enabled": st.enabled, "reward_amount": str(st.reward_amount),
                                     "eligible_after_days": st.eligible_after_days}, "referrals": rows})
+
+
+# =========================================================
+# Batch 60: job openings, careers page, public application form, my referral link
+# =========================================================
+from rest_framework.permissions import AllowAny  # noqa: E402
+from rest_framework.throttling import AnonRateThrottle  # noqa: E402
+from django.views.decorators.csrf import csrf_exempt  # noqa: E402,F401
+from . import openings as _op  # noqa: E402
+from .models import CareersPage, JobOpening  # noqa: E402
+
+
+def _client_ip(request):
+    fwd = (request.META.get("HTTP_X_FORWARDED_FOR") or "").split(",")[0].strip()
+    return fwd or request.META.get("REMOTE_ADDR") or ""
+
+
+def _counts(org):
+    return dict(Applicant.objects.filter(organization=org, job_opening__isnull=False).order_by()
+                .values_list("job_opening_id").annotate(n=Count("id")))
+
+
+class _OpeningBase(ApplicantBaseAPIView):
+    def opening(self, request, organization):
+        try:
+            oid = int(request.data.get("opening_id"))
+        except (TypeError, ValueError):
+            return None, self.fail("opening_id is required.", {"opening_id": ["Required."]})
+        o = JobOpening.objects.select_related("department", "designation", "branch").filter(
+            organization=organization, pk=oid).first()
+        if o is None:
+            return None, self.fail("Job opening not found.", http_status=404)
+        return o, None
+
+
+class JobOpeningListAPIView(_OpeningBase):
+    """#A {status?, search?, department_id?, page?} perm applicant.view."""
+    required_perms = ("applicant.view",)
+
+    def post(self, request):
+        organization, err = get_user_organization(request)
+        if err:
+            return err
+        qs = JobOpening.objects.filter(organization=organization).select_related("department", "designation", "branch")
+        st = str(request.data.get("status") or "").upper()
+        if st:
+            qs = qs.filter(status=st)
+        q = str(request.data.get("search") or "").strip()
+        if q:
+            qs = qs.filter(Q(title__icontains=q) | Q(location__icontains=q))
+        if request.data.get("department_id") not in (None, ""):
+            try:
+                qs = qs.filter(department_id=int(request.data.get("department_id")))
+            except (TypeError, ValueError):
+                return self.fail("department_id must be a number.")
+        all_qs = JobOpening.objects.filter(organization=organization)
+        summary = dict(all_qs.order_by().values_list("status").annotate(n=Count("id")))
+        rows, pagination = page_or_cap(request, qs)
+        counts = _counts(organization)
+        resp = self.ok("Job openings fetched.", [_op.opening_row(o, request, counts) for o in rows])
+        resp.data["summary"] = {k: summary.get(k, 0) for k, _ in JobOpening.STATUS_CHOICES}
+        page = CareersPage.objects.filter(organization=organization).first()
+        resp.data["careers_page"] = ({"enabled": page.enabled, "link": _op.careers_url(request, page)} if page
+                                     else {"enabled": False, "link": None})
+        if pagination:
+            resp.data["pagination"] = pagination
+        return resp
+
+
+class JobOpeningDetailAPIView(_OpeningBase):
+    """#A {opening_id} perm applicant.view."""
+    required_perms = ("applicant.view",)
+
+    def post(self, request):
+        organization, err = get_user_organization(request)
+        if err:
+            return err
+        o, err = self.opening(request, organization)
+        if err:
+            return err
+        data = _op.opening_row(o, request)
+        apps = Applicant.objects.filter(job_opening=o)
+        data["by_stage"] = dict(apps.order_by().values_list("stage").annotate(n=Count("id")))
+        data["by_source"] = dict(apps.order_by().values_list("source").annotate(n=Count("id")))
+        return self.ok("Job opening fetched.", data)
+
+
+class JobOpeningSaveAPIView(_OpeningBase):
+    """#A create (no opening_id) / update {opening_id, ...fields} perm applicant.update."""
+    required_perms = ("applicant.update",)
+
+    def post(self, request):
+        organization, err = get_user_organization(request)
+        if err:
+            return err
+        data = self.plain(request.data) if hasattr(request.data, "dict") else request.data
+        if isinstance(data.get("questions"), str):
+            data = dict(data)
+            data["questions"] = self.json_field(data, "questions", [])
+        existing = None
+        if data.get("opening_id") not in (None, ""):
+            existing, err = self.opening(request, organization)
+            if err:
+                return err
+        try:
+            with _tx.atomic():
+                o = _op.save_opening(organization, data, request.user, existing)
+        except _op.OpeningError as exc:
+            return self.fail(exc.message, exc.errors)
+        log_activity(request=request, organization=organization, action="UPDATE" if existing else "CREATE",
+                     module="RECRUITMENT", object_type="JobOpening", object_id=o.id,
+                     description=f"Job opening {'updated' if existing else 'created'}: {o.title} ({o.status}).")
+        return self.ok("Job opening saved." if existing else "Job opening created.", _op.opening_row(o, request),
+                       http_status=200 if existing else 201)
+
+
+class JobOpeningStatusAPIView(_OpeningBase):
+    """#A {opening_id, status: DRAFT|OPEN|CLOSED} perm applicant.update."""
+    required_perms = ("applicant.update",)
+
+    def post(self, request):
+        organization, err = get_user_organization(request)
+        if err:
+            return err
+        o, err = self.opening(request, organization)
+        if err:
+            return err
+        try:
+            o = _op.save_opening(organization, {"status": request.data.get("status")}, request.user, o)
+        except _op.OpeningError as exc:
+            return self.fail(exc.message, exc.errors)
+        log_activity(request=request, organization=organization, action="UPDATE", module="RECRUITMENT",
+                     object_type="JobOpening", object_id=o.id, description=f"Job opening {o.title}: {o.status}.")
+        return self.ok(f"Job opening is now {o.get_status_display().lower()}.", _op.opening_row(o, request))
+
+
+class JobOpeningLinkAPIView(_OpeningBase):
+    """#A {opening_id, regenerate?: bool, link_enabled?: bool} perm applicant.update.
+    regenerate: a new link; the old one stops working."""
+    required_perms = ("applicant.update",)
+
+    def post(self, request):
+        organization, err = get_user_organization(request)
+        if err:
+            return err
+        o, err = self.opening(request, organization)
+        if err:
+            return err
+        notes = []
+        if self.parse_bool(request.data.get("regenerate")):
+            o.token = _op.new_token()
+            notes.append("new link made (the old link no longer works)")
+        if "link_enabled" in request.data:
+            o.link_enabled = bool(self.parse_bool(request.data.get("link_enabled")))
+            notes.append("link " + ("on" if o.link_enabled else "off"))
+        if notes:
+            o.updated_by = request.user
+            o.save(update_fields=["token", "link_enabled", "updated_by", "updated_at"])
+            log_activity(request=request, organization=organization, action="UPDATE", module="RECRUITMENT",
+                         object_type="JobOpening", object_id=o.id, description=f"{o.title}: " + ", ".join(notes))
+        return self.ok(("Link: " + ", ".join(notes) + ".") if notes else "Link fetched.",
+                       {"opening_id": o.id, "link": _op.job_url(request, o), "link_enabled": o.link_enabled,
+                        "accepting": _op.accepting(o)[0], "not_accepting_reason": _op.accepting(o)[1]})
+
+
+class CareersPageSettingsAPIView(ApplicantBaseAPIView):
+    """#A get {} (perm applicant.view) / set {enabled?, intro?, slug?} perm applicant.update."""
+
+    def post(self, request):
+        import re as _re
+        organization, err = get_user_organization(request)
+        if err:
+            return err
+        keys = {"enabled", "intro", "slug"} & set(request.data.keys())
+        if not has_any_perm(request, organization, ("applicant.update",) if keys else ("applicant.view",
+                                                                                       "applicant.update")):
+            return self.fail("You do not have permission.", http_status=403)
+        page = _op.careers_page(organization)
+        if keys:
+            errors = {}
+            if "enabled" in keys:
+                page.enabled = bool(self.parse_bool(request.data.get("enabled")))
+            if "intro" in keys:
+                page.intro = str(request.data.get("intro") or "").strip()[:5000]
+            if "slug" in keys:
+                slug = str(request.data.get("slug") or "").strip().lower()
+                if not _re.match(r"^[a-z0-9][a-z0-9-]{2,58}$", slug) or slug in _op.RESERVED_SLUGS:
+                    errors["slug"] = ["3-60 lowercase letters, numbers and dashes."]
+                elif CareersPage.objects.filter(slug=slug).exclude(pk=page.pk).exists():
+                    errors["slug"] = ["This address is taken."]
+                else:
+                    page.slug = slug
+            if errors:
+                return self.fail("Validation failed.", errors)
+            page.updated_by = request.user
+            page.save()
+            log_activity(request=request, organization=organization, action="UPDATE", module="RECRUITMENT",
+                         object_type="CareersPage", object_id=page.id,
+                         description=f"Careers page {'on' if page.enabled else 'off'} ({page.slug}).")
+        return self.ok("Careers page saved." if keys else "Careers page fetched.",
+                       {"enabled": page.enabled, "slug": page.slug, "intro": page.intro,
+                        "link": _op.careers_url(request, page),
+                        "open_jobs": len(_op.open_openings(organization))})
+
+
+class MyReferralLinkAPIView(ApplicantBaseAPIView):
+    """#E my personal referral code + links (careers page and each open job). Referral program must be on."""
+
+    def post(self, request):
+        organization, err = get_user_organization(request)
+        if err:
+            return err
+        me = get_user_employee(request.user, organization)
+        if me is None:
+            return self.fail("No active employee profile is linked to this user.", http_status=404)
+        st = _rf.get_settings(organization)
+        if not st.enabled:
+            return self.ok("The referral program is off.", {"enabled": False, "code": None, "careers_link": None,
+                                                             "jobs": []})
+        link = _op.referral_link(me)
+        page = CareersPage.objects.filter(organization=organization, enabled=True).first()
+        return self.ok("Your referral link.", {
+            "enabled": True, "code": link.code, "reward_amount": str(st.reward_amount),
+            "eligible_after_days": st.eligible_after_days,
+            "careers_link": _op.careers_url(request, page, link.code) if page else None,
+            "jobs": [{"opening_id": o.id, "title": o.title, "link": _op.job_url(request, o, link.code)}
+                     for o in _op.open_openings(organization)],
+        })
+
+
+# ---------------------------------------------------------------- public (no sign-in)
+class CareersPublicView(View):
+    """#PUB careers page (HTML)."""
+
+    def get(self, request, slug):
+        page = CareersPage.objects.select_related("organization").filter(slug=slug).first()
+        if page is None or not page.enabled or not page.organization.is_active:
+            return render(request, "careers_page.html", {"state": "CLOSED"}, status=404)
+        ref = request.GET.get("ref") or None
+        jobs = [_op.public_job(o, request, ref) for o in _op.open_openings(page.organization)]
+        return render(request, "careers_page.html", _op.page_context(page.organization, jobs=jobs, intro=page.intro))
+
+
+class JobApplyPublicView(View):
+    """#PUB one job + application form: GET page / POST multipart."""
+
+    @staticmethod
+    def _opening(token):
+        return JobOpening.objects.select_related("organization", "department", "branch").filter(token=token).first()
+
+    @staticmethod
+    def _ctx(o, request, **extra):
+        page = CareersPage.objects.filter(organization=o.organization, enabled=True).first()
+        ref = request.GET.get("ref") or request.POST.get("ref") or None
+        who = _op.referrer(o.organization, ref)
+        values = extra.pop("values", {}) or {}
+        qs = [{**q, "value": values.get(f"answer_{q['id']}", "")} for q in o.questions or []]
+        return _op.page_context(o.organization, job=_op.public_job(o, request, ref), questions=qs, values=values,
+                                careers_link=_op.careers_url(request, page, ref) if page else None,
+                                referrer_name=f"{who.first_name} {who.last_name or ''}".strip() if who else None,
+                                **extra)
+
+    def get(self, request, token):
+        o = self._opening(token)
+        if o is None:
+            return render(request, "job_apply.html", {"state": "CLOSED"}, status=404)
+        ok, why = _op.accepting(o)
+        if not ok:
+            return render(request, "job_apply.html", self._ctx(o, request, state="CLOSED", reason=why), status=410)
+        return render(request, "job_apply.html", self._ctx(o, request))
+
+    def post(self, request, token):
+        o = self._opening(token)
+        if o is None:
+            return render(request, "job_apply.html", {"state": "CLOSED"}, status=404)
+        try:
+            a = _op.apply(o, request.POST, request.FILES, ref_code=request.GET.get("ref") or request.POST.get("ref"),
+                          ip=_client_ip(request))
+        except _op.OpeningError as exc:
+            if exc.http_status == 410:
+                return render(request, "job_apply.html", self._ctx(o, request, state="CLOSED", reason=exc.message),
+                              status=410)
+            return render(request, "job_apply.html", self._ctx(o, request, error=exc.message, errors=exc.errors,
+                                                              values=request.POST.dict()), status=exc.http_status)
+        return render(request, "job_apply.html", self._ctx(o, request, just_done=True, name=a.first_name,
+                                                          code=a.applicant_code))
+
+
+class ApplyThrottle(AnonRateThrottle):
+    scope = "recruitment_apply"
+    rate = "60/hour"
+
+
+class _PublicJobBase(OrgAPIView):
+    permission_classes = [AllowAny]
+    authentication_classes = []
+    throttle_classes = [ApplyThrottle]
+    parser_classes = [JSONParser, MultiPartParser, FormParser]
+
+
+class PublicCareersAPIView(_PublicJobBase):
+    """#PUB {slug, ref?} open jobs of a company (for its own website / app)."""
+
+    def post(self, request):
+        page = CareersPage.objects.select_related("organization").filter(slug=str(request.data.get("slug") or "")).first()
+        if page is None or not page.enabled or not page.organization.is_active:
+            return self.fail("Careers page not found.", http_status=404)
+        ref = request.data.get("ref") or None
+        return self.ok("Open jobs.", {"company": page.organization.organization_name, "intro": page.intro,
+                                      "jobs": [_op.public_job(o, request, ref)
+                                               for o in _op.open_openings(page.organization)]})
+
+
+class PublicJobAPIView(_PublicJobBase):
+    """#PUB {token} one job (questions included)."""
+
+    def post(self, request):
+        o = JobOpening.objects.select_related("organization", "department", "branch").filter(
+            token=str(request.data.get("token") or "")).first()
+        if o is None:
+            return self.fail("Job not found.", http_status=404)
+        ok, why = _op.accepting(o)
+        data = _op.public_job(o, request, request.data.get("ref") or None)
+        data["not_accepting_reason"] = why
+        return self.ok("Job fetched." if ok else why, data)
+
+
+class PublicApplyAPIView(_PublicJobBase):
+    """#PUB multipart {token, ref?, first_name, last_name, email, mobile, ..., answer_q1.., resume, website (empty)}."""
+
+    def post(self, request):
+        o = JobOpening.objects.select_related("organization").filter(token=str(request.data.get("token") or "")).first()
+        if o is None:
+            return self.fail("Job not found.", http_status=404)
+        try:
+            a = _op.apply(o, request.data, request.FILES, ref_code=request.data.get("ref"), ip=_client_ip(request))
+        except _op.OpeningError as exc:
+            return self.fail(exc.message, exc.errors, http_status=exc.http_status)
+        return self.ok("Application received. The company will contact you.",
+                       {"reference": a.applicant_code}, http_status=201)

@@ -355,6 +355,8 @@ class DatabaseBackupSerializer(serializers.ModelSerializer):
             "storage_key",
             "file_size",
             "file_size_mb",
+            "kind",
+            "duration_seconds",
             "created_by",
             "created_at",
         ]

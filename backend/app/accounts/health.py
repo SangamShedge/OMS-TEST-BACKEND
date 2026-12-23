@@ -135,6 +135,23 @@ def _keys():
     return OK, "Encryption keys set", {"missing": []}
 
 
+def _backups():
+    """Batch 60: automatic backups on and the last one less than 26 hours old."""
+    from datetime import timedelta
+    from .models import BackupSettings, DatabaseBackup
+    st = BackupSettings.get()
+    last = DatabaseBackup.objects.filter(kind="AUTO").order_by("-created_at").first()
+    extra = {"auto_backup_enabled": st.auto_backup_enabled, "last_status": st.last_status or None,
+             "last_auto_backup_at": last.created_at.isoformat() if last else None}
+    if not st.auto_backup_enabled:
+        return WARN, "Automatic daily backups are off (accounts/database/backup/settings/)", extra
+    if st.last_status == "FAILED":
+        return WARN, f"Last automatic backup failed: {st.last_error[:150]}", extra
+    if last is None or timezone.now() - last.created_at > timedelta(hours=26):
+        return WARN, "No automatic backup in the last 26 hours", extra
+    return OK, f"Last automatic backup {timezone.localtime(last.created_at):%d %b %H:%M}", extra
+
+
 def _debug():
     if settings.DEBUG:
         return WARN, "DEBUG is on: switch it off on the live server", {"debug": True}
@@ -145,7 +162,7 @@ CHECKS = [("database", "Database", "_database"), ("migrations", "Migrations", "_
           ("celery", "Background workers (Celery)", "_celery"), ("cache", "Cache", "_cache"),
           ("storage", "File storage", "_storage"), ("disk", "Server disk", "_disk"), ("email", "Email", "_email"),
           ("sentry", "Error tracking (Sentry)", "_sentry"), ("encryption_keys", "Encryption keys", "_keys"),
-          ("debug", "Debug mode", "_debug")]
+          ("backups", "Database backups", "_backups"), ("debug", "Debug mode", "_debug")]
 
 
 def details(skip=()):

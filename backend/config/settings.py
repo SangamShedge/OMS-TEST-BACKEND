@@ -336,6 +336,10 @@ CELERY_BEAT_SCHEDULE = {
         "task": "app.platform_support.tasks.ticket_overdue_task",
         "schedule": 900.0,
     },
+    "database-auto-backup": {
+        "task": "app.accounts.tasks.database_auto_backup_task",
+        "schedule": crontab(hour=1, minute=15),
+    },
 }
 
 
@@ -348,10 +352,6 @@ FIREBASE_CREDENTIALS_PATH = config(
 
 DISBURSEMENTS_ENCRYPTION_KEY = config("DISBURSEMENTS_ENCRYPTION_KEY", default="")
 DISBURSEMENTS_LIVE_ENABLED = config("DISBURSEMENTS_LIVE_ENABLED", default=False, cast=bool)
-CELERY_BEAT_SCHEDULE["reconcile-disbursements"] = {
-    "task": "app.disbursements.tasks.reconcile_disbursements",
-    "schedule": 120.0,
-}
 
 
 # Sentry error tracking

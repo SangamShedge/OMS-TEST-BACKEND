@@ -11,3 +11,7 @@ BATCH 59 — PLATFORM ALERTS, STORAGE REQUESTS
   Category STORAGE "Storage / file clean-up". Tickets carry request_details; su/tickets/detail/ answers
     cleanup_preview [{category, label, files, estimated_bytes, run_with {category, older_than_days,
     organization_id, confirm}}] -> storage/su/cleanup/run/ with run_with.
+
+BATCH 60
+  New alert event BACKUP_FAILED (automatic database backup failed): in-app PLATFORM_BACKUP_FAILED + always
+  emailed to alert_emails.

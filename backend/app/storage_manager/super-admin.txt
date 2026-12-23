@@ -2,3 +2,7 @@
 BATCH 59
   New deletable category DATA_EXPORTS "Company data exports" (exports/), off by default, 7 days: exports finished
   more than N days ago. Data export files now count for their company in the storage scan.
+
+BATCH 60
+  DB_BACKUPS now: keep the last N AUTOMATIC backups (keep_last) + delete MANUAL backups older than
+  accounts BackupSettings.keep_manual_days (30). Set both from accounts/database/backup/settings/.

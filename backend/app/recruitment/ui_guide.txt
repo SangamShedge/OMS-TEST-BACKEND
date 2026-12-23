@@ -82,3 +82,13 @@ PUBLIC
 BATCH 53
   Applicant page: pre-joining chip from preboarding_status (Not sent / Sent on <date> / Filled on <date>);
   "Resend link" uses applicant/preboarding/send/.
+
+BATCH 60
+  ADMIN: NEW "Job openings" page (openings/list/): status tabs with counts, "New opening" form (fields + question
+  builder: label, type Text / Yes-No / Number, required), row actions Open / Close / Edit / Copy link / New link /
+  Link on-off, applications count -> applicant list filtered by job_opening_id. "Careers page" card: switch,
+  address (slug), intro, copy link. Applicant list: filters Job opening, Source, Applied online; show job title
+  and "Referred by". Applicant detail: "Application answers" block (answers).
+  EMPLOYEE APP: "Refer a friend": copy / share careers_link or a job link from referrals/my-link/.
+  PUBLIC: careers and job pages are server pages (no frontend work); public/* JSON if the company site wants its
+  own form.

@@ -174,8 +174,11 @@ class OrganizationMembership(models.Model):
 
 # ---------- DATABASE BACKUP MODEL ----------
 class DatabaseBackup(models.Model):
+    KIND_CHOICES = [("MANUAL", "Manual"), ("AUTO", "Automatic (daily)")]       # batch 60
     file = models.FileField(upload_to="database_backups/full/")
     file_size = models.PositiveBigIntegerField(default=0)
+    kind = models.CharField(max_length=10, choices=KIND_CHOICES, default="MANUAL", db_index=True)   # batch 60
+    duration_seconds = models.PositiveIntegerField(null=True, blank=True)                           # batch 60
     created_by = models.ForeignKey(
         settings.AUTH_USER_MODEL,
         on_delete=models.SET_NULL,
@@ -191,6 +194,31 @@ class DatabaseBackup(models.Model):
 
     def __str__(self):
         return self.file.name
+
+
+class BackupSettings(models.Model):
+    """
+    Batch 60: automatic daily database backup (super admin). One row.
+    Automatic backups: the storage rule "Database backups" keeps the last N (StoragePolicy.keep_last, default 7).
+    Manual backups are kept keep_manual_days days and never push out the automatic ones.
+    """
+    auto_backup_enabled = models.BooleanField(default=False)
+    keep_manual_days = models.PositiveIntegerField(default=30)
+    last_run_at = models.DateTimeField(null=True, blank=True)
+    last_status = models.CharField(max_length=10, blank=True, default="")      # DONE | FAILED
+    last_error = models.TextField(blank=True, default="")
+    last_backup = models.ForeignKey(DatabaseBackup, on_delete=models.SET_NULL, null=True, blank=True, related_name="+")
+    updated_by = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, blank=True,
+                                   related_name="+")
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        db_table = "backup_settings"
+
+    @classmethod
+    def get(cls):
+        obj = cls.objects.order_by("id").first()
+        return obj or cls.objects.create()
 
 
 # =========================================================

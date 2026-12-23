@@ -24,6 +24,7 @@ from .views import (
     PermissionListAPIView,
     AccessRoleListAPIView, AccessRoleCreateAPIView, AccessRoleUpdateAPIView, AccessRoleDeactivateAPIView,
     HealthPingAPIView, SuHealthAPIView,  # batch 58
+    DatabaseBackupSettingsAPIView,  # batch 60
 )
 
 # ---------------------------------------------------------------------------
@@ -48,6 +49,7 @@ urlpatterns = [
 
     # Health (batch 58)
     path("health/", HealthPingAPIView.as_view()),                                    #PUB GET / POST: 200 ok | 503 (database), no data
+    path("database/backup/settings/", DatabaseBackupSettingsAPIView.as_view()),     #SU  batch 60 {auto_backup_enabled?, keep_auto_backups?, keep_manual_days?, run_now?}
     path("su/health/", SuHealthAPIView.as_view()),                                   #SU  {skip?} database, migrations, Celery, cache, storage, disk, email, Sentry, keys, debug
 
     path("refresh-token/", RefreshTokenAPIView.as_view()),                           #E #A #SU

@@ -29,7 +29,9 @@ EVENTS = {
     "STORAGE_NEAR_QUOTA": "Company near its storage quota",
     "PLAN_CHANGE_REQUEST": "Plan change request",
     "DATA_DELETION_DUE": "Company data deletion due",
+    "BACKUP_FAILED": "Automatic database backup failed",          # batch 60: always emailed
 }
+ALWAYS_EMAIL = {"BACKUP_FAILED"}
 STORAGE_WARN_PERCENT = 90
 
 
@@ -46,7 +48,7 @@ def super_admins():
 def _email(event, title, body, lines=None):
     st = _settings()
     to = [e for e in (st.alert_emails or []) if e]
-    if not to or event not in (st.alert_email_events or []):
+    if not to or (event not in (st.alert_email_events or []) and event not in ALWAYS_EMAIL):
         return False
     try:
         from common.emails import send_branded_email

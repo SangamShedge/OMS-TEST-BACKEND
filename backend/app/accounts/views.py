@@ -2348,6 +2348,9 @@ class DatabaseBackupListAPIView(APIView):
         backups = DatabaseBackup.objects.all().order_by(
             "-created_at"
         )
+        _kind = str(request.data.get("kind") or "").upper()      # batch 60: AUTO | MANUAL
+        if _kind in ("AUTO", "MANUAL"):
+            backups = backups.filter(kind=_kind)
 
         _rows, _pagination = page_or_cap(request, backups)  # batch 52: page / safety cap
         serializer = DatabaseBackupSerializer(
@@ -3753,3 +3756,69 @@ class SuHealthAPIView(OrgAPIView):
         if isinstance(skip, str):
             skip = [s.strip() for s in skip.split(",") if s.strip()]
         return self.ok("Platform health checked.", details(skip=set(skip)))
+
+
+# =========================================================
+# Batch 60: automatic daily database backup settings
+# =========================================================
+
+class DatabaseBackupSettingsAPIView(OrgAPIView):
+    """#SU get (empty body) / save {auto_backup_enabled?, keep_auto_backups? (1-100), keep_manual_days? (1-365)};
+    {run_now: true} makes one automatic backup now (same as the daily run)."""
+
+    def post(self, request):
+        from .backup_services import backup_settings_row, run_auto_backup
+        from .models import BackupSettings
+        denied = _super_admin_only(request)
+        if denied:
+            return denied
+        d, errors, changed = request.data, {}, False
+        st = BackupSettings.get()
+        if "auto_backup_enabled" in d:
+            st.auto_backup_enabled, changed = bool(self.parse_bool(d.get("auto_backup_enabled"))), True
+        if "keep_manual_days" in d:
+            try:
+                v = int(d.get("keep_manual_days"))
+                if not 1 <= v <= 365:
+                    raise ValueError
+                st.keep_manual_days, changed = v, True
+            except (TypeError, ValueError):
+                errors["keep_manual_days"] = ["1 to 365 days."]
+        keep = None
+        if "keep_auto_backups" in d:
+            try:
+                keep = int(d.get("keep_auto_backups"))
+                if not 1 <= keep <= 100:
+                    raise ValueError
+            except (TypeError, ValueError):
+                errors["keep_auto_backups"] = ["1 to 100 backups."]
+        if errors:
+            return self.fail("Validation failed.", errors)
+        if changed:
+            st.updated_by = request.user
+            st.save()
+        if keep is not None:
+            from app.storage_manager.services import DB_BACKUP_DEFAULT_KEEP  # noqa: F401
+            from app.storage_manager.models import StoragePolicy
+            pol, _ = StoragePolicy.objects.get_or_create(category="DB_BACKUPS", defaults={"enabled": True})
+            pol.keep_last, pol.updated_by = keep, request.user
+            pol.save(update_fields=["keep_last", "updated_by", "updated_at"])
+            changed = True
+        result = None
+        if self.parse_bool(d.get("run_now")):
+            result = run_auto_backup(force=True)
+        if changed or result:
+            try:
+                log_activity(request=request, organization=None, action="UPDATE", module="ACCOUNTS",
+                             object_type="BackupSettings", object_id=st.id,
+                             description=("Backup settings saved. " if changed else "")
+                                         + (f"Backup run now: {result['status']}." if result else ""))
+            except Exception:
+                pass
+        data = backup_settings_row(BackupSettings.get())
+        if result:
+            data["run_now"] = result
+        msg = ("Backup made." if result and result["status"] == "DONE" else
+               "Backup failed: " + str(result.get("error")) if result else
+               "Backup settings saved." if changed else "Backup settings fetched.")
+        return self.ok(msg, data)

@@ -198,7 +198,8 @@ def run():
 
         # ================= database backups keep last N
         for i in range(5):
-            b = DatabaseBackup.objects.create(file=f"database_backups/full/b{i}.sql", file_size=10)
+            b = DatabaseBackup.objects.create(file=f"database_backups/full/b{i}.sql", file_size=10,
+                                              kind="AUTO")      # batch 60: keep-last-N counts automatic ones
             DatabaseBackup.objects.filter(id=b.id).update(created_at=now - timedelta(days=10 - i))
             bucket[f"database_backups/full/b{i}.sql"] = (10, now - timedelta(days=10 - i))
         s, body = post(CS, "storage/su/cleanup/preview/", {"category": "DB_BACKUPS"})

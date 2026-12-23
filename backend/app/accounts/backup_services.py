@@ -243,3 +243,61 @@ def restore_database_from_upload(uploaded_file):
 
         if temp_path and os.path.exists(temp_path):
             os.remove(temp_path)
+
+
+# =========================================================
+# Batch 60: automatic daily backup (beat "database-auto-backup", ~01:15)
+# =========================================================
+
+def run_auto_backup(force=False):
+    """Make one AUTO backup when automatic backups are switched on (or force). Never raises.
+    A failure is saved on BackupSettings and the platform team is alerted (in-app + email)."""
+    import time as _time
+    from .models import BackupSettings
+    st = BackupSettings.get()
+    if not st.auto_backup_enabled and not force:
+        return {"status": "OFF"}
+    started = _time.monotonic()
+    st.last_run_at = timezone.now()
+    try:
+        backup = create_database_backup(created_by=None)
+        backup.kind = "AUTO"
+        backup.duration_seconds = int(_time.monotonic() - started)
+        backup.save(update_fields=["kind", "duration_seconds"])
+        st.last_status, st.last_error, st.last_backup = "DONE", "", backup
+        st.save(update_fields=["last_run_at", "last_status", "last_error", "last_backup", "updated_at"])
+        return {"status": "DONE", "backup_id": backup.id, "file_size": backup.file_size}
+    except Exception as exc:                                   # noqa: BLE001
+        logger.exception("Automatic database backup failed.")
+        st.last_status, st.last_error = "FAILED", f"{type(exc).__name__}: {str(exc)[:500]}"
+        st.save(update_fields=["last_run_at", "last_status", "last_error", "updated_at"])
+        try:
+            from app.platform_support.alerts import platform_alert
+            platform_alert("BACKUP_FAILED", "Automatic database backup failed",
+                           f"The daily backup at {timezone.localtime(st.last_run_at):%d %b %Y %H:%M} failed: "
+                           f"{st.last_error}\nCheck the server (mysqldump, disk, file storage) and run a manual "
+                           f"backup.", priority="HIGH", on_commit=False)
+        except Exception:                                      # noqa: BLE001
+            logger.exception("Backup failure alert failed.")
+        return {"status": "FAILED", "error": st.last_error}
+
+
+def backup_settings_row(st=None):
+    from app.storage_manager.services import DB_BACKUP_DEFAULT_KEEP
+    from app.storage_manager.models import StoragePolicy
+    from .models import BackupSettings
+    st = st or BackupSettings.get()
+    pol = StoragePolicy.objects.filter(category="DB_BACKUPS").first()
+    last_ok = DatabaseBackup.objects.filter(kind="AUTO").order_by("-created_at").first()
+    return {
+        "auto_backup_enabled": st.auto_backup_enabled, "runs_at": "01:15 (server time zone)",
+        "keep_auto_backups": (pol.keep_last if pol and pol.keep_last else DB_BACKUP_DEFAULT_KEEP),
+        "cleanup_rule_enabled": bool(pol.enabled) if pol else True,
+        "keep_manual_days": st.keep_manual_days, "last_run_at": st.last_run_at, "last_status": st.last_status or None,
+        "last_error": st.last_error or None,
+        "last_auto_backup": ({"id": last_ok.id, "created_at": last_ok.created_at, "file_size": last_ok.file_size}
+                             if last_ok else None),
+        "counts": {"auto": DatabaseBackup.objects.filter(kind="AUTO").count(),
+                   "manual": DatabaseBackup.objects.filter(kind="MANUAL").count()},
+        "updated_at": st.updated_at,
+    }

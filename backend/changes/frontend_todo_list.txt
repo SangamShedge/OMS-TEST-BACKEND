@@ -745,7 +745,7 @@ BATCH 58b — FRONTEND CHANGES (modules switched off for the platform; social me
 BATCH 59 — FRONTEND CHANGES (manual attendance, attendance mode, platform alerts, companies without a plan,
     storage clean-up requests, delete data exports)
     Additive. No URL or field removed.
-    
+
     ================================================================================
     1. EMPLOYEE APP (#E, #RM)
     ================================================================================
@@ -758,7 +758,7 @@ BATCH 59 — FRONTEND CHANGES (manual attendance, attendance mode, platform aler
         (same APIs as the admin website below, scope = own team, own attendance excluded).
     - Attendance records (my-attendance, detail, lists): NEW entry_source PUNCH | MANUAL | BULK and manual_note ->
       show a small "Marked by HR" tag for MANUAL / BULK.
-    
+
     ================================================================================
     2. ADMIN WEBSITE (#A)
     ================================================================================
@@ -780,7 +780,7 @@ BATCH 59 — FRONTEND CHANGES (manual attendance, attendance mode, platform aler
     - Platform support: category list (options/) now includes STORAGE; ticket rows may have request_details.
     - Company data (owner): NEW "Delete" on an export -> subscriptions/data-export/delete/ {export_id};
       export status can be DELETED.
-    
+
     ================================================================================
     3. SUPER ADMIN (#SU)
     ================================================================================
@@ -796,8 +796,61 @@ BATCH 59 — FRONTEND CHANGES (manual attendance, attendance mode, platform aler
       estimated_bytes and run_with -> button "Run clean-up" = storage/su/cleanup/run/ with run_with.
     - Data exports: NEW delete subscriptions/su/data-export/delete/ {export_id}.
     - Storage policies: NEW category DATA_EXPORTS "Company data exports" (off by default, 7 days).
-    
+
     ================================================================================
     4. PUBLIC / KIOSK (#PUB, #KIOSK)
     ================================================================================
     - Kiosk / device punches follow attendance_mode (refused in MANUAL) and the photo / location "check or not" rule.
+
+
+BATCH 60 — FRONTEND CHANGES (job openings, careers page, online applications, referral links, automatic backup)
+    Additive. No URL or field removed.
+    
+    ================================================================================
+    1. EMPLOYEE APP (#E, #RM)
+    ================================================================================
+    - NEW "Refer a friend": recruitment/referrals/my-link/ {} -> {enabled, code, reward_amount, eligible_after_days,
+      careers_link, jobs [{opening_id, title, link}]}. Share / copy buttons. enabled false -> "Referral programme is
+      off". People who apply through the link appear in "My referrals" (referrals/my/).
+    
+    ================================================================================
+    2. ADMIN WEBSITE (#A)
+    ================================================================================
+    - NEW Recruitment -> "Job openings":
+      * list recruitment/openings/list/ {status?, search?, department_id?, page?} -> rows, summary {DRAFT, OPEN,
+        CLOSED}, careers_page {enabled, link}.
+      * create / edit recruitment/openings/save/ {opening_id?, title, department_id?, designation_id?, branch_id?,
+        location?, job_type FULL_TIME|PART_TIME|INTERNSHIP|CONTRACT, work_mode OFFICE|HYBRID|REMOTE,
+        experience_min?, experience_max?, salary_text?, description?, openings?, closes_on?, resume_required?,
+        questions [{label, type TEXT|YESNO|NUMBER, required}]} (perm applicant.update). New openings are DRAFT.
+      * Open / Close: recruitment/openings/status/ {opening_id, status}.
+      * Link: show row.link + Copy; recruitment/openings/link/ {opening_id, regenerate?: true | link_enabled?}.
+        Show "Not taking applications: <not_accepting_reason>" when accepting is false.
+      * detail recruitment/openings/detail/ {opening_id} -> + by_stage, by_source; "View applications" opens the
+        applicant list with job_opening_id.
+    - NEW "Careers page" card: recruitment/careers/settings/ get {} / save {enabled?, intro?, slug?} -> {enabled, slug,
+      intro, link, open_jobs}. Off by default.
+    - Applicant list: NEW filters job_opening_id, referred_by_id, applied_via_link; rows NEW job_opening {id, title},
+      applied_via_link, referrer {id, name, employee_code}. Applicant detail: applicant.answers
+      {q1: {question, answer}} -> "Application answers" block.
+    - Notification APPLICATION_RECEIVED (reference applicant) -> open the applicant.
+    
+    ================================================================================
+    3. SUPER ADMIN (#SU)
+    ================================================================================
+    - Database backups page: NEW "Automatic backup" card: accounts/database/backup/settings/ get {} / save
+      {auto_backup_enabled?, keep_auto_backups? (1-100, default 7), keep_manual_days? (1-365, default 30)};
+      "Back up now" = {run_now: true} (answer run_now {status, ...}). Show last_run_at, last_status, last_error.
+    - database/backup/list/: rows NEW kind AUTO|MANUAL (tag) and duration_seconds; filter {kind}.
+    - Notifications: NEW PLATFORM_BACKUP_FAILED. Support settings alert events list includes BACKUP_FAILED
+      (always emailed).
+    - System health (accounts/su/health/): NEW item "backups".
+    
+    ================================================================================
+    4. PUBLIC / KIOSK (#PUB, #KIOSK)
+    ================================================================================
+    - Server pages, no frontend work: /recruitment/careers/<slug>/ and /recruitment/jobs/<token>/ (?ref=<code>).
+    - Optional JSON for a company website: recruitment/public/careers/ {slug, ref?}, recruitment/public/job/ {token},
+      recruitment/public/apply/ multipart {token, ref?, first_name, last_name, email, mobile, ..., answer_q1..,
+      resume, website (hidden honeypot, leave empty)} -> 201 {reference}; 409 already applied, 410 closed,
+      429 too many.

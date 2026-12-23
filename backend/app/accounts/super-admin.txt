@@ -945,3 +945,17 @@ BATCH 58 — HEALTH, SENTRY
 BATCH 58b
   New permission social.manage (group "Social media"); platform setup "permissions" adds it. Not in any
   default access role (owner has it; companies give it to their own Marketing role).
+
+BATCH 60 — AUTOMATIC DAILY DATABASE BACKUP
+  accounts/database/backup/settings/ #SU get {} / set {auto_backup_enabled?, keep_auto_backups? (1-100),
+  keep_manual_days? (1-365)}; {run_now: true} makes one automatic backup now. Answer: auto_backup_enabled, runs_at,
+  keep_auto_backups (= storage rule "Database backups" keep_last, default 7), cleanup_rule_enabled,
+  keep_manual_days (30), last_run_at, last_status DONE|FAILED, last_error, last_auto_backup, counts {auto, manual}.
+  Daily ~01:15 (beat "database-auto-backup", task app.accounts.tasks.database_auto_backup_task): same mysqldump as
+  the manual backup; kind AUTO, duration_seconds. Failure: saved on the settings, alert PLATFORM_BACKUP_FAILED to
+  super admins + email to support alert_emails (always, even if not ticked).
+  Retention (storage clean-up 02:40): last N AUTO backups kept; MANUAL backups kept keep_manual_days days (manual
+  ones never push out the daily ones).
+  database/backup/list/: rows + kind, duration_seconds; filter {kind: AUTO|MANUAL}.
+  accounts/su/health/: NEW item "backups": warning when automatic backups are off, the last run failed or no
+  automatic backup in 26 hours.

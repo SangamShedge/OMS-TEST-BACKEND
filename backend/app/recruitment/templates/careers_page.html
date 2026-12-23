@@ -1,0 +1,57 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Careers{% if company_name %} — {{ company_name }}{% endif %}</title>
+<style>
+  body { font-family: Arial, Helvetica, sans-serif; background: #f4f6f9; color: #1f2937; margin: 0; }
+  .wrap { max-width: 720px; margin: 24px auto; background: #fff; border-radius: 12px; padding: 24px 28px;
+          box-shadow: 0 1px 3px rgba(0,0,0,.08); }
+  .logo { max-height: 48px; } h1 { font-size: 20px; margin: 12px 0 4px; color: #173b67; }
+  .muted { color: #64748b; font-size: 13px; } h2 { font-size: 15px; margin: 24px 0 8px; color: #173b67; }
+  .grid { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+  @media (max-width: 600px) { .grid { grid-template-columns: 1fr; } }
+  label { display: block; font-size: 12px; color: #475569; margin-bottom: 4px; }
+  input, select, textarea { width: 100%; box-sizing: border-box; padding: 9px 10px; border: 1px solid #cbd5e1;
+          border-radius: 6px; font-size: 14px; }
+  textarea { min-height: 60px; } .full { grid-column: 1 / -1; }
+  .btn { background: #173b67; color: #fff; border: 0; border-radius: 6px; padding: 12px 20px; font-size: 15px;
+         cursor: pointer; margin-top: 20px; }
+  .ok { background: #ecfdf5; border: 1px solid #a7f3d0; color: #065f46; padding: 10px 14px; border-radius: 6px; }
+  .err { background: #fef2f2; border: 1px solid #fecaca; color: #991b1b; padding: 10px 14px; border-radius: 6px; }
+  .doc-row { display: grid; grid-template-columns: 1fr 1.4fr; gap: 10px; margin-bottom: 8px; }
+  ul { margin: 6px 0 0 18px; padding: 0; font-size: 13px; }
+  .job { border: 1px solid #e2e8f0; border-radius: 8px; padding: 14px 16px; margin: 10px 0; }
+  .job a { color: #173b67; font-weight: bold; text-decoration: none; font-size: 16px; }
+  .tags { margin-top: 6px; } .tag { display: inline-block; background: #eef2f7; color: #334155; border-radius: 12px;
+          padding: 2px 10px; font-size: 12px; margin: 2px 4px 2px 0; }
+  .desc { white-space: pre-line; font-size: 14px; line-height: 1.5; } .hp { position: absolute; left: -5000px; }
+</style>
+</head>
+<body>
+<div class="wrap">
+{% if logo_data %}<img class="logo" src="data:{{ logo_mime }};base64,{{ logo_data }}" alt="Logo">{% endif %}
+{% if state == "CLOSED" %}
+  <h1>This page is not available</h1>
+  <p class="muted">The careers page is switched off.</p>
+{% else %}
+  <h1>Careers at {{ company_name }}</h1>
+  {% if intro %}<p class="desc">{{ intro }}</p>{% endif %}
+  {% for j in jobs %}
+  <div class="job">
+    <a href="{{ j.link }}">{{ j.title }}</a>
+    <div class="tags">
+      {% if j.department %}<span class="tag">{{ j.department }}</span>{% endif %}
+      {% if j.location %}<span class="tag">{{ j.location }}</span>{% endif %}
+      <span class="tag">{{ j.job_type }}</span><span class="tag">{{ j.work_mode }}</span>
+      {% if j.experience_min is not None or j.experience_max is not None %}<span class="tag">{{ j.experience_min|default:"0" }}{% if j.experience_max is not None %}–{{ j.experience_max }}{% else %}+{% endif %} yrs</span>{% endif %}
+      {% if j.closes_on %}<span class="tag">Apply by {{ j.closes_on|date:"d M Y" }}</span>{% endif %}
+    </div>
+  </div>
+  {% empty %}
+  <p class="muted">There are no open positions right now. Please check again later.</p>
+  {% endfor %}
+{% endif %}
+</div>
+</body>
+</html>

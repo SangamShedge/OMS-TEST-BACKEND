@@ -1,0 +1,7 @@
+RECRUITMENT — EMPLOYEE APP (#E)
+
+BATCH 60
+  recruitment/referrals/my-link/ {} -> {enabled, code, reward_amount, eligible_after_days, careers_link,
+  jobs [{opening_id, title, link}]}. Links carry ?ref=<code>; people who apply through them are your referrals
+  (recruitment/referrals/my/ shows them and the reward). enabled false = programme off (no links).
+  Needs the recruitment module in the company plan.

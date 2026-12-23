@@ -99,6 +99,11 @@ class Applicant(models.Model):
     # tax_regime, bank_*, upi_id, emergency_contact_* ...
     onboarding_data = models.JSONField(default=dict, blank=True)
 
+    # Batch 60: applied through a job opening link / careers page; answers to the opening's questions
+    job_opening = models.ForeignKey("recruitment.JobOpening", on_delete=models.SET_NULL, null=True, blank=True,
+                                    related_name="applicants")
+    applied_via_link = models.BooleanField(default=False)
+    answers = models.JSONField(default=dict, blank=True)
     employee = models.OneToOneField("employees.Employee", on_delete=models.SET_NULL, null=True, blank=True, related_name="source_applicant")
     converted_at = models.DateTimeField(null=True, blank=True)
     # Batch 46: pre-joining link (candidate fills details and uploads documents before joining).
@@ -366,3 +371,76 @@ class ReferralReward(models.Model):
     class Meta:
         db_table = "recruitment_referral_rewards"
         ordering = ["-created_at", "-id"]
+
+
+class JobOpening(models.Model):
+    """
+    Batch 60: a job the company is hiring for. OPEN openings are shown on the careers page and their link
+    (token) opens the public application form. Applications become Applicants (job_opening set).
+    questions: [{"id": "q1", "label": "...", "type": "TEXT" | "YESNO" | "NUMBER", "required": bool}]
+    """
+    STATUS_CHOICES = [("DRAFT", "Draft"), ("OPEN", "Open"), ("CLOSED", "Closed")]
+    JOB_TYPE_CHOICES = [("FULL_TIME", "Full time"), ("PART_TIME", "Part time"), ("INTERNSHIP", "Internship"),
+                        ("CONTRACT", "Contract")]
+    WORK_MODE_CHOICES = [("OFFICE", "Office"), ("HYBRID", "Hybrid"), ("REMOTE", "Remote")]
+
+    organization = models.ForeignKey("accounts.Organization", on_delete=models.CASCADE, related_name="job_openings")
+    title = models.CharField(max_length=150)
+    department = models.ForeignKey("employees.Department", on_delete=models.SET_NULL, null=True, blank=True,
+                                   related_name="+")
+    designation = models.ForeignKey("employees.Designation", on_delete=models.SET_NULL, null=True, blank=True,
+                                    related_name="+")
+    branch = models.ForeignKey("accounts.Branch", on_delete=models.SET_NULL, null=True, blank=True, related_name="+")
+    location = models.CharField(max_length=150, blank=True, default="")
+    job_type = models.CharField(max_length=12, choices=JOB_TYPE_CHOICES, default="FULL_TIME")
+    work_mode = models.CharField(max_length=8, choices=WORK_MODE_CHOICES, default="OFFICE")
+    experience_min = models.DecimalField(max_digits=4, decimal_places=1, null=True, blank=True)
+    experience_max = models.DecimalField(max_digits=4, decimal_places=1, null=True, blank=True)
+    salary_text = models.CharField(max_length=100, blank=True, default="")     # shown as written, e.g. "4-6 LPA"
+    description = models.TextField(blank=True, default="")
+    openings = models.PositiveIntegerField(default=1)
+    closes_on = models.DateField(null=True, blank=True)
+    status = models.CharField(max_length=8, choices=STATUS_CHOICES, default="DRAFT", db_index=True)
+    questions = models.JSONField(default=list, blank=True)
+    resume_required = models.BooleanField(default=True)
+    token = models.CharField(max_length=40, unique=True)
+    link_enabled = models.BooleanField(default=True)
+    created_by = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, blank=True,
+                                   related_name="+")
+    updated_by = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, blank=True,
+                                   related_name="+")
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        db_table = "recruitment_job_openings"
+        ordering = ["-created_at", "-id"]
+        indexes = [models.Index(fields=["organization", "status"])]
+
+    def __str__(self):
+        return f"{self.title} ({self.organization_id})"
+
+
+class CareersPage(models.Model):
+    """Batch 60: the company's public careers page (all OPEN openings). Off until the company switches it on."""
+    organization = models.OneToOneField("accounts.Organization", on_delete=models.CASCADE, related_name="careers_page")
+    enabled = models.BooleanField(default=False)
+    slug = models.CharField(max_length=60, unique=True)
+    intro = models.TextField(blank=True, default="")
+    updated_by = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, blank=True,
+                                   related_name="+")
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        db_table = "recruitment_careers_pages"
+
+
+class ReferralLink(models.Model):
+    """Batch 60: an employee's personal referral code; applications through ?ref=<code> are their referrals."""
+    organization = models.ForeignKey("accounts.Organization", on_delete=models.CASCADE, related_name="+")
+    employee = models.OneToOneField("employees.Employee", on_delete=models.CASCADE, related_name="referral_link")
+    code = models.CharField(max_length=24, unique=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        db_table = "recruitment_referral_links"

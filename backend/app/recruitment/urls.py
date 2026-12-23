@@ -21,6 +21,11 @@ from .views import (
 #   perm: <code>  enforced permission code (organization owner always passes;
 #                 others need an access role that has the code)
 # ---------------------------------------------------------------------------
+from .views import (  # batch 60
+    JobOpeningListAPIView, JobOpeningDetailAPIView, JobOpeningSaveAPIView, JobOpeningStatusAPIView,
+    JobOpeningLinkAPIView, CareersPageSettingsAPIView, MyReferralLinkAPIView, CareersPublicView, JobApplyPublicView,
+    PublicCareersAPIView, PublicJobAPIView, PublicApplyAPIView,
+)
 from .views import (  # batch 46
     PreboardingSendAPIView, PreboardingPublicView, CriteriaListAPIView, CriteriaSaveAPIView, ScorecardSubmitAPIView,
     MyInterviewsAPIView, ReferralSettingsAPIView, ReferralListAPIView, ReferralReviewAPIView, MyReferralsAPIView,
@@ -52,4 +57,17 @@ urlpatterns = [
     path("referrals/list/", ReferralListAPIView.as_view(), name="referral-list"),  #A  perm: applicant.view
     path("referrals/review/", ReferralReviewAPIView.as_view(), name="referral-review"),  #A  perm: applicant.update  DUE -> payroll earning for the referrer
     path("referrals/my/", MyReferralsAPIView.as_view(), name="referrals-my"),  #E
+    # batch 60: job openings, careers page, application form, referral links
+    path("openings/list/", JobOpeningListAPIView.as_view(), name="opening-list"),  #A  perm: applicant.view  {status?, search?, department_id?, page?}
+    path("openings/detail/", JobOpeningDetailAPIView.as_view(), name="opening-detail"),  #A  perm: applicant.view  {opening_id}
+    path("openings/save/", JobOpeningSaveAPIView.as_view(), name="opening-save"),  #A  perm: applicant.update  create / update {opening_id?}
+    path("openings/status/", JobOpeningStatusAPIView.as_view(), name="opening-status"),  #A  perm: applicant.update  {opening_id, status DRAFT|OPEN|CLOSED}
+    path("openings/link/", JobOpeningLinkAPIView.as_view(), name="opening-link"),  #A  perm: applicant.update  {opening_id, regenerate?, link_enabled?}
+    path("careers/settings/", CareersPageSettingsAPIView.as_view(), name="careers-settings"),  #A  read: applicant.view; change: applicant.update {enabled?, intro?, slug?}
+    path("referrals/my-link/", MyReferralLinkAPIView.as_view(), name="referrals-my-link"),  #E  my referral code + links
+    path("careers/<str:slug>/", CareersPublicView.as_view(), name="careers-public"),  #PUB  GET careers page (HTML)
+    path("jobs/<str:token>/", JobApplyPublicView.as_view(), name="job-apply-public"),  #PUB  GET job + form / POST multipart application (?ref=code)
+    path("public/careers/", PublicCareersAPIView.as_view(), name="public-careers"),  #PUB  JSON {slug, ref?}
+    path("public/job/", PublicJobAPIView.as_view(), name="public-job"),  #PUB  JSON {token}
+    path("public/apply/", PublicApplyAPIView.as_view(), name="public-apply"),  #PUB  multipart application {token, ...}
 ]
