@@ -120,3 +120,14 @@ BATCH 44 — Attendance settings
 BATCH 48 — Attendance settings: switch "Remind employees to punch in / out" -> punch_reminders_enabled
   (default on). Help text: "30 minutes after shift start / end, only for people with a shift that day."
   Employee app: notifications PUNCH_IN_REMINDER / PUNCH_OUT_REMINDER open the punch screen.
+
+BATCH 59
+  Settings -> Attendance: "Attendance mode" (Punch / Manual entry / Both).
+  Attendance -> Mark attendance (perm attendance.correct):
+    - Register: pick a date (+ department / branch / shift / search) -> grid from manual/sheet/; per row
+      P / HD / A, optional in / out, note; locked rows greyed with the reason; Save -> manual/save/.
+    - Bulk present: date range, employees (pick / filter / all), P or HD, optional fixed times, Preview -> table
+      of what will happen -> Confirm.
+    - Undo: date range + employees -> preview -> confirm.
+    - Show warnings (regenerate payroll) and skipped reasons.
+  Attendance lists: show a "Manual" / "Bulk" tag from entry_source and the note.

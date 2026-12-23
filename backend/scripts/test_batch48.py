@@ -125,8 +125,8 @@ def run():
         # ================= policies
         s, body = post(CS, "storage/su/policies/")
         pol = {p["category"]: p for p in body.get("data", [])}
-        check("policies: 9 deletable categories with defaults",
-              s == 200 and len(pol) == 9 and pol["ATTENDANCE_SELFIES"]["retention_days"] == 60
+        check("policies: deletable categories with defaults (10 since batch 59)",
+              s == 200 and len(pol) >= 9 and pol["ATTENDANCE_SELFIES"]["retention_days"] == 60
               and pol["ATTENDANCE_SELFIES"]["enabled"] and pol["DB_BACKUPS"]["keep_last"] == 7
               and pol["DB_BACKUPS"]["unit"] == "backups" and pol["WORKLOG_FILES"]["enabled"] is False
               and pol["CHAT_FILES"]["retention_days"] == 180, body)

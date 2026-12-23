@@ -82,6 +82,13 @@ class AttendanceSettings(models.Model):
     # of a break the employee was actually present for). Off = display only.
     deduct_unpaid_breaks = models.BooleanField(default=False)
 
+    # Batch 59: how attendance is taken.
+    #   PUNCH  employees punch (app / kiosk / device); HR may still fill days by hand
+    #   MANUAL punching off; HR / managers mark attendance (manual register, bulk present)
+    #   BOTH   same as PUNCH, named for companies that use both on purpose
+    ATTENDANCE_MODE_CHOICES = [("PUNCH", "Punch"), ("MANUAL", "Manual entry"), ("BOTH", "Punch and manual")]
+    attendance_mode = models.CharField(max_length=10, choices=ATTENDANCE_MODE_CHOICES, default="PUNCH")
+
     # Batch 29: work on a weekly off / holiday can earn comp-off leave (on
     # request, approved through the approval engine). Never together with
     # PayrollSettings.weekly_off_work_adjustment_enabled.
@@ -295,6 +302,12 @@ class AttendanceRecord(models.Model):
         choices=STATUS_CHOICES,
         default="INCOMPLETE",
     )
+
+    # Batch 59: where the day came from. PUNCH = punches / corrections / automatic absent (as before);
+    # MANUAL = manual register; BULK = bulk mark present. Only MANUAL / BULK days can be undone in bulk.
+    ENTRY_SOURCE_CHOICES = [("PUNCH", "Punch"), ("MANUAL", "Manual register"), ("BULK", "Bulk mark present")]
+    entry_source = models.CharField(max_length=10, choices=ENTRY_SOURCE_CHOICES, default="PUNCH", db_index=True)
+    manual_note = models.CharField(max_length=255, blank=True, default="")
 
     created_by = models.ForeignKey(
         settings.AUTH_USER_MODEL,

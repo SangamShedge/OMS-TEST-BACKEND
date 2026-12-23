@@ -753,7 +753,23 @@ def build_access_profile(request, user):
 
     # Batch 32: reporting manager block (the app shows manager pages only when is_reporting_manager).
     profile["reporting_manager"] = _reporting_manager_block(request, organization, employee)
+    # Batch 59: how attendance is taken + the punch rules (the app decides camera / GPS / punch button from it)
+    profile["attendance"] = _attendance_block(request, organization, employee)
     return profile
+
+
+def _attendance_block(request, organization, employee):
+    try:
+        from app.attendance.services import get_attendance_settings
+        from common.permissions import has_perm
+        st = get_attendance_settings(organization)
+        mode = getattr(st, "attendance_mode", "PUNCH") or "PUNCH"
+        return {"mode": mode, "can_punch": mode != "MANUAL" and employee is not None,
+                "can_mark_manual": bool(has_perm(request, organization, "attendance.correct")),
+                "photo_required": bool(st.photo_required), "location_required": bool(st.location_required),
+                "allowed_radius_meters": st.allowed_radius_meters}
+    except Exception:                                          # noqa: BLE001 - never break login
+        return None
 
 
 def _reporting_manager_block(request, organization, employee):

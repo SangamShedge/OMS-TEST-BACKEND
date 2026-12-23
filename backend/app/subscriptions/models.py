@@ -370,7 +370,7 @@ class LegalAcceptance(models.Model):
 
 class DataExport(models.Model):
     STATUS_CHOICES = [("QUEUED", "Queued"), ("RUNNING", "Building"), ("DONE", "Ready"), ("FAILED", "Failed"),
-                      ("EXPIRED", "Expired")]
+                      ("EXPIRED", "Expired"), ("DELETED", "Deleted")]           # batch 59: DELETED = removed by hand
 
     organization = models.ForeignKey("accounts.Organization", on_delete=models.CASCADE, related_name="data_exports")
     status = models.CharField(max_length=10, choices=STATUS_CHOICES, default="QUEUED", db_index=True)

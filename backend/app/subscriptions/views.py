@@ -585,6 +585,12 @@ class PlanChangeRequestAPIView(_AdminBase):
             transaction.on_commit(lambda: notify(users=admins, event_code="PLAN_CHANGE_REQUEST",
                                                  title="Plan change request", body=text + (f" Note: {note}" if note else ""),
                                                  reference_type="organization", reference_id=org.id))
+        try:                                                    # batch 59: email when switched on
+            from app.platform_support.alerts import _email
+            transaction.on_commit(lambda: _email("PLAN_CHANGE_REQUEST", f"Plan change request: {org.organization_name}",
+                                                 text + (f" Note: {note}" if note else "")))
+        except Exception:
+            pass
         return self.ok("Request sent to the platform team.", svc.event_row(ev),
                        http_status=status.HTTP_201_CREATED)
 
@@ -1689,3 +1695,172 @@ class SuLeadLinkAPIView(_LeadBase):
         except svc.SubscriptionError as exc:
             return self.err(exc)
         return self.ok("Linked.", leads.lead_row(lead, full=True))
+
+
+# =========================================================
+# BATCH 59: companies without a plan, storage clean-up requests, delete a data export
+# =========================================================
+
+class SuNoPlanListAPIView(_SuBase):
+    """#SU companies with no subscription yet (all modules, no limits): {search?, include_inactive?}."""
+
+    def post(self, request):
+        if (e := self.guard(request)):
+            return e
+        from app.accounts.models import Organization
+        qs = Organization.objects.exclude(id__in=Subscription.objects.values("organization_id")).select_related("owner")
+        if not self.parse_bool(request.data.get("include_inactive")):
+            qs = qs.filter(is_active=True)
+        q = str(request.data.get("search") or "").strip()
+        if q:
+            qs = qs.filter(Q(organization_name__icontains=q) | Q(owner__email__icontains=q))
+        rows = [{"organization_id": o.id, "organization_name": o.organization_name,
+                 "organization_code": getattr(o, "organization_code", None), "is_active": o.is_active,
+                 "status": getattr(o, "status", None), "created_at": o.created_at,
+                 "employees": svc.active_employees(o),
+                 "owner": ({"id": o.owner_id, "name": f"{o.owner.first_name} {o.owner.last_name}".strip(),
+                            "email": o.owner.email, "mobile": o.owner.mobile} if o.owner_id else None)}
+                for o in qs.order_by("-created_at")[:500]]
+        return self.ok("Companies without a plan fetched.", {"rows": rows, "count": len(rows)})
+
+
+class SuNoPlanAssignAPIView(_SuBase):
+    """#SU bulk: {organization_ids, plan_id, start: TRIAL | ACTIVE | UNPAID, trial_days?, period_end? (ACTIVE),
+    reason?} for companies that have no plan yet (others are skipped)."""
+
+    def post(self, request):
+        if (e := self.guard(request)):
+            return e
+        from app.accounts.models import Organization
+        from common.services import data_list
+        try:
+            ids = [int(x) for x in data_list(request.data, "organization_ids")]
+        except (TypeError, ValueError):
+            return self.fail("Validation failed.", {"organization_ids": ["A list of company ids."]})
+        if not ids:
+            return self.fail("Validation failed.", {"organization_ids": ["Choose at least one company."]})
+        plan = Plan.objects.filter(id=request.data.get("plan_id") or 0).first()
+        if plan is None:
+            return self.fail("Validation failed.", {"plan_id": ["Plan not found."]})
+        start = str(request.data.get("start") or "TRIAL").upper()
+        if start not in ("TRIAL", "ACTIVE", "UNPAID"):
+            return self.fail("Validation failed.", {"start": ["TRIAL, ACTIVE or UNPAID."]})
+        try:
+            period_end = self.date(request, "period_end")
+        except svc.SubscriptionError as exc:
+            return self.err(exc)
+        if start == "ACTIVE" and not period_end:
+            return self.fail("Validation failed.", {"period_end": ["Paid until which date?"]})
+        reason = str(request.data.get("reason") or "Plan assigned to a company without a plan")[:200]
+        done, skipped = [], []
+        for org in Organization.objects.filter(id__in=ids):
+            if Subscription.objects.filter(organization=org).exists():
+                skipped.append({"organization_id": org.id, "reason": "Already has a plan"})
+                continue
+            try:
+                with transaction.atomic():
+                    if start == "UNPAID":
+                        svc.start_unpaid(org, plan=plan, user=request.user, reason=reason)
+                    else:
+                        svc.assign_plan(org, plan, request.user, status=start,
+                                        trial_days=request.data.get("trial_days") if start == "TRIAL" else None,
+                                        period_end=period_end if start == "ACTIVE" else None, reason=reason)
+                done.append({"organization_id": org.id, "organization_name": org.organization_name})
+                _audit(request, "UPDATE", "Subscription", None,
+                       f"{org.organization_name}: plan {plan.name} ({start}) — company had no plan.", org=org)
+            except svc.SubscriptionError as exc:
+                skipped.append({"organization_id": org.id, "reason": str(exc), "errors": getattr(exc, "errors", None)})
+        missing = sorted(set(ids) - {r["organization_id"] for r in done + skipped})
+        skipped += [{"organization_id": i, "reason": "Company not found"} for i in missing]
+        return self.ok(f"Plan assigned to {len(done)} compan{'y' if len(done) == 1 else 'ies'}; {len(skipped)} skipped.",
+                       {"assigned": done, "skipped": skipped})
+
+
+CLEANUP_REQUEST_TYPES = ("ATTENDANCE_SELFIES", "CHAT_FILES", "VISITOR_PHOTOS", "HELPDESK_FILES", "SUPPORT_FILES",
+                         "REJECTED_APPLICANT_FILES", "WORKLOG_FILES", "DATA_EXPORTS")
+
+
+class StorageRequestCleanupAPIView(_AdminBase):
+    """#A perm settings.manage. {} -> the types that may be requested; {types, older_than_days, note?} -> a platform
+    support ticket (category STORAGE) for the platform team, with the details filled in."""
+
+    def post(self, request):
+        org, err = self.org_admin(request)
+        if err:
+            return err
+        from app.storage_manager.services import label_for
+        from common.services import data_list
+        options = [{"code": c, "label": label_for(c)} for c in CLEANUP_REQUEST_TYPES]
+        types = [str(t).strip().upper() for t in data_list(request.data, "types") if str(t).strip()]
+        if not types:
+            return self.ok("Clean-up options fetched.", {"types": options, "min_days": 7,
+                                                         "note": "Employee documents, bills, payment / project / "
+                                                                 "client documents and tax proofs are never deleted."})
+        errors = {}
+        bad = [t for t in types if t not in CLEANUP_REQUEST_TYPES]
+        if bad:
+            errors["types"] = [f"Not allowed: {', '.join(bad)}"]
+        try:
+            days = int(request.data.get("older_than_days"))
+            if not 7 <= days <= 3650:
+                raise ValueError
+        except (TypeError, ValueError):
+            errors["older_than_days"] = ["7 to 3650 days."]
+        if errors:
+            return self.fail("Validation failed.", errors)
+        from app.platform_support import services as support
+        labels = ", ".join(label_for(t) for t in types)
+        note = str(request.data.get("note") or "").strip()[:2000]
+        try:
+            with transaction.atomic():
+                t = support.create_ticket(org, request.user, {
+                    "category": "STORAGE", "priority": "NORMAL", "source": "WEB", "module": "Storage",
+                    "subject": f"Storage clean-up request: {labels}"[:200],
+                    "description": (f"Please delete these files older than {days} days: {labels}."
+                                    + (f"\n\nNote: {note}" if note else ""))}, [])
+                t.request_details = {"kind": "STORAGE_CLEANUP", "types": types, "older_than_days": days,
+                                     "note": note}
+                t.save(update_fields=["request_details"])
+        except support.SupportError as exc:
+            return self.fail(str(exc), exc.errors)
+        _audit(request, "CREATE", "PlatformTicket", t.id, f"Storage clean-up requested ({labels}, {days} days).",
+               org=org)
+        return self.ok("Clean-up request sent to the platform team.",
+                       {"ticket_id": t.id, "number": t.number, "types": types, "older_than_days": days},
+                       http_status=status.HTTP_201_CREATED)
+
+
+def _delete_export(view, request, export, org):
+    if export is None:
+        return view.fail("Export not found.", http_status=status.HTTP_404_NOT_FOUND)
+    if export.status in ("QUEUED", "RUNNING"):
+        return view.fail("This export is still being prepared.")
+    if export.file_key:
+        dataprivacy.delete_files([export.file_key])
+    DataExport.objects.filter(id=export.id).update(status="DELETED", file_key="")
+    _audit(request, "DELETE", "DataExport", export.id, "Company data export deleted.", org=org)
+    return view.ok("Export deleted.", {"export_id": export.id, "status": "DELETED"})
+
+
+class DataExportDeleteAPIView(_AdminBase):
+    """#A owner only {export_id}: delete the ZIP now (no need to wait for it to expire)."""
+
+    def post(self, request):
+        org, err = self.org_admin(request)
+        if err:
+            return err
+        if org.owner_id != request.user.id:
+            return self.fail("Only the company owner can delete company data exports.",
+                             http_status=status.HTTP_403_FORBIDDEN)
+        return _delete_export(self, request, DataExport.objects.filter(
+            organization=org, id=request.data.get("export_id") or 0).first(), org)
+
+
+class SuDataExportDeleteAPIView(_SuBase):
+    """#SU {export_id}"""
+
+    def post(self, request):
+        if (e := self.guard(request)):
+            return e
+        ex = DataExport.objects.select_related("organization").filter(id=request.data.get("export_id") or 0).first()
+        return _delete_export(self, request, ex, ex.organization if ex else None)

@@ -6,6 +6,7 @@ from .views import (
     EmployeeShiftAssignmentListAPIView, EmployeeShiftAssignmentCreateAPIView, EmployeeShiftAssignmentUpdateAPIView,
     EmployeeShiftAssignmentBulkAPIView, EmployeeShiftAssignmentPatternAPIView, EmployeeShiftAssignmentBulkCloseAPIView,
     AttendancePunchAPIView, AttendanceListAPIView, MyAttendanceListAPIView, MyShiftAssignmentListAPIView, AttendanceDetailAPIView, AttendanceBulkMarkAbsentAPIView,
+    AttendanceBulkMarkPresentAPIView, AttendanceManualSheetAPIView, AttendanceManualSaveAPIView, AttendanceManualUndoAPIView,
     AttendanceCorrectionCreateAPIView, AttendanceCorrectionListAPIView, AttendanceCorrectionReviewAPIView,
     MyAttendanceCorrectionAPIView, FaceRecognitionAPIView,
     AttendanceDeviceCreateAPIView, AttendanceDeviceListAPIView, AttendanceDeviceUpdateAPIView,
@@ -55,6 +56,13 @@ urlpatterns = [
     path("detail/", AttendanceDetailAPIView.as_view()),                                                 #E #A  own record, or in team/all scope
     path("register/list/", AttendanceRegisterListAPIView.as_view()),                                    #E #A  employee x date grid; scope: self|team|all (attendance.view_*)
     path("bulk-mark-absent/", AttendanceBulkMarkAbsentAPIView.as_view()),                               #A  perm: attendance.correct  dates up to yesterday
+
+    # Manual attendance (batch 59): in / out from the shift unless given; own attendance never; payroll-locked
+    # months refused; leave / holidays / weekly offs kept; punched days kept unless overwrite + reason
+    path("bulk-mark-present/", AttendanceBulkMarkPresentAPIView.as_view()),                             #A  perm: attendance.correct  scope team|all  {from_date, to_date, status P|HD, employee_ids? | department_id? | branch_id? | shift_id?, in_time?, out_time?, overwrite?, reason?, preview?}
+    path("manual/sheet/", AttendanceManualSheetAPIView.as_view()),                                      #A  perm: attendance.correct  scope team|all  {date, employee_ids? | department_id? | branch_id? | shift_id?, search?}
+    path("manual/save/", AttendanceManualSaveAPIView.as_view()),                                        #A  perm: attendance.correct  scope team|all  {date, rows [{employee_id, status P|HD|A, in_time?, out_time?, note?}], overwrite?, reason?, preview?}
+    path("manual/undo/", AttendanceManualUndoAPIView.as_view()),                                        #A  perm: attendance.correct  scope team|all  {from_date, to_date, employee_ids? | filters, preview?} MANUAL / BULK days only
 
     # Corrections
     path("corrections/create/", AttendanceCorrectionCreateAPIView.as_view()),                           #E  own record (attendance.correct for others)

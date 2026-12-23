@@ -981,3 +981,25 @@ BATCH 51 — FACE ENGINE SETTING (server)
 BATCH 53
   corrections list / detail rows + paired_correction_id (only on a missed-day request: the id of the other
   half, check-in <-> check-out). Pending and decided requests. Show the pair as one item.
+
+BATCH 59 — MANUAL ATTENDANCE (perm attendance.correct; employees in the caller's scope; own attendance never)
+  settings/ + attendance_mode PUNCH (default) | MANUAL (punching refused; HR marks attendance) | BOTH.
+  photo_required / location_required now mean "check or not": when off, a photo / GPS the app sends is still saved
+  (photo kept, distance recorded) but never checked or refused.
+  Select employees (all four APIs): employee_ids | department_id | branch_id | shift_id | nothing = everyone in scope.
+  In / out times: not given -> from that day's shift (P = shift start..end, HD = start..middle; late / overtime 0);
+  given -> used as is, late / early / overtime worked out; status stays the one chosen.
+  POST bulk-mark-present/ {from_date, to_date (<= today, up to 62 days), status P | HD, in_time?, out_time?,
+       overwrite?, reason?, preview?}
+  POST manual/sheet/      {date, filters?, search?} -> rows {employee, shift, shift_start/end, day_type, current,
+       punched, editable, locked_reason}, regenerate_payroll, attendance_mode
+  POST manual/save/       {date, rows [{employee_id, status P | HD | A, in_time?, out_time?, note?}], overwrite?,
+       reason?, preview?} (A = no times; up to 2000 rows; the register may change its own entries)
+  POST manual/undo/       {from_date, to_date, filters?, preview?} removes MANUAL / BULK days only
+  Answers: {preview, counts {created, updated, removed, skipped}, skipped_by_reason [{reason, label, days}],
+            regenerate_payroll [draft runs], warnings, rows [{employee_id, date, result, reason?, check_in, ...}]}
+  Skipped: FUTURE, NOT_EMPLOYED, INACTIVE, PAYROLL_FINALIZED, HOLIDAY, WEEKLY_OFF, ON_LEAVE, NO_SHIFT (bulk only),
+           PUNCHED / ALREADY_MARKED / ABSENT_MARKED (send overwrite + reason), PENDING_REQUEST, SAME,
+           HAS_PUNCHES (undo).
+  Records: entry_source PUNCH | MANUAL | BULK and manual_note in list / detail answers. Payroll counts them like
+  any day (P = 1, HD = 0.5); regenerate a draft payroll afterwards.

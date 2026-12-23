@@ -223,6 +223,14 @@ def verify(token, code, request):
         req.save(update_fields=["status", "organization", "user", "finished_at"])
         event(org, "SIGNED_UP", f"Company created by public sign-up ({req.email}).", user,
               {"signup_id": req.id}, visible=False)
+        try:                                                    # batch 59: tell the platform team
+            from app.platform_support.alerts import platform_alert
+            platform_alert("COMPANY_SIGNUP", f"New company signed up: {org.organization_name}",
+                           f"{req.first_name} {req.last_name or ''} ({req.email}, {req.mobile}) created "
+                           f"{org.organization_name} by public sign-up.", reference_type="organization",
+                           reference_id=org.id)
+        except Exception:
+            pass
     return user, org
 
 

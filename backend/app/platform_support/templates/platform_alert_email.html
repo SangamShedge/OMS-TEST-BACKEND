@@ -1,0 +1,14 @@
+{% extends "email/base.html" %}
+{% comment %}Batch 59: super admin platform alert / daily digest. Context: title, body, lines, link_label{% endcomment %}
+{% block title %}{{ title }}{% endblock %}
+{% block preheader %}{{ body|truncatechars:120 }}{% endblock %}
+{% block heading %}{{ title }}{% endblock %}
+{% block subheading %}My Office HRMS — platform alert{% endblock %}
+{% block content %}
+<p style="margin:0 0 16px;white-space:pre-line;">{{ body }}</p>
+{% if lines %}<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="border-collapse:collapse;margin:0 0 16px;">
+{% for l in lines %}<tr><td style="padding:6px 8px;border-bottom:1px solid #e5e7eb;color:#334155;">{{ l }}</td></tr>{% endfor %}
+</table>{% endif %}
+<p style="margin:0;color:#64748b;font-size:13px;">Open the super admin console to act on it.</p>
+{% endblock %}
+{% block footer_note %}Sent to the platform alert addresses set in support settings.{% endblock %}

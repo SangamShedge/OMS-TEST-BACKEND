@@ -332,6 +332,10 @@ CELERY_BEAT_SCHEDULE = {
         "task": "app.disbursements.tasks.reconcile_disbursements",
         "schedule": 120.0,
     },
+    "platform-ticket-overdue": {
+        "task": "app.platform_support.tasks.ticket_overdue_task",
+        "schedule": 900.0,
+    },
 }
 
 

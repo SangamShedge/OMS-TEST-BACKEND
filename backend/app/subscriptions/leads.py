@@ -130,14 +130,23 @@ def _tell_admins(lead):
     from app.accounts.models import User
     from app.communications.notification_service import notify
     admins = list(User.objects.filter(is_superuser=True, is_active=True))
+    body = (f"{lead.company_name} — {lead.contact_name} ({lead.email}, {lead.mobile})"
+            + (f", {lead.employee_count} employees" if lead.employee_count else ""))
     if admins:
         try:
-            notify(users=admins, event_code="DEMO_REQUEST", title="New demo / trial request",
-                   body=f"{lead.company_name} — {lead.contact_name} ({lead.email}, {lead.mobile})"
-                        + (f", {lead.employee_count} employees" if lead.employee_count else ""),
+            notify(users=admins, event_code="DEMO_REQUEST", title="New demo / trial request", body=body,
                    reference_type="demo_request", reference_id=lead.id)
         except Exception:
             logger.exception("Lead notice failed")
+    # Batch 59: email to the platform alert addresses
+    try:
+        from app.platform_support.alerts import _email
+        _email("LEAD_NEW", f"New demo / trial request: {lead.company_name}", body,
+               lines=[x for x in (f"City: {lead.city}" if lead.city else "",
+                                  f"Preferred time: {lead.preferred_time}" if getattr(lead, "preferred_time", "") else "",
+                                  f"Message: {lead.message}" if getattr(lead, "message", "") else "") if x])
+    except Exception:
+        logger.exception("Lead email failed")
 
 
 # ---------------------------------------------------------------- super admin

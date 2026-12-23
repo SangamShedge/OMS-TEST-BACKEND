@@ -155,3 +155,10 @@ BATCH 58b — MODULES SWITCHED OFF FOR THE WHOLE PLATFORM
     API 403 {reason: MODULE_NOT_AVAILABLE}; not in my-access / plan compare / pricing page / plan rows;
     MODULE_GRANT override refused. Plans keep the module in their list, so switching it on again restores it.
   su/modules/ rows carry "available".
+
+BATCH 59
+  su/no-plan/list/ {search?, include_inactive?} companies without a plan (employees, owner, created).
+  su/no-plan/assign/ {organization_ids, plan_id, start TRIAL | ACTIVE | UNPAID, trial_days? (TRIAL), period_end?
+    (ACTIVE, required), reason?} -> assigned / skipped (already has a plan).
+  su/data-export/delete/ {export_id}: delete a company's export ZIP now (status DELETED).
+  Payment received / failed and new sign-ups also alert the platform team (see platform support settings).

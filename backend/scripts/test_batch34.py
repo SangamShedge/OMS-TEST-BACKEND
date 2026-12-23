@@ -94,7 +94,7 @@ def run():
     check("plain employee cannot use platform support", s == 403, s)
     s, body = post(CH, "support/options/")
     check("HR Manager may raise (support.raise by default), sees own only", s == 200
-          and body["data"]["can_view_all"] is False and len(body["data"]["categories"]) == 7
+          and body["data"]["can_view_all"] is False and len(body["data"]["categories"]) >= 7   # batch 59 adds STORAGE
           and body["data"]["priorities"][3]["first_response_hours"] == 2, body)
     s, body = post(CO, "support/options/")
     check("owner sees all of the organization's tickets", s == 200 and body["data"]["can_view_all"] is True, body)

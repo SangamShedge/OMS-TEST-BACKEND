@@ -313,6 +313,9 @@ def mark_paid(inv, payment, user=None):
         sub.save(update_fields=["suspended_for_nonpayment", "updated_at"])
     _tell_company(org, "PAYMENT_RECEIVED", "Payment received",
                   f"₹{payment.amount} received. Invoice {inv.number} is ready to download.")
+    _platform(  # batch 59
+        "PAYMENT_RECEIVED", f"Payment received: {org.organization_name}",
+        f"₹{payment.amount} — invoice {inv.number} ({payment.get_method_display()}).", org.id)
     return inv
 
 
@@ -326,7 +329,18 @@ def payment_failed(payment, reason):
     _tell_company(payment.organization, "PAYMENT_FAILED", "Payment failed",
                   f"Your payment of ₹{payment.amount} failed ({payment.failure_reason}). Please try again from "
                   f"Plan & billing.")
+    _platform("PAYMENT_FAILED", f"Payment failed: {payment.organization.organization_name}",  # batch 59
+              f"₹{payment.amount}: {payment.failure_reason}", payment.organization_id)
     return payment
+
+
+def _platform(event_code, title, body, org_id):
+    """Batch 59: tell the platform team (never breaks billing)."""
+    try:
+        from app.platform_support.alerts import platform_alert
+        platform_alert(event_code, title, body, reference_type="organization", reference_id=org_id)
+    except Exception:
+        logger.exception("Platform alert failed (%s)", event_code)
 
 
 def verify_checkout(org, order_id, payment_id, signature, user):

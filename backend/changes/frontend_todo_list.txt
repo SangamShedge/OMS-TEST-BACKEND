@@ -740,3 +740,64 @@ BATCH 58b — FRONTEND CHANGES (modules switched off for the platform; social me
     ================================================================================
     - subscriptions/public/plans/: switched-off modules are not in "modules" nor in plans' module_codes.
     - social_media/meta/callback/ (Meta redirect) unchanged for the browser.
+
+
+BATCH 59 — FRONTEND CHANGES (manual attendance, attendance mode, platform alerts, companies without a plan,
+    storage clean-up requests, delete data exports)
+    Additive. No URL or field removed.
+    
+    ================================================================================
+    1. EMPLOYEE APP (#E, #RM)
+    ================================================================================
+    - login / my-profile: NEW data.attendance
+        {mode PUNCH|MANUAL|BOTH, can_punch, can_mark_manual, photo_required, location_required, allowed_radius_meters}
+      * can_punch false -> hide the punch screen (server refuses punches in MANUAL mode with a message).
+      * photo_required false -> no camera needed; a photo the app sends anyway is only kept (no face check, never
+        refused). location_required false -> GPS optional (kept, distance recorded, never refused).
+      * can_mark_manual true (perm attendance.correct, e.g. team lead) -> show "Mark attendance" for the team
+        (same APIs as the admin website below, scope = own team, own attendance excluded).
+    - Attendance records (my-attendance, detail, lists): NEW entry_source PUNCH | MANUAL | BULK and manual_note ->
+      show a small "Marked by HR" tag for MANUAL / BULK.
+    
+    ================================================================================
+    2. ADMIN WEBSITE (#A)
+    ================================================================================
+    - Settings -> Attendance: NEW attendance_mode (Punch / Manual entry / Both). Hint for photo / location switches:
+      "Off = not checked; a photo / location sent is still saved."
+    - NEW Attendance -> Mark attendance (perm attendance.correct, scope team | all):
+        attendance/manual/sheet/  {date, employee_ids? | department_id? | branch_id? | shift_id?, search?}
+        attendance/manual/save/   {date, rows [{employee_id, status P|HD|A, in_time?, out_time?, note?}], overwrite?,
+                                   reason?, preview?}
+        attendance/bulk-mark-present/ {from_date, to_date, status P|HD, employee_ids? | filters, in_time?, out_time?,
+                                   overwrite?, reason?, preview?}
+        attendance/manual/undo/   {from_date, to_date, employee_ids? | filters, preview?}
+      Answers: counts, skipped_by_reason [{reason, label, days}], rows, warnings (regenerate payroll),
+      regenerate_payroll. Use preview: true first, then the same call without it. overwrite needs a reason.
+    - Attendance lists: show entry_source tag + manual_note.
+    - NEW Storage -> "Request clean-up": subscriptions/storage/request-cleanup/ {} -> types; then
+      {types, older_than_days (min 7), note?} -> 201 {ticket_id, number} (opens in Platform support as category
+      "Storage / file clean-up"). Notification STORAGE_NEAR_QUOTA when 90 %+ used.
+    - Platform support: category list (options/) now includes STORAGE; ticket rows may have request_details.
+    - Company data (owner): NEW "Delete" on an export -> subscriptions/data-export/delete/ {export_id};
+      export status can be DELETED.
+    
+    ================================================================================
+    3. SUPER ADMIN (#SU)
+    ================================================================================
+    - NEW Companies without a plan: subscriptions/su/no-plan/list/ {search?, include_inactive?};
+      bulk assign subscriptions/su/no-plan/assign/ {organization_ids, plan_id, start TRIAL|ACTIVE|UNPAID,
+      trial_days?, period_end? (ACTIVE), reason?} -> assigned / skipped.
+    - Support settings (support/su/settings/): NEW alert_emails (list), alert_email_events (codes), daily_digest;
+      answer alert_events [{code, label, email}] -> checkbox list "also email".
+    - Notifications (communications/notifications/list/, unread-count/): super admins now get PLATFORM_* events
+      (TICKET_OVERDUE, LEAD_FOLLOW_UP, COMPANY_SIGNUP, PAYMENT_RECEIVED, PAYMENT_FAILED, STORAGE_NEAR_QUOTA ...)
+      -> show the bell in the console.
+    - Ticket detail (support/su/tickets/detail/): NEW cleanup_preview for STORAGE requests: per type files /
+      estimated_bytes and run_with -> button "Run clean-up" = storage/su/cleanup/run/ with run_with.
+    - Data exports: NEW delete subscriptions/su/data-export/delete/ {export_id}.
+    - Storage policies: NEW category DATA_EXPORTS "Company data exports" (off by default, 7 days).
+    
+    ================================================================================
+    4. PUBLIC / KIOSK (#PUB, #KIOSK)
+    ================================================================================
+    - Kiosk / device punches follow attendance_mode (refused in MANUAL) and the photo / location "check or not" rule.

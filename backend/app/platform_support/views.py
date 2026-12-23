@@ -58,7 +58,27 @@ def ticket_row(t, support=False):
     if support:
         row["organization"] = {"id": t.organization_id, "name": t.organization.organization_name}
         row["assigned_to"] = t.assigned_to_id
+    row["request_details"] = t.request_details or None          # batch 59
     return row
+
+
+def _cleanup_preview(t):
+    """Batch 59: storage clean-up request -> what a clean-up of that company would delete, per type."""
+    d = t.request_details or {}
+    if t.category != "STORAGE" or not d.get("types"):
+        return None
+    from app.storage_manager import services as storage
+    out = []
+    for cat in d.get("types") or []:
+        try:
+            p = storage.preview(cat, d.get("older_than_days"), t.organization_id)
+            out.append({"category": cat, "label": storage.label_for(cat), "files": p.get("files"),
+                        "estimated_bytes": p.get("estimated_bytes"),
+                        "run_with": {"category": cat, "older_than_days": d.get("older_than_days"),
+                                     "organization_id": t.organization_id, "confirm": True}})
+        except Exception as exc:                                   # noqa: BLE001
+            out.append({"category": cat, "error": str(exc)[:200]})
+    return out
 
 
 def ticket_detail(t, support=False):
@@ -379,7 +399,9 @@ class SuTicketDetailAPIView(SupportBase):
         t, err = self.get_ticket(request)
         if err:
             return err
-        return self.ok("Ticket fetched successfully.", ticket_detail(t, True))
+        data = ticket_detail(t, True)
+        data["cleanup_preview"] = _cleanup_preview(t)              # batch 59: storage clean-up requests
+        return self.ok("Ticket fetched successfully.", data)
 
 
 class SuTicketReplyAPIView(SupportBase):
@@ -532,13 +554,47 @@ class SuSettingsAPIView(SupportBase):
                 st.auto_close_days, changed = n, True
             except (TypeError, ValueError):
                 errors["auto_close_days"] = ["1 to 90."]
+        # Batch 59: platform alerts
+        if "alert_emails" in request.data:
+            from django.core.validators import validate_email
+            from django.core.exceptions import ValidationError as _VE
+            from common.services import data_list
+            emails = [str(e).strip() for e in data_list(request.data, "alert_emails") if str(e).strip()]
+            bad = []
+            for e in emails:
+                try:
+                    validate_email(e)
+                except _VE:
+                    bad.append(e)
+            if bad or len(emails) > 10:
+                errors["alert_emails"] = [f"Invalid: {', '.join(bad)}" if bad else "Up to 10 addresses."]
+            else:
+                st.alert_emails, changed = list(dict.fromkeys(emails)), True
+        if "alert_email_events" in request.data:
+            from common.services import data_list
+            from .alerts import EVENTS
+            ev = [str(e).strip().upper() for e in data_list(request.data, "alert_email_events") if str(e).strip()]
+            bad = [e for e in ev if e not in EVENTS]
+            if bad:
+                errors["alert_email_events"] = [f"Unknown: {', '.join(bad)}"]
+            else:
+                st.alert_email_events, changed = [e for e in EVENTS if e in ev], True
+        if "daily_digest" in request.data:
+            v = request.data.get("daily_digest")
+            st.daily_digest = v if isinstance(v, bool) else str(v).strip().lower() in ("1", "true", "yes")
+            changed = True
         if errors:
             return self.fail("Validation failed.", errors)
         if changed:
             st.updated_by = request.user
             st.save()
+        from .alerts import EVENTS
         return self.ok("Support settings saved." if changed else "Support settings fetched.", {
             "first_response_hours": st.first_response_hours, "resolution_hours": st.resolution_hours,
             "auto_close_days": st.auto_close_days, "updated_at": st.updated_at,
+            "alert_emails": st.alert_emails or [], "alert_email_events": st.alert_email_events or [],
+            "daily_digest": st.daily_digest,
+            "alert_events": [{"code": k, "label": v, "email": k in (st.alert_email_events or [])}
+                             for k, v in EVENTS.items()],
             "agents": [{"id": u.id, "name": _name(u)} for u in svc.super_admins()],
         })

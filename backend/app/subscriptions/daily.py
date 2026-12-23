@@ -74,4 +74,10 @@ def run_daily(dry_run=False):
         from .dataprivacy import deletion_daily, expire_exports
         out["data"] = deletion_daily()
         out["exports_expired"] = expire_exports()
+        # Batch 59: lead follow-ups, storage warnings, daily digest
+        try:
+            from app.platform_support.alerts import run_daily as platform_daily
+            out["platform"] = platform_daily()
+        except Exception:
+            logger.exception("Platform daily alerts failed")
     return out

@@ -67,6 +67,8 @@ CATEGORIES = [
      "Older than N days."),
     ("SOCIAL_MEDIA_FILES", "Social media files", ("social_media/",), True, False, 90,
      "Published posts, N days after the last update."),
+    ("DATA_EXPORTS", "Company data exports", ("exports/",), True, False, 7,
+     "Exports finished more than N days ago (they also expire on their own)."),         # batch 59
     # never deleted
     ("EMPLOYEE_FILES", "Employee documents, photos, letters", ("employees/",), False, False, None, ""),
     ("EXPENSE_FILES", "Expense and reimbursement bills", ("expenses/",), False, False, None, ""),
@@ -310,6 +312,12 @@ def targets(category, older_than_days=None, organization_id=None, keep_last=None
             return []
         return _file_targets(by_org(M.objects.filter(created_at__lt=cutoff), "entry__organization_id"), "file",
                              "entry__organization_id")
+    if category == "DATA_EXPORTS":                       # batch 59
+        M = _model("subscriptions.DataExport")
+        if M is None:
+            return []
+        return _file_targets(by_org(M.objects.filter(status__in=("DONE", "EXPIRED"), finished_at__lt=cutoff),
+                                    "organization_id"), "file_key", "organization_id")
     if category == "SOCIAL_MEDIA_FILES":
         if org:
             return []
@@ -477,7 +485,8 @@ def _org_path(model):
     return None
 
 
-EXTRA_KEY_FIELDS = [("platform_support.PlatformTicketAttachment", "file_key")]
+EXTRA_KEY_FIELDS = [("platform_support.PlatformTicketAttachment", "file_key"),
+                    ("subscriptions.DataExport", "file_key")]                  # batch 59
 
 
 def reference_index(detail=False):

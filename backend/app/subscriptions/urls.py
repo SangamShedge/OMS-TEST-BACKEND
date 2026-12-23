@@ -5,10 +5,10 @@ from .views import (
     MyAccessAPIView, MyPlanAPIView, PlanChangeRequestAPIView, PlanCompareAPIView, PlanHistoryAPIView,
     SuAssignPlanAPIView, SuCompanyDetailAPIView, SuCompanyListAPIView, SuDashboardAPIView, SuExtendTrialAPIView,
     SuModulesAPIView, SuOverrideAddAPIView, SuOverrideRemoveAPIView, SuPlanListAPIView, SuPlanSaveAPIView,
-    SuPlanSetActiveAPIView, SuSetStatusAPIView, SuSettingsAPIView,
+    SuPlanSetActiveAPIView, SuSetStatusAPIView, SuSettingsAPIView, SuNoPlanAssignAPIView, SuNoPlanListAPIView,
     # Storage
     StorageBreakdownAPIView, StorageHistoryAPIView, StorageLargestFilesAPIView, StorageSummaryAPIView,
-    SuCompanyStorageAPIView,
+    SuCompanyStorageAPIView, StorageRequestCleanupAPIView,
     # Billing
     BillingCancelAPIView, BillingCancelDowngradeAPIView, BillingCheckoutAPIView, BillingDetailsAPIView,
     BillingFailedAPIView, BillingInvoiceDetailAPIView, BillingInvoiceListAPIView, BillingInvoicePdfAPIView,
@@ -23,7 +23,8 @@ from .views import (
     LeadResendAPIView, LeadSubmitAPIView, LeadVerifyAPIView, SuLeadApproveAPIView, SuLeadDetailAPIView,
     SuLeadLinkAPIView, SuLeadListAPIView, SuLeadRejectAPIView, SuLeadUpdateAPIView,
     # Data privacy
-    DataExportDownloadAPIView, DataExportListAPIView, DataExportRequestAPIView, SuDataExportDownloadAPIView,
+    DataExportDeleteAPIView, DataExportDownloadAPIView, DataExportListAPIView, DataExportRequestAPIView,
+    SuDataExportDeleteAPIView, SuDataExportDownloadAPIView,
     SuDataExportListAPIView, SuDataExportRequestAPIView, SuDeletionListAPIView, SuDeletionPreviewAPIView,
     SuDeletionRunAPIView,
 )
@@ -59,12 +60,15 @@ urlpatterns = [
     path("su/company/set-status/", SuSetStatusAPIView.as_view()),            #SU {organization_id, status (incl. UNPAID), period_end?, reason?}
     path("su/overrides/add/", SuOverrideAddAPIView.as_view()),               #SU {organization_id, kind, module?, value?, ends_on?, reason}
     path("su/overrides/remove/", SuOverrideRemoveAPIView.as_view()),         #SU {override_id, reason}
+    path("su/no-plan/list/", SuNoPlanListAPIView.as_view()),                 #SU companies without a plan {search?, include_inactive?} (batch 59)
+    path("su/no-plan/assign/", SuNoPlanAssignAPIView.as_view()),             #SU {organization_ids, plan_id, start TRIAL|ACTIVE|UNPAID, trial_days?, period_end?, reason?} (batch 59)
 
     # ---------------------------------------------------------------- Storage
     path("storage/summary/", StorageSummaryAPIView.as_view()),               #A  perm: settings.manage
     path("storage/breakdown/", StorageBreakdownAPIView.as_view()),           #A  perm: settings.manage
     path("storage/largest-files/", StorageLargestFilesAPIView.as_view()),    #A  perm: settings.manage {category?}
     path("storage/history/", StorageHistoryAPIView.as_view()),               #A  perm: settings.manage
+    path("storage/request-cleanup/", StorageRequestCleanupAPIView.as_view()),  #A  perm: settings.manage  {} -> options | {types, older_than_days, note?} -> platform support ticket (batch 59)
     # super admin
     path("su/company/storage/", SuCompanyStorageAPIView.as_view()),          #SU {organization_id}
 
@@ -123,10 +127,12 @@ urlpatterns = [
     path("data-export/request/", DataExportRequestAPIView.as_view()),        #A  owner
     path("data-export/list/", DataExportListAPIView.as_view()),              #A  owner
     path("data-export/download/", DataExportDownloadAPIView.as_view()),      #A  owner {export_id} -> ZIP
+    path("data-export/delete/", DataExportDeleteAPIView.as_view()),          #A  owner {export_id} delete the ZIP now (batch 59)
     # super admin
     path("su/data-export/request/", SuDataExportRequestAPIView.as_view()),   #SU {organization_id}
     path("su/data-export/list/", SuDataExportListAPIView.as_view()),         #SU {organization_id}
     path("su/data-export/download/", SuDataExportDownloadAPIView.as_view()), #SU {export_id}
+    path("su/data-export/delete/", SuDataExportDeleteAPIView.as_view()),     #SU {export_id} (batch 59)
     path("su/deletion/list/", SuDeletionListAPIView.as_view()),              #SU closed companies + history
     path("su/deletion/preview/", SuDeletionPreviewAPIView.as_view()),        #SU {organization_id}
     path("su/deletion/run/", SuDeletionRunAPIView.as_view()),                #SU {organization_id, confirm_name, reason, before_retention?}

@@ -126,9 +126,17 @@ def verify_office_location(
     branch_info = {"id": branch.id, "name": branch.name} if branch else None
 
     if not attendance_settings.location_required:
+        # Batch 59: no check, but the distance is still worked out for the record when possible.
+        distance = None
+        if None not in (latitude, longitude, office_lat, office_lng):
+            try:
+                distance = round(calculate_distance_meters(office_lat, office_lng, latitude, longitude), 2)
+            except (TypeError, ValueError):
+                distance = None
         return {
             "verified": True,
-            "distance_meters": None,
+            "distance_meters": distance,
+            "branch": branch_info,
             "message": "Location verification is disabled.",
         }
 
@@ -602,11 +610,17 @@ def process_attendance_punch(
 
     attendance_settings = get_attendance_settings(organization)
 
+    # Batch 59: punching switched off (attendance marked by HR / managers).
+    if getattr(attendance_settings, "attendance_mode", "PUNCH") == "MANUAL":
+        raise ValueError("Punching is switched off for your company. Your attendance is marked by HR.")
+
     face_result = {"verified": False, "similarity": None, "threshold": None}
     if attendance_settings.photo_required and not selfie_file:
         raise ValueError("A selfie is required for face verification.")
 
-    if selfie_file:
+    # Batch 59: photo_required = verify the face. When it is off, a photo the app sends is only kept for the
+    # record (no face check, never refused).
+    if selfie_file and attendance_settings.photo_required:
         try:
             face_result = verify_employee_face(
                 employee=employee,
@@ -752,7 +766,9 @@ def process_attendance_punch(
             "location_exempt": bool(location_result.get("location_exempt")),
             "photo_provided": bool(selfie_file),
             "face_verification": (
-                "Verified" if face_result["verified"] else "Skipped"
+                "Verified" if face_result["verified"]
+                else "Not checked (photo check off, photo kept for the record)" if selfie_file
+                else "Skipped"
             ),
             "face_model": "OpenCV SFace" if face_result["verified"] else None,
             "face_similarity": face_result["similarity"],

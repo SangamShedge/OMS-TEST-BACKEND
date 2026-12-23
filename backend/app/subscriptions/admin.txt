@@ -49,3 +49,11 @@ BATCH 56
   data-export/request/     owner only: ZIP of all company data (built in the background; owner notified)
   data-export/list/        owner only: status, size, expires_at (7 days)
   data-export/download/    owner only {export_id} -> ZIP
+
+BATCH 59
+  storage/request-cleanup/ (settings.manage): {} -> {types [{code, label}], min_days 7}; {types, older_than_days
+    (7-3650), note?} -> platform support ticket (category STORAGE) {ticket_id, number}. Only deletable types:
+    punch selfies, chat files, visitor photos, helpdesk / support attachments, rejected applicants' documents,
+    worklog files, data exports.
+  Storage near quota: company admins get "Storage almost full" at 90 % (once a day).
+  data-export/delete/ (owner) {export_id}: delete the ZIP now.

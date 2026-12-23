@@ -134,6 +134,16 @@ def create_ticket(organization, user, data, files):
     save_files(t, None, files, user)
     _notify(super_admins(), "PLATFORM_TICKET_NEW", f"New support ticket {t.number}",
             f"{organization.organization_name}: [{t.get_priority_display()}] {subject}", t)
+    # Batch 59: also by email when the event is switched on (urgent tickets by default)
+    try:
+        from .alerts import _email
+        ev = "TICKET_URGENT" if t.priority == "URGENT" else "TICKET_NEW"
+        body = (f"{organization.organization_name}: [{t.get_priority_display()}] {subject}\n"
+                f"Category: {t.get_category_display()}\n\n{description[:1500]}")
+        transaction.on_commit(lambda: _email(ev, f"{'Urgent ticket' if ev == 'TICKET_URGENT' else 'New ticket'} "
+                                                 f"{t.number}", body))
+    except Exception:
+        pass
     return t
 
 

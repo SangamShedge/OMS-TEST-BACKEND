@@ -3361,3 +3361,210 @@ AttendanceCorrectionListAPIView.rm_codes = ('attendance.view_team',)
 AttendanceCorrectionReviewAPIView.rm_codes = ('attendance.view_team', 'attendance.approve_correction')
 ShiftSwapListAPIView.rm_codes = ('attendance.view_team',)
 ShiftSwapReviewAPIView.rm_codes = ('attendance.view_team', 'attendance.approve_correction')
+
+
+# =========================================================
+# BATCH 59: BULK MARK PRESENT, MANUAL REGISTER, UNDO
+# perm attendance.correct; employees limited to the caller's attendance scope (team / all).
+# The caller's own attendance is never marked here (owner excepted).
+# =========================================================
+
+from .manual import ManualError  # noqa: E402  batch 59
+
+
+class _ManualAttendanceBase(AttendanceBaseAPIView):
+    required_perms = ("attendance.correct",)
+
+    def _ctx(self, request):
+        organization, err = self.get_organization(request)
+        if err:
+            return None, None, err
+        scope, err = self.attendance_scope(request, organization, "all")
+        if err:
+            return None, None, err
+        return organization, scope, None
+
+    def _employees(self, request, organization, scope, from_date=None, to_date=None):
+        """Selected employees in scope: employee_ids, or filters department_id / branch_id / shift_id, or all."""
+        from app.employees.models import Employee
+        from common.permissions import is_org_owner
+        from common.services import data_list
+        d = request.data
+        qs = scope.filter(Employee.objects.filter(organization=organization, is_active=True), "id")
+        ids = data_list(d, "employee_ids")
+        if ids:
+            try:
+                ids = [int(x) for x in ids]
+            except (TypeError, ValueError):
+                return None, self.failure("employee_ids must be a list of numbers.")
+            found = set(qs.filter(id__in=ids).values_list("id", flat=True))
+            missing = sorted(set(ids) - found)
+            if missing:
+                return None, Response({"status": False, "message": "Some employees are not in your scope.",
+                                       "errors": {"employee_ids": [f"Not allowed or not active: {missing}"]}},
+                                      status=status.HTTP_400_BAD_REQUEST)
+            qs = qs.filter(id__in=ids)
+        if d.get("department_id"):
+            qs = qs.filter(department_ref_id=d.get("department_id"))
+        if d.get("branch_id"):
+            qs = qs.filter(branch_id=d.get("branch_id"))
+        if d.get("shift_id"):
+            start, end = from_date or timezone.localdate(), to_date or timezone.localdate()
+            qs = qs.filter(id__in=EmployeeShiftAssignment.objects.filter(
+                organization=organization, shift_id=d.get("shift_id"), effective_from__lte=end,
+            ).filter(Q(effective_to__isnull=True) | Q(effective_to__gte=start)).values("employee_id"))
+        own = None
+        if not is_org_owner(request.user, organization):
+            own = get_employee_for_user(request.user, organization)
+            if own is not None:
+                qs = qs.exclude(id=own.id)
+        emps = list(qs.select_related("department_ref").order_by("employee_code"))
+        return emps, None
+
+    def _dates(self, request, *names):
+        out = []
+        for n in names:
+            try:
+                out.append(self.parse_date(request.data.get(n), n))
+            except ValueError as exc:
+                raise ManualError(str(exc))
+        return out
+
+    def _flag(self, name, default=False):
+        v = self.request.data.get(name, default)
+        return str(v).strip().lower() in ("1", "true", "yes") if isinstance(v, str) else bool(v)
+
+    def _fail(self, exc):
+        return Response({"status": False, "message": exc.message, **({"errors": exc.errors} if exc.errors else {})},
+                        status=status.HTTP_400_BAD_REQUEST)
+
+    def _log(self, request, organization, what, result):
+        if result["preview"]:
+            return
+        c = result["counts"]
+        self.audit(request=request, organization=organization, action="UPDATE", module="ATTENDANCE",
+                   object_type="AttendanceRecord", object_id=None,
+                   description=f"{what}: {c['created']} created, {c['updated']} updated, {c['removed']} removed, "
+                               f"{c['skipped']} skipped")
+
+
+class AttendanceBulkMarkPresentAPIView(_ManualAttendanceBase):
+    """#A perm attendance.correct {from_date, to_date, status P|HD, employee_ids? | department_id? | branch_id? |
+    shift_id?, in_time?, out_time?, overwrite?, reason?, preview?}"""
+
+    def post(self, request):
+        from .manual import ManualError as _E, bulk_mark_present, parse_time
+        organization, scope, err = self._ctx(request)
+        if err:
+            return err
+        try:
+            from_date, to_date = self._dates(request, "from_date", "to_date")
+            emps, err = self._employees(request, organization, scope, from_date, to_date)
+            if err:
+                return err
+            if not emps:
+                return self.failure("No employees match.")
+            result = bulk_mark_present(
+                organization, emps, from_date, to_date, status=request.data.get("status") or "PRESENT",
+                in_time=parse_time(request.data.get("in_time"), "in_time"),
+                out_time=parse_time(request.data.get("out_time"), "out_time"),
+                overwrite=self._flag("overwrite"), reason=request.data.get("reason") or "",
+                preview=self._flag("preview"), user=request.user)
+        except _E as exc:
+            return self._fail(exc)
+        self._log(request, organization, f"Bulk mark present {from_date} to {to_date}", result)
+        c = result["counts"]
+        verb = "Would mark" if result["preview"] else "Marked"
+        return self.success(f"{verb} {c['created'] + c['updated']} day(s); {c['skipped']} skipped.", result)
+
+
+class AttendanceManualSheetAPIView(_ManualAttendanceBase):
+    """#A perm attendance.correct {date, employee_ids? | department_id? | branch_id? | shift_id?, search?}"""
+
+    def post(self, request):
+        from .manual import ManualError as _E, manual_sheet
+        organization, scope, err = self._ctx(request)
+        if err:
+            return err
+        try:
+            (day,) = self._dates(request, "date")
+            if day is None:
+                raise _E("date is required (YYYY-MM-DD).")
+            emps, err = self._employees(request, organization, scope, day, day)
+            if err:
+                return err
+            search = str(request.data.get("search") or "").strip().lower()
+            if search:
+                emps = [e for e in emps if search in f"{e.employee_code} {e.first_name} {e.last_name or ''}".lower()]
+            emps = [e for e in emps if not e.joining_date or e.joining_date <= day]
+            if len(emps) > 1000:
+                raise _E("More than 1000 employees: filter by department / branch / shift.")
+            result = manual_sheet(organization, emps, day)
+        except _E as exc:
+            return self._fail(exc)
+        return self.success("Attendance sheet fetched.", result)
+
+
+class AttendanceManualSaveAPIView(_ManualAttendanceBase):
+    """#A perm attendance.correct {date, rows: [{employee_id, status P|HD|A, in_time?, out_time?, note?}],
+    overwrite?, reason?, preview?}"""
+
+    def post(self, request):
+        from .manual import ManualError as _E, manual_save
+        organization, scope, err = self._ctx(request)
+        if err:
+            return err
+        try:
+            (day,) = self._dates(request, "date")
+            if day is None:
+                raise _E("date is required (YYYY-MM-DD).")
+            rows = request.data.get("rows")
+            ids = []
+            for r in rows if isinstance(rows, list) else []:
+                try:
+                    ids.append(int((r or {}).get("employee_id")))
+                except (TypeError, ValueError, AttributeError):
+                    pass
+            from app.employees.models import Employee
+            from common.permissions import is_org_owner
+            qs = scope.filter(Employee.objects.filter(organization=organization, id__in=ids), "id")
+            if not is_org_owner(request.user, organization):
+                own = get_employee_for_user(request.user, organization)
+                if own is not None:
+                    qs = qs.exclude(id=own.id)
+            by_id = {e.id: e for e in qs}
+            result = manual_save(organization, day, rows, by_id, overwrite=self._flag("overwrite"),
+                                 reason=request.data.get("reason") or "", preview=self._flag("preview"),
+                                 user=request.user)
+        except _E as exc:
+            return self._fail(exc)
+        self._log(request, organization, f"Manual attendance {day}", result)
+        c = result["counts"]
+        verb = "Would save" if result["preview"] else "Saved"
+        return self.success(f"{verb} {c['created'] + c['updated']} row(s); {c['skipped']} skipped.", result)
+
+
+class AttendanceManualUndoAPIView(_ManualAttendanceBase):
+    """#A perm attendance.correct {from_date, to_date, employee_ids? | department_id? | branch_id? | shift_id?,
+    preview?} removes MANUAL / BULK days only."""
+
+    def post(self, request):
+        from .manual import ManualError as _E, manual_undo
+        organization, scope, err = self._ctx(request)
+        if err:
+            return err
+        try:
+            from_date, to_date = self._dates(request, "from_date", "to_date")
+            emps, err = self._employees(request, organization, scope, from_date, to_date)
+            if err:
+                return err
+            if not emps:
+                return self.failure("No employees match.")
+            result = manual_undo(organization, emps, from_date, to_date, preview=self._flag("preview"),
+                                 user=request.user)
+        except _E as exc:
+            return self._fail(exc)
+        self._log(request, organization, f"Undo manual attendance {from_date} to {to_date}", result)
+        c = result["counts"]
+        verb = "Would remove" if result["preview"] else "Removed"
+        return self.success(f"{verb} {c['removed']} manual day(s); {c['skipped']} kept.", result)

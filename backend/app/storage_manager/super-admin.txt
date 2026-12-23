@@ -1,0 +1,4 @@
+
+BATCH 59
+  New deletable category DATA_EXPORTS "Company data exports" (exports/), off by default, 7 days: exports finished
+  more than N days ago. Data export files now count for their company in the storage scan.
