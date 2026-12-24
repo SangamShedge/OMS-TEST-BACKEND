@@ -354,21 +354,7 @@ class LoginAPIView(APIView):
             )
 
         _sec.register_success(authenticated_user)
-
-        # Batch 57: 2-step sign-in (emailed code) unless this device is trusted
-        pol = _sec.policy(authenticated_user)
-        if _sec.needs_two_factor(authenticated_user, pol) and not _sec.device_trusted(
-                authenticated_user, request.data.get("trusted_device_token")):
-            try:
-                with transaction.atomic():
-                    _ch, data = _sec.start_challenge(authenticated_user, request)
-            except _sec.SecurityError as exc:
-                return Response({"status": False, "message": exc.message, "data": exc.data}, status=exc.http_status)
-            data["trust_device_days"] = pol.get("trust_days") or 0
-            return Response({"status": True, "message": f"Enter the code sent to {data['sent_to']}.", "data": data},
-                            status=status.HTTP_200_OK)
-
-        return finish_login(request, authenticated_user, pol)
+        return two_step_or_finish(request, authenticated_user)
 
 
 
@@ -937,11 +923,12 @@ class SendOTPAPIView(APIView):
         # Generate 6-digit OTP
         otp = f"{secrets.randbelow(1000000):06d}"
 
-        # Create OTP record (plain text, expires in 5 minutes)
+        # Create OTP record (batch 61: only a keyed hash of the code is stored; expires in 5 minutes)
+        from .security import otp_hash
         otp_record = EmailOTP.objects.create(
             email=email,
             purpose=purpose,
-            otp=otp,
+            otp=otp_hash(email, otp),
             expires_at=timezone.now() + timedelta(minutes=5),
         )
 
@@ -1033,8 +1020,9 @@ class VerifyOTPAPIView(APIView):
                 status=status.HTTP_400_BAD_REQUEST,
             )
 
-        # Verify OTP (plain text comparison)
-        if otp_record.otp != otp:
+        # Verify OTP (batch 61: compared with the stored hash)
+        from .security import otp_matches
+        if not otp_matches(otp_record, otp):
             otp_record.attempts += 1
             otp_record.save(update_fields=["attempts"])
             remaining_attempts = max(0, self.MAX_ATTEMPTS - otp_record.attempts)
@@ -3487,6 +3475,38 @@ class SuOwnerLoginHelpAPIView(OrgAPIView):
 # =========================================================
 # BATCH 57: SIGN-IN FINISH, 2-STEP SIGN-IN, SECURITY SETTINGS
 # =========================================================
+def two_step_or_finish(request, user, pol=None, via=None):
+    """Batch 57/61: ask for the 2-step code (email or authenticator app) unless not needed, the device is trusted or
+    an admin reset allows one sign-in without it; otherwise sign in."""
+    from . import security as _sec
+    pol = pol or _sec.policy(user)
+    need = _sec.needs_two_factor(user, pol)
+    if need and via == "GOOGLE" and pol["two_factor"] != "REQUIRED":
+        need = False                       # batch 61: Google sign-in skips an OPTIONAL 2-step (not a REQUIRED one)
+    if need and _sec.device_trusted(user, request.data.get("trusted_device_token")):
+        need = False
+    if need and _sec.use_skip(user):
+        log_activity(request=request, user=user, action="LOGIN", module="SECURITY", object_type="User",
+                     object_id=user.id, description="Signed in without the 2-step code once (after an admin reset).")
+        need = False
+    if not need:
+        return finish_login(request, user, pol)
+    try:
+        with transaction.atomic():
+            _ch, data = _sec.start_challenge(user, request, pol)
+    except _sec.SecurityError as exc:
+        return Response({"status": False, "message": exc.message, "data": exc.data}, status=exc.http_status)
+    data["trust_device_days"] = pol.get("trust_days") or 0
+    if data["channel"] == "APP":
+        msg = "Enter the 6-digit code from your authenticator app."
+    elif data.get("email_sent") is False:
+        msg = (f"We could not send the code to {data['sent_to']}. Tap 'Resend code' in a minute, or ask your "
+               f"admin to check your email address.")
+    else:
+        msg = f"Enter the code sent to {data['sent_to']}."
+    return Response({"status": True, "message": msg, "data": data}, status=status.HTTP_200_OK)
+
+
 def finish_login(request, user, pol=None, trusted_device_token=None, message="Login successful."):
     """Tokens + the usual login response; signs out the oldest devices beyond the company's limit."""
     from . import security as _sec
@@ -3505,15 +3525,16 @@ def finish_login(request, user, pol=None, trusted_device_token=None, message="Lo
 
 
 class LoginVerifyTwoFactorAPIView(APIView):
-    """#PUB {challenge_token, code, trust_device? (true)} -> tokens (+ trusted_device_token to send as
-    trusted_device_token on the next login from this device)."""
+    """#PUB {challenge_token, code, method? (RECOVERY for a recovery code), trust_device? (true)} -> tokens
+    (+ trusted_device_token to send as trusted_device_token on the next login from this device)."""
     permission_classes = [AllowAny]
     throttle_classes = [LoginRateThrottle]
 
     def post(self, request):
         from . import security as _sec
         try:
-            user = _sec.verify_challenge(request.data.get("challenge_token"), request.data.get("code"))
+            user = _sec.verify_challenge(request.data.get("challenge_token"), request.data.get("code"),
+                                         method=request.data.get("method"))
         except _sec.SecurityError as exc:
             return Response({"status": False, "message": exc.message, "data": exc.data}, status=exc.http_status)
         if not user.is_active:
@@ -3528,29 +3549,41 @@ class LoginVerifyTwoFactorAPIView(APIView):
 
 
 class LoginResendTwoFactorAPIView(APIView):
-    """#PUB {challenge_token} new code (once a minute, 5 times)."""
+    """#PUB {challenge_token, method? (EMAIL: on an authenticator-app sign-in, send a code by email instead)}
+    new code (once a minute, 5 times)."""
     permission_classes = [AllowAny]
     throttle_classes = [LoginRateThrottle]
 
     def post(self, request):
         from . import security as _sec
         try:
-            _sec.resend_challenge(request.data.get("challenge_token"))
+            with transaction.atomic():
+                ch = _sec.resend_challenge(request.data.get("challenge_token"), method=request.data.get("method"))
         except _sec.SecurityError as exc:
             return Response({"status": False, "message": exc.message, "data": exc.data}, status=exc.http_status)
-        return Response({"status": True, "message": "A new code was sent.", "data": None})
+        ch.refresh_from_db(fields=["email_failed"])
+        data = {"channel": "EMAIL", "sent_to": _sec._mask(ch.user.email), "email_sent": not ch.email_failed}
+        if ch.email_failed:
+            return Response({"status": False, "message": "We could not send the code. Try again in a minute, or ask "
+                                                         "your admin to check your email address.", "data": data},
+                            status=status.HTTP_502_BAD_GATEWAY)
+        return Response({"status": True, "message": f"A new code was sent to {data['sent_to']}.", "data": data})
 
 
 SEC_FIELDS = {"admin_2fa": "choice", "employee_2fa": "choice", "trust_device_days": (0, 90),
               "password_min_length": (6, 64), "password_require_mix": "bool", "password_expiry_days": (0, 365),
               "lockout_attempts": (0, 20), "lockout_minutes": (1, 1440), "idle_timeout_minutes": (0, 1440),
-              "max_devices": (0, 20)}
+              "max_devices": (0, 20),
+              "allow_email_2fa": "bool", "allow_app_2fa": "bool", "allow_google_login": "bool"}       # batch 61
 
 
 def _sec_row(s):
     from .models import PlatformSecuritySettings
     row = {k: getattr(s, k) for k in SEC_FIELDS}
-    row["admin_2fa_forced_by_platform"] = PlatformSecuritySettings.get().force_admin_2fa
+    plat = PlatformSecuritySettings.get()
+    row["admin_2fa_forced_by_platform"] = plat.force_admin_2fa
+    from . import google_auth                                      # batch 61
+    row["google_available"] = bool(plat.google_login_enabled and google_auth.configured())
     row["updated_at"] = s.updated_at
     return row
 
@@ -3590,6 +3623,8 @@ class CompanySecuritySettingsAPIView(OrgAPIView):
                 v = int(v)
             if getattr(s, k) != v:
                 changed[k] = v
+        if not changed.get("allow_email_2fa", s.allow_email_2fa) and not changed.get("allow_app_2fa", s.allow_app_2fa):
+            errors["allow_email_2fa"] = ["Keep at least one 2-step method (email or authenticator app)."]
         if errors:
             return self.fail("Validation failed.", errors)
         if changed:
@@ -3610,9 +3645,19 @@ class MySecurityAPIView(OrgAPIView):
         from .models import TrustedDevice
         pol = _sec.policy(request.user)
         sec = _sec.user_sec(request.user)
+        from .models import SocialLogin
+        from . import google_auth
         return self.ok("Fetched.", {
             "two_factor_rule": pol["two_factor"], "two_factor_on": _sec.needs_two_factor(request.user, pol),
             "can_choose": pol["two_factor"] == "OPTIONAL", "my_choice": sec.two_factor_enabled,
+            # batch 61
+            "tier": pol.get("tier") or "EMPLOYEE", "method": _sec.method_for(request.user, pol, sec),
+            "app_allowed": pol.get("allow_app", True), "email_allowed": pol.get("allow_email", True),
+            "app_configured": bool(sec.totp_secret), "app_since": sec.totp_confirmed_at,
+            "recovery_codes_left": _sec.recovery_left(request.user) if sec.totp_secret else 0,
+            "google_available": bool(pol.get("allow_google", True) and google_auth.configured()),
+            "google_linked": SocialLogin.objects.filter(user=request.user, provider="GOOGLE").exists(),
+            "has_password": request.user.has_usable_password(),
             "trust_device_days": pol.get("trust_days") or 0,
             "password_change_required": _sec.password_change_required(request.user, pol),
             "password_changed_at": sec.password_changed_at,
@@ -3682,7 +3727,7 @@ class SecurityUnlockAPIView(OrgAPIView):
 
 class SuSecuritySettingsAPIView(OrgAPIView):
     """#SU get / save {superadmin_2fa, superadmin_trust_device_days 0-90, force_admin_2fa, lockout_attempts 0-20,
-    lockout_minutes, password_min_length 6-64}. Warning in the answer when super admin 2-step sign-in is off."""
+    lockout_minutes, password_min_length 6-64, google_login_enabled, google_signup_enabled (batch 61)}. Warning in the answer when super admin 2-step sign-in is off."""
 
     def post(self, request):
         from .models import PlatformSecuritySettings
@@ -3691,7 +3736,7 @@ class SuSecuritySettingsAPIView(OrgAPIView):
             return denied
         p = PlatformSecuritySettings.get()
         d, errors, changed = request.data, {}, {}
-        for k in ("superadmin_2fa", "force_admin_2fa"):
+        for k in ("superadmin_2fa", "force_admin_2fa", "google_login_enabled", "google_signup_enabled"):  # b61
             if k in d:
                 changed[k] = str(d.get(k)).lower() in ("1", "true", "yes")
         for k, lo, hi in (("superadmin_trust_device_days", 0, 90), ("lockout_attempts", 0, 20),
@@ -3711,7 +3756,10 @@ class SuSecuritySettingsAPIView(OrgAPIView):
             log_activity(request=request, action="UPDATE", module="SECURITY", object_type="PlatformSecuritySettings",
                          object_id=p.id, description="Platform security settings changed.", new_data=changed)
         row = {k: getattr(p, k) for k in ("superadmin_2fa", "superadmin_trust_device_days", "force_admin_2fa",
-                                          "lockout_attempts", "lockout_minutes", "password_min_length")}
+                                          "lockout_attempts", "lockout_minutes", "password_min_length",
+                                          "google_login_enabled", "google_signup_enabled")}
+        from . import google_auth
+        row["google_configured"] = google_auth.configured()          # batch 61: GOOGLE_CLIENT_IDS in .env
         row["warnings"] = [] if p.superadmin_2fa else [
             "2-step sign-in for super admins is off. Keep it on in production: this login controls every company."]
         row["updated_at"] = p.updated_at
@@ -3822,3 +3870,226 @@ class DatabaseBackupSettingsAPIView(OrgAPIView):
                "Backup failed: " + str(result.get("error")) if result else
                "Backup settings saved." if changed else "Backup settings fetched.")
         return self.ok(msg, data)
+
+
+# =========================================================
+# Batch 61: authenticator app, recovery codes, 2-step reset, Google sign-in
+# =========================================================
+
+def _security_mail(user, title, body):
+    """Short security notice to the person (never raises)."""
+    if not user.email:
+        return
+    try:
+        from common.emails import send_branded_email
+        from . import security as _sec
+        org = _sec.user_org(user)
+        send_branded_email(to=user.email, subject=title, template="email/security_notice.html", organization=org,
+                           context={"title": title, "body": body, "name": user.first_name or ""},
+                           text=f"{title}\n\n{body}\n\nWas this not you? Contact your company admin at once.",
+                           fail_silently=True)
+    except Exception:                                          # noqa: BLE001
+        logging.getLogger(__name__).exception("Security notice email failed")
+
+
+def _check_password_field(request):
+    pw = str(request.data.get("password") or "")
+    if not request.user.has_usable_password():
+        return None                    # signed up with Google and never set a password: nothing to confirm
+    if not request.user.check_password(pw):
+        return {"password": ["Wrong password."]}
+    return None
+
+
+class MyAppTwoFactorSetupAPIView(OrgAPIView):
+    """#E #A #SU {password} start the authenticator app setup -> otpauth_uri (show as QR) + secret (type in by hand).
+    Valid 15 minutes; nothing changes until confirm."""
+
+    def post(self, request):
+        from . import security as _sec
+        pol = _sec.policy(request.user)
+        if not pol.get("allow_app", True):
+            return self.fail("Your company does not allow authenticator apps. Codes come by email.", http_status=403)
+        bad = _check_password_field(request)
+        if bad:
+            return self.fail("Validation failed.", bad)
+        return self.ok("Scan the QR code with Google Authenticator (or any authenticator app), then enter the "
+                       "6-digit code to finish.", _sec.app_setup(request.user))
+
+
+class MyAppTwoFactorConfirmAPIView(OrgAPIView):
+    """#E #A #SU {code} finish the setup: the app is now used for 2-step sign-in. Returns 10 recovery codes ONCE."""
+
+    def post(self, request):
+        from . import security as _sec
+        try:
+            with transaction.atomic():
+                codes = _sec.app_confirm(request.user, request.data.get("code"))
+        except _sec.SecurityError as exc:
+            return self.fail(exc.message, {"code": [exc.message]}, http_status=exc.http_status)
+        log_activity(request=request, action="UPDATE", module="SECURITY", object_type="User",
+                     object_id=request.user.id, description="Authenticator app turned on for 2-step sign-in.")
+        _security_mail(request.user, "Authenticator app turned on",
+                       "Your sign-in now asks for the 6-digit code from your authenticator app.")
+        return self.ok("Authenticator app is on. Save these recovery codes somewhere safe: each works once if you "
+                       "lose your phone. They will not be shown again.",
+                       {"method": "APP", "recovery_codes": codes, "recovery_codes_left": len(codes)})
+
+
+class MyAppTwoFactorDisableAPIView(OrgAPIView):
+    """#E #A #SU {password, code (from the app or a recovery code)} stop using the app; codes come by email."""
+
+    def post(self, request):
+        from . import security as _sec
+        sec = _sec.user_sec(request.user)
+        if not sec.totp_secret:
+            return self.fail("The authenticator app is not set up.")
+        bad = _check_password_field(request)
+        if bad:
+            return self.fail("Validation failed.", bad)
+        code = str(request.data.get("code") or "").strip().replace(" ", "")
+        with transaction.atomic():
+            ok = _sec.check_app_code(request.user, code) or _sec.use_recovery_code(request.user, code)
+            if not ok:
+                return self.fail("Wrong code.", {"code": ["Enter the code from your app or a recovery code."]})
+            _sec.app_disable(request.user)
+        log_activity(request=request, action="UPDATE", module="SECURITY", object_type="User",
+                     object_id=request.user.id, description="Authenticator app turned off for 2-step sign-in.")
+        _security_mail(request.user, "Authenticator app turned off",
+                       "Your 2-step sign-in codes now come by email (when 2-step sign-in applies to you).")
+        return self.ok("Authenticator app is off. Codes now come by email.", {"method": "EMAIL"})
+
+
+class MyRecoveryCodesAPIView(OrgAPIView):
+    """#E #A #SU {password} new set of 10 recovery codes (the old ones stop working). Shown once."""
+
+    def post(self, request):
+        from . import security as _sec
+        if not _sec.user_sec(request.user).totp_secret:
+            return self.fail("Recovery codes are for the authenticator app. Set up the app first.")
+        bad = _check_password_field(request)
+        if bad:
+            return self.fail("Validation failed.", bad)
+        with transaction.atomic():
+            codes = _sec.new_recovery_codes(request.user)
+        log_activity(request=request, action="UPDATE", module="SECURITY", object_type="User",
+                     object_id=request.user.id, description="New recovery codes made.")
+        return self.ok("New recovery codes. The old ones no longer work.",
+                       {"recovery_codes": codes, "recovery_codes_left": len(codes)})
+
+
+class MyGoogleUnlinkAPIView(OrgAPIView):
+    """#E #A #SU {password} remove the linked Google account (sign in with Google links it again).
+    Refused when the login has no password yet (it would lock the person out)."""
+
+    def post(self, request):
+        from .models import SocialLogin
+        if not request.user.has_usable_password():
+            return self.fail("Set a password first (Forgot password), then you can remove Google sign-in.")
+        if not request.user.check_password(str(request.data.get("password") or "")):
+            return self.fail("Validation failed.", {"password": ["Wrong password."]})
+        n = SocialLogin.objects.filter(user=request.user, provider="GOOGLE").delete()[0]
+        if n:
+            log_activity(request=request, action="UPDATE", module="SECURITY", object_type="User",
+                         object_id=request.user.id, description="Google account unlinked.")
+        return self.ok("Google account removed." if n else "No Google account was linked.", {"google_linked": False})
+
+
+class SecurityTwoFactorResetAPIView(OrgAPIView):
+    """#A perm employee.update {employee_id, allow_skip?} / #SU {user_id, allow_skip?}: reset someone's 2-step
+    sign-in (lost phone, wrong email, codes not arriving): own choice off, authenticator app + recovery codes
+    removed, remembered devices forgotten. allow_skip: their next sign-in within 24 hours needs no code (once).
+    The company rule still applies after that. The person is told by email."""
+
+    def post(self, request):
+        from . import security as _sec
+        org = None
+        if is_super_admin(request.user) and request.data.get("user_id"):
+            target = User.objects.filter(id=request.data.get("user_id")).first()
+        else:
+            from app.employees.models import Employee
+            from common.permissions import require_perm
+            org, err = get_user_organization(request)
+            if err:
+                return err
+            denied = require_perm(request, org, "employee.update")
+            if denied:
+                return denied
+            emp = Employee.objects.filter(organization=org, id=request.data.get("employee_id") or 0).first()
+            target = emp.user if emp and emp.user_id else None
+            if target is not None and org.owner_id == target.id and request.user.id != target.id:
+                return self.fail("Only the super admin can reset the company owner's 2-step sign-in.",
+                                 http_status=status.HTTP_403_FORBIDDEN)
+        if target is None:
+            return self.fail("Login not found.", http_status=status.HTTP_404_NOT_FOUND)
+        if target.is_superuser and not is_super_admin(request.user):
+            return self.fail("Login not found.", http_status=status.HTTP_404_NOT_FOUND)
+        allow_skip = bool(self.parse_bool(request.data.get("allow_skip")))
+        with transaction.atomic():
+            done = _sec.reset_two_factor(target, allow_skip=allow_skip)
+        log_activity(request=request, action="UPDATE", module="SECURITY", object_type="User", object_id=target.id,
+                     organization=org,
+                     description=f"2-step sign-in reset for '{target.username}'"
+                                 + (" (one sign-in without the code within 24 h)." if allow_skip else "."))
+        _security_mail(target, "Your 2-step sign-in was reset",
+                       "Your admin reset your 2-step sign-in: the authenticator app and remembered devices were "
+                       "removed." + (" Your next sign-in in the next 24 hours will not ask for a code; set up "
+                                     "2-step sign-in again after that." if allow_skip else
+                                     " Sign in again; codes come by email until you set up the app again."))
+        return self.ok("2-step sign-in reset." + (" The next sign-in within 24 hours needs no code."
+                                                  if allow_skip else ""),
+                       {"user_id": target.id, "devices_forgotten": done["devices_forgotten"],
+                        "skip_until": done["skip_until"]})
+
+
+class LoginGoogleAPIView(APIView):
+    """#PUB {id_token, trusted_device_token?} "Continue with Google". The Google email must belong to an existing
+    login (no account is made here: companies add their people). Then the usual checks: active, locked, company
+    status, 2-step (asked only when the company rule is REQUIRED), device limit -> tokens or a 2-step challenge."""
+    permission_classes = [AllowAny]
+    throttle_classes = [LoginRateThrottle]
+
+    def post(self, request):
+        from . import google_auth
+        from . import security as _sec
+        from .models import PlatformSecuritySettings
+
+        def no(message, code, reason=None, data=None):
+            return Response({"status": False, "message": message, "data": {"reason": reason, **(data or {})}},
+                            status=code)
+
+        if not PlatformSecuritySettings.get().google_login_enabled:
+            return no("Sign-in with Google is switched off. Sign in with your password.", 403, "GOOGLE_OFF")
+        try:
+            info = google_auth.verify(request.data.get("id_token"))
+            user, link = google_auth.find_user(info)
+        except google_auth.GoogleError as exc:
+            return no(exc.message, exc.http_status, exc.reason)
+        if user is None:
+            log_activity(request=request, action="LOGIN_FAILED", module="AUTH", object_type="User",
+                         description=f"Google sign-in: no account for '{info['email'][:80]}'.")
+            return no("No account found for this Google email. Ask your company admin to add you, or sign up your "
+                      "company.", 404, "NO_ACCOUNT", {"email": info["email"]})
+        try:
+            _sec.check_locked(user)
+        except _sec.SecurityError as exc:
+            return Response({"status": False, "message": exc.message, "data": exc.data}, status=exc.http_status)
+        if not user.is_active:
+            return no("Your account is inactive.", 403, "INACTIVE")
+        from .org_status import effective_status, sign_in_block
+        blocked = sign_in_block(user)
+        if blocked:
+            message, org = blocked
+            return no(message, 403, "COMPANY_NOT_ACTIVE", {"organization_status": {
+                "id": org.id, "name": org.organization_name, "status": effective_status(org)}})
+        pol = _sec.policy(user)
+        if not pol.get("allow_google", True):
+            return no("Your company does not allow sign-in with Google. Sign in with your password.", 403,
+                      "GOOGLE_OFF_FOR_COMPANY")
+        first = link is None
+        google_auth.link(user, info, link)
+        if first:
+            log_activity(request=request, user=user, action="UPDATE", module="SECURITY", object_type="User",
+                         object_id=user.id, description="Google account linked (first Google sign-in).")
+        _sec.register_success(user)
+        return two_step_or_finish(request, user, pol, via="GOOGLE")

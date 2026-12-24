@@ -687,3 +687,25 @@ BATCH 57 — SIGN-IN SECURITY
   security/my/two-factor/ {enable, password} (only when can_choose)
   security/my/devices/revoke/ {device_id | all}
   password_change_required (login + my-profile): show the change-password screen.
+
+BATCH 61 — AUTHENTICATOR APP, RECOVERY CODES, GOOGLE SIGN-IN (also for admins and super admins)
+  login/ when 2-step applies: data {two_factor_required, challenge_token, channel EMAIL | APP, methods
+  [first, "EMAIL"?, "RECOVERY"?], sent_to (EMAIL only), email_sent (false = the email could not be sent: message
+  says so; offer "Resend code"), expires_in_minutes, trust_device_days}.
+  login/verify-2fa/ {challenge_token, code, method?: "RECOVERY", trust_device?}.
+  login/resend-2fa/ {challenge_token, method?: "EMAIL"}: on an APP sign-in, "Send code by email instead" (if the
+  company allows email). 502 + email_sent false when the email still fails.
+  login/google/ #PUB {id_token, trusted_device_token?} "Continue with Google": the Google email must belong to an
+  existing login (404 reason NO_ACCOUNT otherwise; no account is made). First use links the Google account; later
+  only that Google account works (403 OTHER_GOOGLE_ACCOUNT). Password sign-in keeps working. 2-step after Google:
+  asked only when the company rule is REQUIRED. Other refusals: GOOGLE_OFF (platform), GOOGLE_OFF_FOR_COMPANY,
+  NOT_CONFIGURED (503), BAD_TOKEN / WRONG_AUDIENCE / EMAIL_NOT_VERIFIED (401), locked, inactive, company stopped.
+  security/my/ NEW: tier ADMIN | EMPLOYEE | SUPER_ADMIN, method EMAIL | APP, app_allowed, email_allowed,
+  app_configured, app_since, recovery_codes_left, google_available, google_linked, has_password.
+  security/my/app-2fa/setup/ {password} -> {otpauth_uri (show as QR), secret (type in by hand), issuer, account,
+  expires_in_minutes 15}. security/my/app-2fa/confirm/ {code} -> {method APP, recovery_codes [10], ...} shown ONCE.
+  security/my/app-2fa/disable/ {password, code (app code or a recovery code)} -> back to email codes.
+  security/my/recovery-codes/ {password} -> 10 new codes (old ones stop working).
+  security/my/google/unlink/ {password}: refused while the login has no password (set one with Forgot password).
+  Login with no password yet (signed up with Google): password fields are not asked for setup / new codes.
+  Emails to the person: app on / off, 2-step reset.

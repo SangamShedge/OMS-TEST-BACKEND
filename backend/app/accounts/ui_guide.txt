@@ -88,3 +88,16 @@ BATCH 57
     lockout, auto sign-out, device limit. Employee page: "Unlock sign-in" (security/unlock/).
   My account -> Security (security/my/): 2-step switch when allowed, trusted devices list with "Forget".
   Super admin -> Security (su/security/settings/) with the warning banner.
+
+BATCH 61
+  LOGIN SCREEN (app + web): "Continue with Google" button (hide when security/my google_available is false after
+  sign-in; before sign-in show it when the build has the Google client ID). Code screen: channel APP -> "Enter the
+  code from your authenticator app"; links "Send code by email instead" (methods has EMAIL) and "Use a recovery
+  code" (methods has RECOVERY -> verify-2fa method RECOVERY). Show the message when email_sent is false.
+  SECURITY PAGE: "Authenticator app" card (setup: QR from otpauth_uri + secret text + 6-digit box; then show the 10
+  recovery codes with Copy / Download and "I saved them"; "New recovery codes"; "Turn off"). "Google" card: linked /
+  not linked, Remove. Show tier as a small note: "Admin rule applies to you" / "Employee rule".
+  ADMIN: security settings: switches Email codes / Authenticator app / Google sign-in. Employee profile -> security:
+  "Reset 2-step sign-in" with a tick "Allow one sign-in without a code (24 h)".
+  SUPER ADMIN: platform security: Google sign-in on/off, Google sign-up on/off, google_configured warning; reset any
+  login's 2-step (security/two-factor/reset/ {user_id}).

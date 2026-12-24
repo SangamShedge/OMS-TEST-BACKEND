@@ -1239,6 +1239,17 @@ class _PublicBase(OrgAPIView):
         return self.fail(exc.message, exc.errors, http_status=exc.http_status)
 
 
+def _google_signup_open(cfg):
+    try:
+        from app.accounts import google_auth
+        from app.accounts.models import PlatformSecuritySettings
+        p = PlatformSecuritySettings.get()
+        return bool(cfg.signup_mode == "OPEN" and p.google_login_enabled and p.google_signup_enabled
+                    and google_auth.configured())
+    except Exception:                                          # noqa: BLE001
+        return False
+
+
 class PublicPlansAPIView(_PublicBase):
     """#PUB pricing page: public active plans + module catalogue + trial days + whether sign-up is open."""
 
@@ -1246,6 +1257,7 @@ class PublicPlansAPIView(_PublicBase):
         cfg = PlatformSubscriptionSettings.get()
         return self.ok("Plans fetched.", {
             "signup_open": cfg.signup_mode == "OPEN", "signup_mode": cfg.signup_mode,
+            "google_signup_open": _google_signup_open(cfg),                                  # batch 61
             "request_open": cfg.signup_mode == "REQUEST",
             "trial_days": cfg.trial_days if cfg.new_company_trial else 0,
             "trial_plan": cfg.default_plan.name if cfg.default_plan_id else None, "core": CORE_AREAS,
@@ -1308,6 +1320,28 @@ class SignupVerifyAPIView(_PublicBase):
             "access": str(refresh.access_token), "refresh": str(refresh), "user": UserSerializer(user).data,
             "organization": {"id": org.id, "name": org.organization_name, "code": org.organization_code},
             "plan": svc.public_access(org)}, http_status=status.HTTP_201_CREATED)
+
+
+class SignupGoogleAPIView(_PublicBase):
+    """#PUB batch 61 {id_token, organization_name, mobile, first_name?, last_name?, accept_terms: true} sign up with
+    Google (email already verified by Google, no code) -> company + owner login + trial; signed in (tokens).
+    The owner has no password yet: "Forgot password" sets one; Google sign-in works at once."""
+
+    def post(self, request):
+        from rest_framework_simplejwt.tokens import RefreshToken
+        from app.accounts.serializers import UserSerializer
+        try:
+            user, org = signup.google_signup(request.data, request)
+        except svc.SubscriptionError as exc:
+            return self.err(exc)
+        refresh = RefreshToken.for_user(user)
+        log_activity(request=request, user=user, action="CREATE", module="SIGNUP", object_type="Organization",
+                     object_id=org.id, description=f"Company '{org.organization_name}' created by sign-up with Google.",
+                     organization=org)
+        return self.ok("Your company is ready. Welcome!", {
+            "access": str(refresh.access_token), "refresh": str(refresh), "user": UserSerializer(user).data,
+            "organization": {"id": org.id, "name": org.organization_name, "code": org.organization_code},
+            "plan": svc.public_access(org), "has_password": False}, http_status=status.HTTP_201_CREATED)
 
 
 class LegalAcceptAPIView(_Base):

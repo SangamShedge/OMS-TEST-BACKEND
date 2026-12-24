@@ -45,3 +45,9 @@ BATCH 57
     Rejected, follow-up due filter, notes, Approve dialog: plan + trial days or paid until date, Reject with reason,
     Link to company).
   Admin website: when plan_access.status is UNPAID show "Your plan starts after the first payment" + Pay now.
+
+BATCH 61
+  MARKETING SITE: when public/plans google_signup_open is true, show "Sign up with Google" next to the form:
+  Google button -> id_token, then ask company name + mobile + terms tick -> signup/google/ -> signed in. 409 ->
+  "Sign in with Google" (accounts/login/google/). Later prompt the owner to set a password (Forgot password) so
+  password sign-in also works.

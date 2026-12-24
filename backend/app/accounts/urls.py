@@ -2,6 +2,8 @@ from django.urls import path
 from .views import (
     LoginVerifyTwoFactorAPIView, LoginResendTwoFactorAPIView, CompanySecuritySettingsAPIView,  # batch 57
     MySecurityAPIView, MyTwoFactorAPIView, MyDevicesRevokeAPIView, SecurityUnlockAPIView, SuSecuritySettingsAPIView,
+    LoginGoogleAPIView, SecurityTwoFactorResetAPIView, MyAppTwoFactorSetupAPIView, MyAppTwoFactorConfirmAPIView,
+    MyAppTwoFactorDisableAPIView, MyRecoveryCodesAPIView, MyGoogleUnlinkAPIView,  # batch 61
     UserLookupAPIView, SuOwnerLoginHelpAPIView,  # batch 53
     RegisterAPIView, LoginAPIView, RefreshTokenAPIView, ChangePasswordAPIView, ForgotPasswordAPIView,
     LogoutAPIView, LogoutAllAPIView,
@@ -38,13 +40,20 @@ urlpatterns = [
     # Authentication
     path("register/", RegisterAPIView.as_view()),                                    #SU
     path("login/", LoginAPIView.as_view()),                                          #E #A #SU
-    path("login/verify-2fa/", LoginVerifyTwoFactorAPIView.as_view()),               #PUB batch 57 {challenge_token, code, trust_device?} -> tokens
-    path("login/resend-2fa/", LoginResendTwoFactorAPIView.as_view()),               #PUB batch 57 {challenge_token}
+    path("login/verify-2fa/", LoginVerifyTwoFactorAPIView.as_view()),               #PUB batch 57 {challenge_token, code, method? RECOVERY (b61), trust_device?} -> tokens
+    path("login/resend-2fa/", LoginResendTwoFactorAPIView.as_view()),               #PUB batch 57 {challenge_token, method? EMAIL (b61: app sign-in -> code by email)}
+    path("login/google/", LoginGoogleAPIView.as_view()),                            #PUB batch 61 {id_token, trusted_device_token?} -> tokens | 2-step challenge
     path("security/settings/", CompanySecuritySettingsAPIView.as_view()),           #A   batch 57 perm: settings.manage
     path("security/my/", MySecurityAPIView.as_view()),                              #E #A #SU batch 57
     path("security/my/two-factor/", MyTwoFactorAPIView.as_view()),                  #E #A #SU batch 57 {enable, password}
     path("security/my/devices/revoke/", MyDevicesRevokeAPIView.as_view()),          #E #A #SU batch 57 {device_id | all}
     path("security/unlock/", SecurityUnlockAPIView.as_view()),                      #A #SU batch 57 perm: employee.update {employee_id} | SU {user_id}
+    path("security/two-factor/reset/", SecurityTwoFactorResetAPIView.as_view()),    #A #SU batch 61 perm: employee.update {employee_id, allow_skip?} | SU {user_id, allow_skip?}
+    path("security/my/app-2fa/setup/", MyAppTwoFactorSetupAPIView.as_view()),       #E #A #SU batch 61 {password} -> otpauth_uri + secret
+    path("security/my/app-2fa/confirm/", MyAppTwoFactorConfirmAPIView.as_view()),   #E #A #SU batch 61 {code} -> recovery_codes (once)
+    path("security/my/app-2fa/disable/", MyAppTwoFactorDisableAPIView.as_view()),   #E #A #SU batch 61 {password, code}
+    path("security/my/recovery-codes/", MyRecoveryCodesAPIView.as_view()),          #E #A #SU batch 61 {password} new 10 codes
+    path("security/my/google/unlink/", MyGoogleUnlinkAPIView.as_view()),            #E #A #SU batch 61 {password}
     path("su/security/settings/", SuSecuritySettingsAPIView.as_view()),             #SU  batch 57
 
     # Health (batch 58)

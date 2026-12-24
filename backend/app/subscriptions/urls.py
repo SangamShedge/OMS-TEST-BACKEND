@@ -18,7 +18,7 @@ from .views import (
     SuInvoiceReminderAPIView, SuInvoiceVoidAPIView, SuPaymentRefundAPIView, SuRevenueAPIView,
     # Sign-up and legal
     LegalAcceptAPIView, PublicLegalAPIView, PublicPlansAPIView, SignupResendAPIView, SignupStartAPIView,
-    SignupVerifyAPIView, SuLegalListAPIView, SuLegalPublishAPIView, SuSignupListAPIView,
+    SignupVerifyAPIView, SignupGoogleAPIView, SuLegalListAPIView, SuLegalPublishAPIView, SuSignupListAPIView,
     # Demo / trial requests (leads)
     LeadResendAPIView, LeadSubmitAPIView, LeadVerifyAPIView, SuLeadApproveAPIView, SuLeadDetailAPIView,
     SuLeadLinkAPIView, SuLeadListAPIView, SuLeadRejectAPIView, SuLeadUpdateAPIView,
@@ -105,6 +105,7 @@ urlpatterns = [
     path("signup/start/", SignupStartAPIView.as_view()),                     #PUB signup_mode OPEN {organization_name, first_name, last_name?, email, mobile, password, accept_terms}
     path("signup/resend/", SignupResendAPIView.as_view()),                   #PUB {signup_token}
     path("signup/verify/", SignupVerifyAPIView.as_view()),                   #PUB {signup_token, code} -> tokens
+    path("signup/google/", SignupGoogleAPIView.as_view()),                   #PUB batch 61 {id_token, organization_name, mobile, first_name?, last_name?, accept_terms} -> tokens
     path("legal/accept/", LegalAcceptAPIView.as_view()),                     #A #E {kinds?}
     # super admin
     path("su/legal/list/", SuLegalListAPIView.as_view()),                    #SU {kind?}

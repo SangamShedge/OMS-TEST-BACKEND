@@ -340,6 +340,10 @@ CELERY_BEAT_SCHEDULE = {
         "task": "app.accounts.tasks.database_auto_backup_task",
         "schedule": crontab(hour=1, minute=15),
     },
+    "security-codes-cleanup": {
+        "task": "app.accounts.tasks.security_codes_cleanup_task",
+        "schedule": crontab(hour=3, minute=25),
+    },
 }
 
 

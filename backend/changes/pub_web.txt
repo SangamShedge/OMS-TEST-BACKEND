@@ -1,0 +1,27 @@
+These are all the public endpoints (no sign-in) the advertising website needs. Base URL is https://myofficehrms.com; all are POST with JSON and return the usual {status, message, data, errors?}.
+
+1. Pricing / home page
+
+subscriptions/public/plans/ with {} returns:
+plans (prices, per-employee price, module codes)
+modules (code + label), core
+trial_days, trial_plan
+signup_mode, signup_open, request_open
+Use signup_open / request_open to decide which button to show: "Start free trial" or "Request a demo".
+
+2. Terms and Privacy pages
+
+subscriptions/public/legal/ with {kind?} returns the current Terms and Privacy text. Use it on the footer pages and link it next to the signup checkbox.
+
+3. Self signup (only when signup_open is true)
+
+subscriptions/signup/start/ {organization_name, first_name, last_name?, email, mobile, password, accept_terms} returns signup_token, and a code is emailed.
+subscriptions/signup/verify/ {signup_token, code} returns login tokens; then send the user to the admin panel.
+subscriptions/signup/resend/ {signup_token} sends a new code.
+
+4. Request a demo / contact form (when request_open is true; can also be used as a general contact form)
+
+subscriptions/lead/submit/ {company_name, contact_name, email, mobile, employee_count?, city?, preferred_time?, message?, source?} returns request_token, and a code is emailed.
+subscriptions/lead/verify/ {request_token, code}. The lead only reaches the super admin after this step.
+subscriptions/lead/resend/ {request_token}.
+Use source to tag where the form came from, e.g. "website-home" or "pricing".

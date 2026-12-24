@@ -208,8 +208,14 @@ def verify(token, code, request):
     # create everything in one transaction; a clash found now (someone took the email / name) is reported
     with transaction.atomic():
         req = _pending(token)
+        return _complete(req, request)
+
+
+def _complete(req, request, how="public sign-up"):
+    """Company + owner login + accepted terms + trial (or unpaid) for a checked sign-up request."""
+    with transaction.atomic():
         user, org = create_company(req.organization_name, req.first_name, req.last_name, req.email, req.mobile,
-                                   req.password_hash, request=request)
+                                   req.password_hash or None, request=request)
         ip, ua = _client(request)
         for kind, version in (req.accepted or {}).items():
             doc = LegalDocument.objects.filter(kind=kind, version=version).first()
@@ -221,16 +227,72 @@ def verify(token, code, request):
             start_unpaid(org, user=user, reason="Open sign-up without a trial")
         req.status, req.organization, req.user, req.finished_at = "DONE", org, user, timezone.now()
         req.save(update_fields=["status", "organization", "user", "finished_at"])
-        event(org, "SIGNED_UP", f"Company created by public sign-up ({req.email}).", user,
+        event(org, "SIGNED_UP", f"Company created by {how} ({req.email}).", user,
               {"signup_id": req.id}, visible=False)
         try:                                                    # batch 59: tell the platform team
             from app.platform_support.alerts import platform_alert
             platform_alert("COMPANY_SIGNUP", f"New company signed up: {org.organization_name}",
                            f"{req.first_name} {req.last_name or ''} ({req.email}, {req.mobile}) created "
-                           f"{org.organization_name} by public sign-up.", reference_type="organization",
+                           f"{org.organization_name} by {how}.", reference_type="organization",
                            reference_id=org.id)
         except Exception:
             pass
+    return user, org
+
+
+def _validate_company_fields(d, errors):
+    from app.accounts.models import Organization, User
+    if len(d["organization_name"]) < 2 or len(d["organization_name"]) > 200:
+        errors["organization_name"] = ["2 to 200 characters."]
+    elif Organization.objects.filter(organization_name__iexact=d["organization_name"]).exists():
+        errors["organization_name"] = ["A company with this name already exists."]
+    if len(d["mobile"]) != 10:
+        errors["mobile"] = ["Enter a 10-digit mobile number."]
+    elif User.objects.filter(mobile__in=[d["mobile"], f"+91{d['mobile']}"]).exists():
+        errors["mobile"] = ["An account with this mobile number already exists."]
+
+
+def google_signup(data, request):
+    """Batch 61: sign up with Google {id_token, organization_name, mobile, first_name?, last_name?, accept_terms}.
+    Google has verified the email, so there is no email code. The owner login has no password yet (set one later
+    with "Forgot password"); Google and password sign-in both work after that."""
+    from app.accounts import google_auth
+    from app.accounts.models import PlatformSecuritySettings, User
+    _check_open()
+    plat = PlatformSecuritySettings.get()
+    if not plat.google_login_enabled or not plat.google_signup_enabled:
+        raise SubscriptionError("Sign-up with Google is not available. Use the sign-up form.", http_status=403)
+    try:
+        info = google_auth.verify(data.get("id_token"))
+    except google_auth.GoogleError as exc:
+        raise SubscriptionError(exc.message, http_status=exc.http_status)
+    if User.objects.filter(email__iexact=info["email"]).exists():
+        raise SubscriptionError("An account with this email already exists. Sign in with Google instead.",
+                                {"email": ["Already registered."]}, http_status=409)
+    d = {"organization_name": str(data.get("organization_name") or "").strip(),
+         "first_name": (str(data.get("first_name") or "").strip() or info["given_name"] or
+                        info["email"].split("@")[0])[:150],
+         "last_name": (str(data.get("last_name") or "").strip() or info["family_name"])[:150],
+         "mobile": re.sub(r"\D", "", str(data.get("mobile") or ""))}
+    if len(d["mobile"]) == 12 and d["mobile"].startswith("91"):
+        d["mobile"] = d["mobile"][2:]
+    errors = {}
+    _validate_company_fields(d, errors)
+    if str(data.get("accept_terms") or "").lower() not in ("1", "true", "yes"):
+        errors["accept_terms"] = ["Please accept the Terms of Service and Privacy Policy."]
+    if errors:
+        raise SubscriptionError("Validation failed.", errors)
+    docs = current_documents()
+    ip, ua = _client(request)
+    now = timezone.now()
+    with transaction.atomic():
+        req = SignupRequest.objects.create(
+            token=secrets.token_urlsafe(32), organization_name=d["organization_name"], first_name=d["first_name"],
+            last_name=d["last_name"], email=info["email"], mobile=d["mobile"], password_hash="",
+            otp_hash="!google", otp_expires_at=now, last_sent_at=now, accepted={k: v.version for k, v in docs.items()},
+            ip=ip, user_agent=ua)
+        user, org = _complete(req, request, how="sign-up with Google")
+        google_auth.link(user, info)
     return user, org
 
 

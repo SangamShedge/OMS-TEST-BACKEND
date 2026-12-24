@@ -1,0 +1,11 @@
+{% extends "email/base.html" %}
+{% comment %}Batch 61: sign-in security notice to the person (2-step reset, authenticator app on / off, Google linked).
+Context: title, body, name{% endcomment %}
+{% block title %}{{ title }}{% endblock %}
+{% block preheader %}{{ body|truncatechars:120 }}{% endblock %}
+{% block heading %}{{ title }}{% endblock %}
+{% block content %}
+<p style="margin:0 0 12px;">{% if name %}Hello {{ name }},{% else %}Hello,{% endif %}</p>
+<p style="margin:0 0 16px;white-space:pre-line;">{{ body }}</p>
+{% include "email/_notice.html" with title="Was this not you?" text="Contact your company admin at once and change your password." tone="warn" %}
+{% endblock %}

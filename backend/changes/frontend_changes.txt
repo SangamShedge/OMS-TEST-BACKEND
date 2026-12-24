@@ -1,51 +1,69 @@
-BATCH 60 — FRONTEND CHANGES (job openings, careers page, online applications, referral links, automatic backup)
-Additive. No URL or field removed.
+BATCH 61 — FRONTEND CHANGES (authenticator app, recovery codes, "Continue with Google", sign-up with Google,
+2-step reset, 2-step admin rule, code email failure)
+Additive. No URL or field removed. Old login screens keep working (email codes as before).
+
+Frontend setup (no secrets in any frontend; client IDs are public):
+- React web: env VITE_GOOGLE_CLIENT_ID=216154206099-63eocv3uv5q1av0268e40ajf0fumrf02.apps.googleusercontent.com
+  (web client), package @react-oauth/google (or https://accounts.google.com/gsi/client). Button "credential" =
+  id_token. Add every site URL (+ localhost dev port) to the web client's Authorized JavaScript origins.
+- Flutter (google_sign_in): serverClientId = the WEB client ID on Android and iOS. iOS Info.plist: GIDClientID =
+  iOS client ID, GIDServerClientID = web client ID, URL scheme = reversed iOS client ID. Android: SHA-1 of debug,
+  release and Play app-signing keys on the Android client. Flutter web: <meta name="google-signin-client_id"
+  content="<web client id>"> and the package's Google button.
+- QR: qr_flutter (Flutter) / qrcode.react (React) to show otpauth_uri.
 
 ================================================================================
-1. EMPLOYEE APP (#E, #RM)
+1. EMPLOYEE APP (#E) — same for the admin website and super admin console logins
 ================================================================================
-- NEW "Refer a friend": recruitment/referrals/my-link/ {} -> {enabled, code, reward_amount, eligible_after_days,
-  careers_link, jobs [{opening_id, title, link}]}. Share / copy buttons. enabled false -> "Referral programme is
-  off". People who apply through the link appear in "My referrals" (referrals/my/).
+- LOGIN:
+  * NEW "Continue with Google": accounts/login/google/ {id_token, trusted_device_token?} -> same answers as login/
+    (tokens, or the 2-step challenge). Errors in data.reason: NO_ACCOUNT (404: "Ask your company admin to add
+    you"), OTHER_GOOGLE_ACCOUNT, GOOGLE_OFF, GOOGLE_OFF_FOR_COMPANY (403), NOT_CONFIGURED (503), BAD_TOKEN /
+    WRONG_AUDIENCE / EMAIL_NOT_VERIFIED (401), LOCKED, INACTIVE, company not active.
+  * 2-step challenge NEW fields: channel EMAIL | APP, methods [..], email_sent (false -> show the message, keep
+    "Resend code"). sent_to only for EMAIL.
+  * Code screen: channel APP -> "Enter the code from your authenticator app". "Send code by email instead" when
+    methods has EMAIL -> login/resend-2fa/ {challenge_token, method: "EMAIL"}. "Use a recovery code" when methods
+    has RECOVERY -> login/verify-2fa/ {challenge_token, code, method: "RECOVERY"}. resend-2fa may answer 502 with
+    email_sent false.
+- SECURITY PAGE (security/my/ NEW: tier, method, app_allowed, email_allowed, app_configured, app_since,
+  recovery_codes_left, google_available, google_linked, has_password):
+  * Authenticator app (show when app_allowed): Set up -> security/my/app-2fa/setup/ {password} -> QR of
+    otpauth_uri + secret text; 6-digit box -> security/my/app-2fa/confirm/ {code} -> show recovery_codes (10)
+    ONCE with Copy / Download / "I saved them". Turn off -> security/my/app-2fa/disable/ {password, code}.
+    New recovery codes -> security/my/recovery-codes/ {password}.
+  * Google: linked / not linked. Remove -> security/my/google/unlink/ {password} (refused while has_password is
+    false: show "Set a password first" -> Forgot password flow).
+  * has_password false (signed up with Google): do not ask for the password in setup / new codes; offer "Set a
+    password".
+  * Small note from tier: ADMIN "Admin 2-step rule applies to you", EMPLOYEE "Employee rule".
 
 ================================================================================
 2. ADMIN WEBSITE (#A)
 ================================================================================
-- NEW Recruitment -> "Job openings":
-  * list recruitment/openings/list/ {status?, search?, department_id?, page?} -> rows, summary {DRAFT, OPEN,
-    CLOSED}, careers_page {enabled, link}.
-  * create / edit recruitment/openings/save/ {opening_id?, title, department_id?, designation_id?, branch_id?,
-    location?, job_type FULL_TIME|PART_TIME|INTERNSHIP|CONTRACT, work_mode OFFICE|HYBRID|REMOTE,
-    experience_min?, experience_max?, salary_text?, description?, openings?, closes_on?, resume_required?,
-    questions [{label, type TEXT|YESNO|NUMBER, required}]} (perm applicant.update). New openings are DRAFT.
-  * Open / Close: recruitment/openings/status/ {opening_id, status}.
-  * Link: show row.link + Copy; recruitment/openings/link/ {opening_id, regenerate?: true | link_enabled?}.
-    Show "Not taking applications: <not_accepting_reason>" when accepting is false.
-  * detail recruitment/openings/detail/ {opening_id} -> + by_stage, by_source; "View applications" opens the
-    applicant list with job_opening_id.
-- NEW "Careers page" card: recruitment/careers/settings/ get {} / save {enabled?, intro?, slug?} -> {enabled, slug,
-  intro, link, open_jobs}. Off by default.
-- Applicant list: NEW filters job_opening_id, referred_by_id, applied_via_link; rows NEW job_opening {id, title},
-  applied_via_link, referrer {id, name, employee_code}. Applicant detail: applicant.answers
-  {q1: {question, answer}} -> "Application answers" block.
-- Notification APPLICATION_RECEIVED (reference applicant) -> open the applicant.
+- Security settings (accounts/security/settings/) NEW switches: allow_email_2fa, allow_app_2fa (at least one on:
+  400 otherwise), allow_google_login. Answer NEW google_available (false -> grey out the Google switch with "Not
+  set up on the server").
+- Note on the page: "Admin rule = owner, Admin role, or an access role with company settings, people, payroll,
+  payments or security permissions. Other access roles follow the employee rule."
+- Employee profile -> NEW "Reset 2-step sign-in": accounts/security/two-factor/reset/ {employee_id, allow_skip?}
+  (perm employee.update) with tick "Allow one sign-in without a code (24 hours)". Answer {devices_forgotten,
+  skip_until}. 403 for the company owner (super admin only).
 
 ================================================================================
 3. SUPER ADMIN (#SU)
 ================================================================================
-- Database backups page: NEW "Automatic backup" card: accounts/database/backup/settings/ get {} / save
-  {auto_backup_enabled?, keep_auto_backups? (1-100, default 7), keep_manual_days? (1-365, default 30)};
-  "Back up now" = {run_now: true} (answer run_now {status, ...}). Show last_run_at, last_status, last_error.
-- database/backup/list/: rows NEW kind AUTO|MANUAL (tag) and duration_seconds; filter {kind}.
-- Notifications: NEW PLATFORM_BACKUP_FAILED. Support settings alert events list includes BACKUP_FAILED
-  (always emailed).
-- System health (accounts/su/health/): NEW item "backups".
+- Platform security (accounts/su/security/settings/) NEW: google_login_enabled, google_signup_enabled; answer
+  google_configured (false -> "GOOGLE_CLIENT_IDS is empty in the server .env").
+- Any login: "Reset 2-step sign-in" -> accounts/security/two-factor/reset/ {user_id, allow_skip?}.
+- Sign-ups list (subscriptions/su/signups/list/): Google sign-ups appear as DONE.
 
 ================================================================================
-4. PUBLIC / KIOSK (#PUB, #KIOSK)
+4. PUBLIC / KIOSK (#PUB) — marketing website
 ================================================================================
-- Server pages, no frontend work: /recruitment/careers/<slug>/ and /recruitment/jobs/<token>/ (?ref=<code>).
-- Optional JSON for a company website: recruitment/public/careers/ {slug, ref?}, recruitment/public/job/ {token},
-  recruitment/public/apply/ multipart {token, ref?, first_name, last_name, email, mobile, ..., answer_q1..,
-  resume, website (hidden honeypot, leave empty)} -> 201 {reference}; 409 already applied, 410 closed,
-  429 too many.
+- subscriptions/public/plans/ NEW google_signup_open.
+- NEW "Sign up with Google": Google button -> id_token -> ask company name, mobile, terms tick ->
+  subscriptions/signup/google/ {id_token, organization_name, mobile, first_name?, last_name?, accept_terms: true}
+  -> 201 {access, refresh, user, organization, plan, has_password: false} (signed in; open the admin panel).
+  409 -> "This email already has an account: Sign in with Google". 400 errors per field.
+- "Login with Google" on the site (if used): accounts/login/google/.

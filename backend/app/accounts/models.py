@@ -2,6 +2,8 @@ from django.db import models
 from django.contrib.auth.models import AbstractUser
 from django.conf import settings
 
+from common.fields import EncryptedCharField  # batch 61
+
 
 # ---------- ROLE MODEL ----------
 class Role(models.Model):
@@ -42,7 +44,7 @@ class EmailOTP(models.Model):
     ]
 
     email = models.EmailField(db_index=True)
-    otp = models.CharField(max_length=6)
+    otp = models.CharField(max_length=128)      # batch 61: a keyed hash of the code ("h1$..."), never the code itself
     purpose = models.CharField(max_length=30, choices=PURPOSE_CHOICES, null=True, blank=True)
     is_verified = models.BooleanField(default=False)
     attempts = models.PositiveSmallIntegerField(default=0)
@@ -404,6 +406,10 @@ class CompanySecuritySettings(models.Model):
     lockout_minutes = models.PositiveIntegerField(default=15)
     idle_timeout_minutes = models.PositiveIntegerField(default=0)    # 0 = off
     max_devices = models.PositiveIntegerField(default=0)             # 0 = no limit
+    # Batch 61: which 2-step methods people may use; Google sign-in
+    allow_email_2fa = models.BooleanField(default=True)       # code by email (also the fallback for app users)
+    allow_app_2fa = models.BooleanField(default=True)         # authenticator app (Google Authenticator etc.)
+    allow_google_login = models.BooleanField(default=True)
     updated_by = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, blank=True,
                                    related_name="+")
     updated_at = models.DateTimeField(auto_now=True)
@@ -420,6 +426,8 @@ class PlatformSecuritySettings(models.Model):
     lockout_attempts = models.PositiveIntegerField(default=5)   # for logins without a company (super admins)
     lockout_minutes = models.PositiveIntegerField(default=15)
     password_min_length = models.PositiveIntegerField(default=8)
+    google_login_enabled = models.BooleanField(default=True)      # batch 61: platform switch for "Continue with Google"
+    google_signup_enabled = models.BooleanField(default=True)     # batch 61: company sign-up with Google
     updated_by = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, blank=True,
                                    related_name="+")
     updated_at = models.DateTimeField(auto_now=True)
@@ -441,6 +449,15 @@ class UserSecurity(models.Model):
     password_changed_at = models.DateTimeField(null=True, blank=True)
     last_activity_at = models.DateTimeField(null=True, blank=True)
     signed_out_at = models.DateTimeField(null=True, blank=True)    # tokens issued before this stop working
+    # Batch 61: authenticator app + reset by the admin
+    METHOD_CHOICES = [("EMAIL", "Code by email"), ("APP", "Authenticator app")]
+    two_factor_method = models.CharField(max_length=5, choices=METHOD_CHOICES, default="EMAIL")
+    totp_secret = EncryptedCharField(max_length=64, blank=True, default="", storage_length=255)
+    totp_pending_secret = EncryptedCharField(max_length=64, blank=True, default="", storage_length=255)
+    totp_pending_at = models.DateTimeField(null=True, blank=True)
+    totp_confirmed_at = models.DateTimeField(null=True, blank=True)
+    totp_last_step = models.BigIntegerField(null=True, blank=True)    # last accepted 30-second step (no reuse)
+    skip_2fa_until = models.DateTimeField(null=True, blank=True)      # one sign-in without the code (admin reset)
 
     class Meta:
         db_table = "user_security"
@@ -457,10 +474,39 @@ class LoginChallenge(models.Model):
     used_at = models.DateTimeField(null=True, blank=True)
     ip = models.CharField(max_length=45, blank=True)
     user_agent = models.CharField(max_length=300, blank=True)
+    channel = models.CharField(max_length=5, default="EMAIL")          # batch 61: EMAIL | APP
+    email_failed = models.BooleanField(default=False)                  # batch 61: the code email could not be sent
     created_at = models.DateTimeField(auto_now_add=True)
 
     class Meta:
         db_table = "login_challenges"
+
+
+class RecoveryCode(models.Model):
+    """Batch 61: one-time codes for when the authenticator phone is lost (stored as hashes)."""
+    user = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="+")
+    code_hash = models.CharField(max_length=200)
+    used_at = models.DateTimeField(null=True, blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        db_table = "recovery_codes"
+
+
+class SocialLogin(models.Model):
+    """Batch 61: a Google account linked to a login (by Google's user id, not only the email)."""
+    PROVIDER_CHOICES = [("GOOGLE", "Google")]
+    user = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="social_logins")
+    provider = models.CharField(max_length=10, choices=PROVIDER_CHOICES, default="GOOGLE")
+    subject = models.CharField(max_length=255)                 # Google "sub"
+    email = models.EmailField()
+    linked_at = models.DateTimeField(auto_now_add=True)
+    last_used_at = models.DateTimeField(null=True, blank=True)
+
+    class Meta:
+        db_table = "social_logins"
+        constraints = [models.UniqueConstraint(fields=["provider", "subject"], name="unique_social_subject"),
+                       models.UniqueConstraint(fields=["user", "provider"], name="unique_social_user_provider")]
 
 
 class TrustedDevice(models.Model):

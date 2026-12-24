@@ -106,10 +106,13 @@ def run():
 
     old_refresh = RefreshToken.for_user(ravi.user)
     # real flow: send-otp -> verify-otp -> forgot-password
-    s, b = post(anon, "accounts/send-otp/", {"email": email, "purpose": "FORGOT_PASSWORD"})
+    sent = {}                                     # batch 61: only a hash is stored, so read the code from the email
+    from unittest import mock as _mock
+    with _mock.patch("app.accounts.views.send_otp_email", side_effect=lambda e, code, *a, **k: sent.update(code=code)):
+        s, b = post(anon, "accounts/send-otp/", {"email": email, "purpose": "FORGOT_PASSWORD"})
     rec = EmailOTP.objects.filter(email=email, purpose="FORGOT_PASSWORD", is_verified=False).order_by("-id").first()
     check("setup: send-otp works (throttle rate '5/10minutes' parses)", s == 200 and rec is not None, (s, b))
-    s, b = post(anon, "accounts/verify-otp/", {"email": email, "otp": rec.otp, "purpose": "FORGOT_PASSWORD"})
+    s, b = post(anon, "accounts/verify-otp/", {"email": email, "otp": sent.get("code"), "purpose": "FORGOT_PASSWORD"})
     check("setup: OTP verified", s == 200, b)
     s, b = post(anon, "accounts/forgot-password/", body)
     ravi.user.refresh_from_db()

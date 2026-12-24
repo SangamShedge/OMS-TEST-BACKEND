@@ -162,3 +162,11 @@ BATCH 59
     (ACTIVE, required), reason?} -> assigned / skipped (already has a plan).
   su/data-export/delete/ {export_id}: delete a company's export ZIP now (status DELETED).
   Payment received / failed and new sign-ups also alert the platform team (see platform support settings).
+
+BATCH 61 — SIGN-UP WITH GOOGLE
+  subscriptions/signup/google/ #PUB {id_token, organization_name, mobile, first_name?, last_name?, accept_terms}:
+  needs signup_mode OPEN + platform google_login_enabled + google_signup_enabled + GOOGLE_CLIENT_IDS. No email code
+  (Google verified the email). Company + owner (no password yet; "Forgot password" sets one) + trial / unpaid as
+  normal sign-up; Google linked; signed in (tokens, has_password false). Listed in su/signups/list/ (status DONE).
+  Email already registered: 409 "Sign in with Google instead". One email = one login for both ways.
+  public/plans/ NEW google_signup_open.

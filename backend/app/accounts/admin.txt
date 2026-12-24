@@ -794,3 +794,20 @@ SIGN-IN (accounts/login/) — same request; new answers:
   Idle: any call answers 401 {data.reason IDLE_TIMEOUT} after the idle time; tokens from before stay refused
   (SIGNED_OUT). Sign in again.
   Password rules apply to change-password, forgot-password and the set-password page.
+
+BATCH 61 — 2-STEP SIGN-IN, AUTHENTICATOR APP, GOOGLE SIGN-IN (company)
+  WHO IS "ADMIN" FOR THE 2-STEP RULE: the owner, account role Admin, or an employee whose access role holds a
+  sensitive permission (settings.manage, access.manage, org.manage, employee.update, employee.create_user,
+  employee.view_all, employee.approve_change(_final), salary.assign, payroll.view_all / generate / finalize,
+  payment.manage, disbursement.configure / initiate / approve, reimbursement.pay, fnf.manage / approve,
+  loan.manage, bonus.manage, tax.manage, audit.export). Every other access role follows employee_2fa.
+  security/settings/ NEW fields: allow_email_2fa (true), allow_app_2fa (true) — at least one stays on;
+  allow_google_login (true). Answer adds google_available (platform switch on + Google keys set on the server).
+  security/two-factor/reset/ {employee_id, allow_skip?} (perm employee.update): for a lost phone / wrong email /
+  codes not arriving. Removes the authenticator app + recovery codes, clears the person's own choice, forgets
+  remembered devices, ends pending sign-ins. allow_skip true: the next sign-in within 24 hours needs no code (once);
+  the company rule applies again after that. The person is emailed. The owner can only be reset by the super admin.
+  Answer {user_id, devices_forgotten, skip_until}.
+  Wrong 2-step codes never lock the login (only wrong passwords; security/unlock/).
+  Email codes (verification / forgot password / change email) are now stored as keyed hashes; codes and sign-in
+  challenges older than 7 days are deleted every night (03:25).

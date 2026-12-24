@@ -20,3 +20,10 @@ def database_auto_backup_task():
     """Batch 60, daily ~01:15: automatic database backup when switched on in backup settings."""
     from .backup_services import run_auto_backup
     return run_auto_backup()
+
+
+@shared_task(name="app.accounts.tasks.security_codes_cleanup_task")
+def security_codes_cleanup_task():
+    """Batch 61, nightly ~03:25: delete email codes and 2-step sign-in challenges older than 7 days."""
+    from .security import cleanup_codes
+    return cleanup_codes(days=7)

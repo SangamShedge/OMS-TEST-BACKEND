@@ -959,3 +959,11 @@ BATCH 60 — AUTOMATIC DAILY DATABASE BACKUP
   database/backup/list/: rows + kind, duration_seconds; filter {kind: AUTO|MANUAL}.
   accounts/su/health/: NEW item "backups": warning when automatic backups are off, the last run failed or no
   automatic backup in 26 hours.
+
+BATCH 61 — GOOGLE SIGN-IN / SIGN-UP, AUTHENTICATOR APP, 2-STEP RESET
+  .env: GOOGLE_CLIENT_IDS=<web>,<android>,<ios> (Google Cloud project OAuth client IDs; no secret). Empty = Google
+  sign-in off. requirements: pyotp (authenticator app). The app secret is encrypted with FIELD_ENCRYPTION_KEY.
+  su/security/settings/ NEW: google_login_enabled (true), google_signup_enabled (true); answer google_configured.
+  security/two-factor/reset/ {user_id, allow_skip?}: any login (also company owners and super admins).
+  Super admins can use the authenticator app like everyone (security/my/app-2fa/...).
+  Beat (config/settings.py): "security-codes-cleanup" -> app.accounts.tasks.security_codes_cleanup_task, 03:25.
