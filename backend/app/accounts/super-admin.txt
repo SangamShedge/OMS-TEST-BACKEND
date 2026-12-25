@@ -972,3 +972,13 @@ BATCH 61b
   accounts/user/update/ NEW {id, remove_profile_photo: true}: removes a login's profile picture (file deleted).
   Any login email change disconnects that login's Google account (User.save) and emails the person; a link left
   from an old email is also ignored and removed at the next Google sign-in, so it never blocks the new one.
+
+BATCH 62 — APP VERSION CONTROL
+  su/app-versions/ get {} / save {platform EMPLOYEE_ANDROID|EMPLOYEE_IOS|ADMIN_ANDROID|ADMIN_IOS|KIOSK_ANDROID|
+  KIOSK_IOS, latest_version?, min_supported_version?, store_url?, message?, force_message?, is_active?}.
+  Versions like 1.4.2 (minimum cannot be newer than latest). Changes apply within 5 minutes.
+  app-version/check/ (#PUB, no sign-in) {platform, version} -> {update NONE|OPTIONAL|REQUIRED, latest_version,
+  min_supported_version, store_url, message}.
+  Apps send headers X-App-Platform + X-App-Version on every call; below the minimum every API answers 426
+  {reason UPDATE_REQUIRED, ...same fields}. No headers (web) = never blocked; unknown / inactive platform = never
+  blocked.

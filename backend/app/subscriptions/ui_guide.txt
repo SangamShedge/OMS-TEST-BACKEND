@@ -51,3 +51,11 @@ BATCH 61
   Google button -> id_token, then ask company name + mobile + terms tick -> signup/google/ -> signed in. 409 ->
   "Sign in with Google" (accounts/login/google/). Later prompt the owner to set a password (Forgot password) so
   password sign-in also works.
+
+BATCH 62
+  All apps: after sign-in read my-profile legal. blocking false -> dismissible banner "Updated terms — review";
+  blocking true (or any API 428) -> full-screen accept page from legal/my/ (title, change_summary, content or url,
+  "I agree" -> legal/accept/ {kinds}).
+  Super admin: Legal page — publish form (kind, version, title, text or link, audience, effective from, grace
+  days, "Major change" switch, what changed); per document "Acceptance" -> su/legal/report/. Settings: "Require
+  acceptance" switch (enforce_legal_acceptance) with a warning. Plans: cycle Quarterly / Half-yearly.

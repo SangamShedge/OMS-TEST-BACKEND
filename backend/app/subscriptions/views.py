@@ -9,6 +9,7 @@ from decimal import Decimal, InvalidOperation
 
 from django.db import transaction
 from django.db.models import Count, Q
+from django.utils import timezone  # batch 62
 from rest_framework import status
 
 from app.accounts.models import Organization, User
@@ -173,8 +174,8 @@ class SuPlanSaveAPIView(_SuBase):
                 except (InvalidOperation, ValueError):
                     errors[key] = ["An amount, 0 or more."]
         cycle = d.get("billing_cycle")
-        if cycle is not None and cycle not in ("MONTHLY", "YEARLY"):
-            errors["billing_cycle"] = ["MONTHLY or YEARLY."]
+        if cycle is not None and cycle not in ("MONTHLY", "QUARTERLY", "HALF_YEARLY", "YEARLY"):
+            errors["billing_cycle"] = ["MONTHLY, QUARTERLY, HALF_YEARLY or YEARLY."]
         if errors:
             return self.fail("Validation failed.", errors)
         created = plan is None
@@ -222,7 +223,7 @@ class SuPlanSetActiveAPIView(_SuBase):
 class SuSettingsAPIView(_SuBase):
     """#SU get (empty body) or save {default_plan_id?, new_company_trial?, trial_days?, grace_days?,
     trial_reminder_days?, signup_mode?, disabled_modules? (batch 58b: list of module codes switched off for
-    the whole platform; default ["social_media"])}."""
+    the whole platform; default ["social_media"]), enforce_legal_acceptance? (batch 62: 428 until accepted)}."""
 
     def post(self, request):
         if (e := self.guard(request)):
@@ -238,6 +239,8 @@ class SuSettingsAPIView(_SuBase):
                 cfg.default_plan, changed = p, True
         if "new_company_trial" in d:
             cfg.new_company_trial, changed = bool(self.parse_bool(d.get("new_company_trial"))), True
+        if "enforce_legal_acceptance" in d:       # batch 62
+            cfg.enforce_legal_acceptance, changed = bool(self.parse_bool(d.get("enforce_legal_acceptance"))), True
         if "public_signup_enabled" in d:          # batch 56 (kept: true = OPEN, false = CLOSED)
             cfg.public_signup_enabled, changed = bool(self.parse_bool(d.get("public_signup_enabled"))), True
             cfg.signup_mode = "OPEN" if cfg.public_signup_enabled else "CLOSED"
@@ -280,7 +283,7 @@ class SuSettingsAPIView(_SuBase):
             "default_plan": svc.plan_row(cfg.default_plan, full=False) if cfg.default_plan else None,
             "new_company_trial": cfg.new_company_trial, "trial_days": cfg.trial_days, "grace_days": cfg.grace_days,
             "trial_reminder_days": cfg.trial_reminder_days, "public_signup_enabled": cfg.public_signup_enabled,
-            "signup_mode": cfg.signup_mode,
+            "signup_mode": cfg.signup_mode, "enforce_legal_acceptance": cfg.enforce_legal_acceptance,
             "data_retention_days": cfg.data_retention_days, "deletion_warning_days": cfg.deletion_warning_days,
             "export_expiry_days": cfg.export_expiry_days,
             "disabled_modules": cfg.disabled_modules or [],
@@ -1183,7 +1186,7 @@ class SuRevenueAPIView(_SuBase):
         mrr, by_plan = Decimal("0"), defaultdict(lambda: {"companies": 0, "mrr": Decimal("0")})
         for sub in Subscription.objects.select_related("plan", "organization").filter(status__in=("ACTIVE", "PAST_DUE")):
             price = billing.cycle_price(sub.organization, sub.plan)
-            monthly = price / 12 if sub.plan.billing_cycle == "YEARLY" else price
+            monthly = price / billing.CYCLE_MONTHS.get(sub.plan.billing_cycle, 1)
             mrr += monthly
             by_plan[sub.plan.name]["companies"] += 1
             by_plan[sub.plan.name]["mrr"] += monthly
@@ -1355,7 +1358,44 @@ class LegalAcceptAPIView(_Base):
         if isinstance(kinds, str):
             kinds = [k.strip().upper() for k in kinds.split(",") if k.strip()]
         done = signup.accept_current(request.user, org, request, kinds=kinds or None)
-        return self.ok("Thank you.", {"accepted": done, "legal_to_accept": svc.legal_flags(request.user, org)})
+        from .legal import status_for
+        return self.ok("Thank you.", {"accepted": done, "legal_to_accept": svc.legal_flags(request.user, org),
+                                      "legal": status_for(request.user, org)})
+
+
+class MyLegalAPIView(_Base):
+    """#E #A batch 62: documents I still have to accept, with their text {}. blocking true = the app must show
+    the accept screen now (other APIs answer 428 LEGAL_ACCEPTANCE_REQUIRED)."""
+
+    def post(self, request):
+        org, err = get_user_organization(request)
+        if err:
+            return err
+        from .legal import status_for
+        from .models import LegalDocument as _LD
+        rows = status_for(request.user, org)
+        docs = {d.id: d for d in _LD.objects.filter(id__in=[r["document_id"] for r in rows])}
+        for r in rows:
+            r["content"] = docs[r["document_id"]].content if r["document_id"] in docs else ""
+        return self.ok("Fetched.", {"to_accept": rows, "blocking": any(r["blocking"] for r in rows)})
+
+
+class SuLegalReportAPIView(_SuBase):
+    """#SU batch 62 {document_id? | kind?} who accepted a document: totals + per company (default: the kind's
+    document in force)."""
+
+    def post(self, request):
+        if (e := self.guard(request)):
+            return e
+        from .legal import effective_documents, report
+        doc = None
+        if request.data.get("document_id"):
+            doc = LegalDocument.objects.filter(id=request.data.get("document_id")).first()
+        elif request.data.get("kind"):
+            doc = effective_documents().get(str(request.data.get("kind")).upper())
+        if doc is None:
+            return self.fail("Document not found.", http_status=status.HTTP_404_NOT_FOUND)
+        return self.ok("Report fetched.", report(doc))
 
 
 class DataExportRequestAPIView(_AdminBase):
@@ -1433,17 +1473,34 @@ class SuLegalListAPIView(_SuBase):
 
 
 class SuLegalPublishAPIView(_SuBase):
-    """#SU {kind TERMS|PRIVACY, version, title, content? | url?} publish a new current version. Company owners
-    are asked to accept it (plan_access.legal_to_accept)."""
+    """#SU {kind TERMS|PRIVACY|BILLING|DPA|USER_TERMS|BIOMETRIC, version, title, content? | url?, audience?
+    OWNER|ADMINS|ALL (default by kind), requires_acceptance? (true), effective_from? (date/time; blank = now),
+    grace_days? (0-60), major_change? (true; false = earlier acceptance still counts), change_summary?}."""
 
     def post(self, request):
         if (e := self.guard(request)):
             return e
         d = request.data
+        eff = None
+        if d.get("effective_from"):                                   # batch 62
+            from django.utils.dateparse import parse_date, parse_datetime
+            raw = str(d.get("effective_from"))
+            eff = parse_datetime(raw)
+            if eff is None and parse_date(raw):
+                from datetime import datetime, time as dtime
+                eff = datetime.combine(parse_date(raw), dtime.min)
+            if eff is None:
+                return self.fail("Validation failed.", {"effective_from": ["YYYY-MM-DD or YYYY-MM-DDTHH:MM."]})
+            if timezone.is_naive(eff):
+                eff = timezone.make_aware(eff)
         try:
             doc = signup.publish(str(d.get("kind") or "").upper(), str(d.get("version") or ""),
                                  str(d.get("title") or ""), str(d.get("content") or ""), str(d.get("url") or ""),
-                                 request.user)
+                                 request.user, audience=d.get("audience"),
+                                 requires_acceptance=self.parse_bool(d.get("requires_acceptance")) is not False,
+                                 effective_from=eff, grace_days=d.get("grace_days") or 0,
+                                 major_change=self.parse_bool(d.get("major_change")) is not False,
+                                 change_summary=str(d.get("change_summary") or ""))
         except svc.SubscriptionError as exc:
             return self.err(exc)
         _audit(request, "CREATE", "LegalDocument", doc.id, f"{doc.get_kind_display()} {doc.version} published.")

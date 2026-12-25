@@ -57,3 +57,9 @@ BATCH 59
     worklog files, data exports.
   Storage near quota: company admins get "Storage almost full" at 90 % (once a day).
   data-export/delete/ (owner) {export_id}: delete the ZIP now.
+
+BATCH 62
+  legal/my/ (#A #E) -> {to_accept [{kind, kind_label, version, title, document_id, change_summary, url, content,
+  effective_from, required_from, blocking}], blocking}. legal/accept/ {kinds?} answers legal too.
+  accounts/my-profile/ NEW legal (same rows, no content). Owner, admins or every login, by the document's
+  audience. 428 LEGAL_ACCEPTANCE_REQUIRED from any API -> show the accept screen.

@@ -27,9 +27,17 @@ def q2(v):
     return Decimal(v).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
 
 
+CYCLE_MONTHS = {"MONTHLY": 1, "QUARTERLY": 3, "HALF_YEARLY": 6, "YEARLY": 12}          # batch 62
+CYCLE_WORDS = {"MONTHLY": "month", "QUARTERLY": "quarter", "HALF_YEARLY": "half-year", "YEARLY": "year"}
+
+
+def cycle_delta(cycle):
+    return relativedelta(months=CYCLE_MONTHS.get(cycle, 1))
+
+
 def period_after(start, cycle):
     """(start, last day) of one billing cycle beginning on `start`."""
-    end = start + (relativedelta(years=1) if cycle == "YEARLY" else relativedelta(months=1)) - timedelta(days=1)
+    end = start + cycle_delta(cycle) - timedelta(days=1)
     return start, end
 
 
@@ -98,7 +106,7 @@ def custom_price(org):
 def price_lines(org, plan, employees=None):
     """[(description, quantity, rate, amount)] for one full cycle of `plan`."""
     custom = custom_price(org)
-    cycle = "year" if plan.billing_cycle == "YEARLY" else "month"
+    cycle = CYCLE_WORDS.get(plan.billing_cycle, "month")
     if custom is not None:
         return [(f"{plan.name} plan — agreed price per {cycle}", 1, custom, custom)]
     employees = active_employees(org) if employees is None else employees
@@ -144,8 +152,7 @@ def quote(org, plan):
                 "takes_effect_on": sub.current_period_end + timedelta(days=1),
                 "message": f"You move to {plan.name} on {sub.current_period_end + timedelta(days=1):%d %b %Y}, at "
                            f"your next renewal. Modules not in {plan.name} will be hidden then (data is kept)."}
-    period_start = sub.current_period_end + timedelta(days=1) - (
-        relativedelta(years=1) if sub.plan.billing_cycle == "YEARLY" else relativedelta(months=1))
+    period_start = sub.current_period_end + timedelta(days=1) - cycle_delta(sub.plan.billing_cycle)
     total_days = (sub.current_period_end - period_start).days + 1
     left = (sub.current_period_end - t).days + 1
     diff = q2((new_price - old_price) * left / total_days)

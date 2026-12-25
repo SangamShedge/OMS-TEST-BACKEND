@@ -143,6 +143,8 @@ class EmployeeCreateSerializer(serializers.ModelSerializer):
             "mobile",
             "alternate_mobile",
             "personal_email",
+            "work_email",
+            "login_email_source",
             "address",
             "state",
             "district",
@@ -185,6 +187,10 @@ class EmployeeCreateSerializer(serializers.ModelSerializer):
         # Batch 46: an end date (internship / contract) cannot be before the joining date.
         attrs = super().validate(attrs)
         inst = getattr(self, "instance", None)
+        # Batch 62: the login can use the work email only when one is set
+        if attrs.get("login_email_source", getattr(inst, "login_email_source", "PERSONAL")) == "WORK" and \
+                not (attrs.get("work_email", getattr(inst, "work_email", None)) or "").strip():
+            raise serializers.ValidationError({"work_email": ["Set the work email to use it for the login."]})
         end = attrs.get("employment_end_date", getattr(inst, "employment_end_date", None))
         joined = attrs.get("joining_date", getattr(inst, "joining_date", None))
         if end and joined and end < joined:
@@ -249,6 +255,8 @@ class EmployeeListSerializer(_EmployeeMaskMixin, EmployeeOrgLinksMixin, serializ
             'mobile',
             'alternate_mobile',
             'personal_email',
+            'work_email',
+            'login_email_source',
             'address',
             'state',
             'district',
@@ -329,6 +337,8 @@ class EmployeeDetailSerializer(_EmployeeMaskMixin, EmployeeOrgLinksMixin, serial
             'mobile',
             'alternate_mobile',
             'personal_email',
+            'work_email',
+            'login_email_source',
             'address',
             'state',
             'district',
@@ -403,6 +413,8 @@ class EmployeeUpdateSerializer(IgnoreMaskedInputMixin, serializers.ModelSerializ
             'mobile',
             'alternate_mobile',
             'personal_email',
+            'work_email',
+            'login_email_source',
             'address',
             'state',
             'district',
@@ -448,6 +460,10 @@ class EmployeeUpdateSerializer(IgnoreMaskedInputMixin, serializers.ModelSerializ
         # Batch 46: an end date (internship / contract) cannot be before the joining date.
         attrs = super().validate(attrs)
         inst = getattr(self, "instance", None)
+        # Batch 62: the login can use the work email only when one is set
+        if attrs.get("login_email_source", getattr(inst, "login_email_source", "PERSONAL")) == "WORK" and \
+                not (attrs.get("work_email", getattr(inst, "work_email", None)) or "").strip():
+            raise serializers.ValidationError({"work_email": ["Set the work email to use it for the login."]})
         end = attrs.get("employment_end_date", getattr(inst, "employment_end_date", None))
         joined = attrs.get("joining_date", getattr(inst, "joining_date", None))
         if end and joined and end < joined:
@@ -526,6 +542,8 @@ class MyEmployeeProfileSerializer(EmployeeOrgLinksMixin, serializers.ModelSerial
             "mobile",
             "alternate_mobile",
             "personal_email",
+            "work_email",
+            "login_email_source",
             "address",
             "state",
             "district",

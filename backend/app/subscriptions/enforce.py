@@ -14,6 +14,45 @@ from .modules import LABELS, module_for_route, read_allowed
 logger = logging.getLogger(__name__)
 
 
+class LegalRequired(APIException):
+    """Batch 62: a legal document must be accepted first."""
+    status_code = 428
+    default_detail = "Please review and accept the updated documents."
+    default_code = "legal_required"
+
+    def __init__(self, message, data):
+        super().__init__()
+        self.detail = {"status": False, "message": message, "data": data}
+
+
+class UpdateRequired(APIException):
+    """Batch 62: the app is older than the minimum supported version."""
+    status_code = 426
+    default_detail = "Please update the app."
+    default_code = "update_required"
+
+    def __init__(self, message, data):
+        super().__init__()
+        self.detail = {"status": False, "message": message, "data": data}
+
+
+def _check_app_version(request, route):
+    raw = getattr(request, "_request", request)
+    platform = (raw.META.get("HTTP_X_APP_PLATFORM") or "").strip().upper()
+    version = (raw.META.get("HTTP_X_APP_VERSION") or "").strip()
+    if not platform or not version or route.startswith(("accounts/app-version/", "health")):
+        return
+    try:
+        from app.accounts.app_versions import check
+        res = check(platform, version)
+    except Exception:                                          # noqa: BLE001 - never block on our own error
+        logger.exception("App version check failed")
+        return
+    if res and res["update"] == "REQUIRED":
+        raise UpdateRequired(res["message"] or "Please update the app to continue.",
+                             {"reason": "UPDATE_REQUIRED", **res})
+
+
 class PlanBlocked(APIException):
     status_code = status.HTTP_403_FORBIDDEN
     default_detail = "Not available on your plan."
@@ -55,10 +94,12 @@ def _organization(request):
 
 
 def check_request(request):
+    route = _route(request)
+    if route:
+        _check_app_version(request, route)                  # batch 62: every caller that sends the app headers
     user = getattr(request, "user", None)
     if user is None or not getattr(user, "is_authenticated", False) or getattr(user, "is_superuser", False):
         return
-    route = _route(request)
     if not route:
         return
     # Batch 57: auto sign-out after the company's idle time; tokens from before a sign-out stop working
@@ -74,6 +115,13 @@ def check_request(request):
     org = _organization(request)
     if org is None:
         return
+    # Batch 62: legal documents that must be accepted before anything else
+    from .legal import blocking_kinds, route_allowed
+    if not route_allowed(route):
+        kinds = blocking_kinds(user, org)
+        if kinds:
+            raise LegalRequired("Please review and accept the updated documents to continue.",
+                                {"reason": "LEGAL_ACCEPTANCE_REQUIRED", "kinds": kinds})
     from .services import entitlement
     ent = entitlement(org)
     if not ent["has_subscription"]:

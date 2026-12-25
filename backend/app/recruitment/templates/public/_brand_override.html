@@ -1,0 +1,21 @@
+{% comment %}Batch 62: brand colour + dark mode for the offer and joining-details pages (loaded after their own styles).{% endcomment %}
+<style>
+  :root { --brand: {{ brand|default:"#173b67" }}; --brand-rgb: {{ brand_rgb|default:"23,59,103" }}; --brand-text: {{ brand_text|default:"#ffffff" }}; color-scheme: light dark; }
+  body { font-family: system-ui, -apple-system, "Segoe UI", Roboto, Helvetica, Arial, sans-serif; }
+  .wrap, .card { border-radius: 14px; }
+  .head { border-bottom-color: var(--brand) !important; border-top: 5px solid var(--brand); }
+  h1, h2 { color: var(--brand); }
+  .btn { background: var(--brand) !important; color: var(--brand-text) !important; border-radius: 10px !important; }
+  input:focus, select:focus, textarea:focus { outline: 2px solid rgba(var(--brand-rgb), .45); border-color: var(--brand); }
+  @media (prefers-color-scheme: dark) {
+    body { background: #0b0f17 !important; color: #e5e7eb !important; }
+    .wrap:not(:has(.card)), .card { background: #141a24 !important; box-shadow: none !important; border: 1px solid #263041; }
+    h1, h2 { color: #e5e7eb; } .muted, label, table.terms td.l { color: #9ca3af !important; }
+    input, select, textarea { background: #0f141d !important; color: #e5e7eb !important; border-color: #263041 !important; }
+    table.terms td { border-bottom-color: #263041 !important; } .foot { background: #10151e !important; color: #9ca3af !important; }
+    .ok { background: #052e22 !important; color: #a7f3d0 !important; border-color: #065f46 !important; }
+    .err, .bad { background: #3b0d0d !important; color: #fecaca !important; border-color: #7f1d1d !important; }
+    .info { background: #1b2331 !important; color: #e5e7eb !important; } a.pdf { color: #e5e7eb !important; }
+    .decline { background: transparent !important; }
+  }
+</style>

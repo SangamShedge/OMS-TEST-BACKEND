@@ -1,0 +1,49 @@
+{% comment %}Batch 62: shared look of the public recruitment pages. Context: brand, brand_rgb, brand_text.{% endcomment %}
+<style>
+  :root {
+    --brand: {{ brand|default:"#173b67" }}; --brand-rgb: {{ brand_rgb|default:"23,59,103" }};
+    --brand-text: {{ brand_text|default:"#ffffff" }};
+    --bg: #f5f7fb; --card: #ffffff; --text: #111827; --muted: #6b7280; --line: #e5e7eb; --soft: #f3f4f6;
+    --ok-bg: #ecfdf5; --ok-tx: #065f46; --err-bg: #fef2f2; --err-tx: #991b1b; --shadow: 0 1px 2px rgba(16,24,40,.06), 0 4px 16px rgba(16,24,40,.06);
+    color-scheme: light dark;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root { --bg: #0b0f17; --card: #141a24; --text: #e5e7eb; --muted: #9ca3af; --line: #263041; --soft: #1b2331;
+            --ok-bg: #052e22; --ok-tx: #a7f3d0; --err-bg: #3b0d0d; --err-tx: #fecaca; --shadow: 0 1px 2px rgba(0,0,0,.4); }
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--text); font: 15px/1.55 system-ui, -apple-system, "Segoe UI", Roboto, Helvetica, Arial, sans-serif; }
+  a { color: var(--brand); }
+  @media (prefers-color-scheme: dark) { a { color: rgb(var(--brand-rgb)); filter: brightness(1.6); } }
+  .topbar { background: var(--card); border-bottom: 1px solid var(--line); }
+  .topbar .in { max-width: 1120px; margin: 0 auto; padding: 12px 20px; display: flex; align-items: center; gap: 12px; }
+  .topbar img { max-height: 40px; max-width: 160px; border-radius: 6px; }
+  .topbar .name { font-weight: 700; font-size: 17px; }
+  .topbar .spacer { flex: 1; }
+  .container { max-width: 1120px; margin: 0 auto; padding: 24px 20px 48px; }
+  .card { background: var(--card); border: 1px solid var(--line); border-radius: 14px; box-shadow: var(--shadow); }
+  .pad { padding: 22px 24px; }
+  .muted { color: var(--muted); font-size: 13px; }
+  h1 { font-size: 28px; line-height: 1.2; margin: 0 0 6px; }
+  h2 { font-size: 17px; margin: 24px 0 10px; }
+  .chip { display: inline-flex; align-items: center; gap: 4px; background: var(--soft); color: var(--text); border-radius: 999px;
+          padding: 3px 10px; font-size: 12.5px; margin: 2px 6px 2px 0; border: 1px solid var(--line); }
+  .chip.brand { background: rgba(var(--brand-rgb), .12); border-color: rgba(var(--brand-rgb), .25); color: var(--text); }
+  .btn { display: inline-flex; align-items: center; justify-content: center; gap: 8px; background: var(--brand); color: var(--brand-text);
+         border: 0; border-radius: 10px; padding: 12px 20px; font-size: 15px; font-weight: 600; cursor: pointer; text-decoration: none; }
+  .btn:hover { filter: brightness(1.08); } .btn.ghost { background: transparent; color: var(--text); border: 1px solid var(--line); }
+  .btn.small { padding: 8px 12px; font-size: 13px; border-radius: 8px; }
+  label { display: block; font-size: 13px; color: var(--muted); margin-bottom: 5px; font-weight: 500; }
+  input, select, textarea { width: 100%; padding: 11px 12px; border: 1px solid var(--line); border-radius: 10px; font: inherit;
+          background: var(--card); color: var(--text); }
+  input:focus, select:focus, textarea:focus { outline: 2px solid rgba(var(--brand-rgb), .45); border-color: var(--brand); }
+  textarea { min-height: 84px; resize: vertical; }
+  .grid { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; } .full { grid-column: 1 / -1; }
+  @media (max-width: 640px) { .grid { grid-template-columns: 1fr; } h1 { font-size: 23px; } }
+  .notice { padding: 12px 14px; border-radius: 10px; font-size: 14px; margin: 12px 0; }
+  .ok { background: var(--ok-bg); color: var(--ok-tx); } .err { background: var(--err-bg); color: var(--err-tx); }
+  .err ul { margin: 6px 0 0 18px; padding: 0; }
+  .foot { text-align: center; color: var(--muted); font-size: 12px; padding: 20px; }
+  .hp { position: absolute; left: -5000px; height: 0; overflow: hidden; }
+  .desc { white-space: pre-line; }
+</style>

@@ -713,6 +713,8 @@ def build_access_profile(request, user):
         profile["plan_access"] = public_access(organization)
         from app.subscriptions.services import legal_flags
         profile["plan_access"]["legal_to_accept"] = legal_flags(user, organization)   # batch 56
+        from app.subscriptions.legal import status_for as _legal_status
+        profile["legal"] = _legal_status(user, organization)                         # batch 62
 
     employee = get_user_employee(user, organization)
     if employee:
@@ -4117,3 +4119,75 @@ class LoginGoogleAPIView(APIView):
                          object_id=user.id, description="Google account linked (first Google sign-in).")
         _sec.register_success(user)
         return two_step_or_finish(request, user, pol, via="GOOGLE")
+
+
+# =========================================================
+# Batch 62: app version control
+# =========================================================
+
+class AppVersionCheckAPIView(APIView):
+    """#PUB {platform EMPLOYEE_ANDROID|EMPLOYEE_IOS|ADMIN_ANDROID|ADMIN_IOS|KIOSK_ANDROID|KIOSK_IOS, version}
+    -> {update NONE|OPTIONAL|REQUIRED, latest_version, min_supported_version, store_url, message}."""
+    permission_classes = [AllowAny]
+    authentication_classes = []
+
+    def post(self, request):
+        from .app_versions import check
+        res = check(request.data.get("platform"), request.data.get("version"))
+        if res is None:
+            res = {"update": "NONE", "latest_version": None, "min_supported_version": None, "store_url": None,
+                   "message": ""}
+        return Response({"status": True, "message": res["message"] or "Up to date.", "data": res})
+
+
+class SuAppVersionsAPIView(OrgAPIView):
+    """#SU get {} / save {platform, latest_version?, min_supported_version?, store_url?, message?, force_message?,
+    is_active?}. Versions like 1.4.2."""
+
+    def post(self, request):
+        from .app_versions import clear, parse
+        from .models import AppVersion
+        denied = _super_admin_only(request)
+        if denied:
+            return denied
+        d = request.data
+        if d.get("platform"):
+            platform = str(d.get("platform")).upper()
+            if platform not in dict(AppVersion.PLATFORM_CHOICES):
+                return self.fail("Validation failed.", {"platform": [" | ".join(dict(AppVersion.PLATFORM_CHOICES))]})
+            row, _ = AppVersion.objects.get_or_create(platform=platform)
+            errors = {}
+            for k in ("latest_version", "min_supported_version"):
+                if k in d:
+                    v = str(d.get(k) or "").strip()
+                    if v and parse(v) is None:
+                        errors[k] = ["Use a version like 1.4.2."]
+                    else:
+                        setattr(row, k, v[:20])
+            if row.latest_version and row.min_supported_version and \
+                    parse(row.min_supported_version) > parse(row.latest_version):
+                errors["min_supported_version"] = ["Cannot be newer than latest_version."]
+            for k, n in (("store_url", 200), ("message", 300), ("force_message", 300)):
+                if k in d:
+                    setattr(row, k, str(d.get(k) or "").strip()[:n])
+            if "is_active" in d:
+                row.is_active = bool(self.parse_bool(d.get("is_active")))
+            if errors:
+                return self.fail("Validation failed.", errors)
+            row.updated_by = request.user
+            row.save()
+            clear()
+            log_activity(request=request, action="UPDATE", module="PLATFORM", object_type="AppVersion",
+                         object_id=row.id, description=f"App version {platform}: latest {row.latest_version}, "
+                                                       f"minimum {row.min_supported_version}.")
+        rows = {a.platform: a for a in AppVersion.objects.all()}
+        data = []
+        for code, label in AppVersion.PLATFORM_CHOICES:
+            a = rows.get(code)
+            data.append({"platform": code, "label": label,
+                         "latest_version": a.latest_version if a else "",
+                         "min_supported_version": a.min_supported_version if a else "",
+                         "store_url": a.store_url if a else "", "message": a.message if a else "",
+                         "force_message": a.force_message if a else "", "is_active": a.is_active if a else False,
+                         "updated_at": a.updated_at if a else None})
+        return self.ok("Saved." if d.get("platform") else "App versions fetched.", data)

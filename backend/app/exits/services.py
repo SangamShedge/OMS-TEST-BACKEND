@@ -68,7 +68,10 @@ def create_exit(organization, employee, data, user, *, by_admin=False):
         raise ExitError("This employee has already left.")
     errors = {}
     today = timezone.localdate()
-    exit_type = _choice(data.get("exit_type"), ExitRequest.TYPE_CHOICES, "exit_type", errors,
+    raw_type = data.get("exit_type")
+    if str(raw_type or "").strip().upper() == "DEATH":            # batch 62: old name, now DECEASED
+        raw_type = "DECEASED"
+    exit_type = _choice(raw_type, ExitRequest.TYPE_CHOICES, "exit_type", errors,
                         "RESIGNATION") if by_admin else "RESIGNATION"
     reason_category = _choice(data.get("reason_category"), ExitRequest.REASON_CHOICES, "reason_category", errors,
                               "OTHER")

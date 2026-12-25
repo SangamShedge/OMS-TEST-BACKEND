@@ -92,3 +92,23 @@ BATCH 60
   EMPLOYEE APP: "Refer a friend": copy / share careers_link or a job link from referrals/my-link/.
   PUBLIC: careers and job pages are server pages (no frontend work); public/* JSON if the company site wants its
   own form.
+
+BATCH 62
+  ADMIN applicant page — Interviews: "Schedule" sheet: round (pick from the opening's rounds or type), date + time,
+  length, mode, interviewer, meeting link (VIDEO) / place (IN_PERSON), note for the candidate, "Email the candidate
+  and interviewer" tick (on). On 400 INTERVIEWER_CLASH: "Ivan already has an interview at 10:30 with APP-12.
+  Save anyway?" -> resend with allow_clash true. ROUND_ALREADY_SCHEDULED / APPLICANT_BUSY: show the message.
+  Show warnings as a yellow note. Rounds strip from rounds (✓ passed, ● scheduled, ○ not yet).
+  Result: big buttons Pass / Fail / On hold / No-show (+ optional feedback) -> interviews/result/; then show
+  next_step.message with one button (Schedule <round> / Select / Reject / Reschedule) that opens the matching
+  screen. Never change status without that click.
+  Applicant list: checkboxes + bar "Shortlist / Reject / Schedule / Email" (applicant/bulk/). Reject dialog:
+  reason + "Email the candidate" tick (on). Schedule dialog: "Same time" or "One after another" (start + gap).
+  After: "8 done, 2 skipped" with the skipped reasons. Columns: Next interview, Rounds (1/3), Last result.
+  "Export" button -> applicant/export/ (download). Settings: "Always email rejected candidates" switch.
+  Onboarding: if login_conflict -> red box with message + "Use a work email for the login" (work email field,
+  sets login_email_source WORK) or "Convert without a login".
+  Job opening form: "Interview rounds" list (add, reorder, remove). Careers page card: brand colour picker +
+  tagline.
+  EMPLOYEE APP "My interviews": Upcoming / Past tabs from when; card with Join (meeting_link), place, note;
+  "Mark result" buttons when can_mark_result.

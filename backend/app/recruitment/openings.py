@@ -81,6 +81,7 @@ def opening_row(o, request=None, counts=None):
         "work_mode": o.work_mode, "work_mode_label": o.get_work_mode_display(),
         "experience_min": o.experience_min, "experience_max": o.experience_max, "salary_text": o.salary_text,
         "description": o.description, "openings": o.openings, "closes_on": o.closes_on, "questions": o.questions,
+        "rounds": o.rounds or [],                                # batch 62
         "resume_required": o.resume_required, "link_enabled": o.link_enabled,
         "accepting": accepting(o)[0], "not_accepting_reason": accepting(o)[1],
         "link": job_url(request, o), "applications": c, "created_at": o.created_at, "updated_at": o.updated_at,
@@ -117,6 +118,27 @@ def _questions(value, errors):
             return []
         out.append({"id": f"q{i + 1}", "label": str(q["label"]).strip()[:200], "type": t,
                     "required": bool(q.get("required"))})
+    return out
+
+
+def _rounds(value, errors):
+    if isinstance(value, str):
+        import json
+        try:
+            value = json.loads(value) if value.strip().startswith("[") else [x for x in value.split(",")]
+        except ValueError:
+            value = None
+    if value in (None, ""):
+        return []
+    if not isinstance(value, list) or len(value) > 10:
+        errors["rounds"] = ["A list of up to 10 round names, in order."]
+        return []
+    out, seen = [], set()
+    for v in value:
+        name = str((v.get("name") if isinstance(v, dict) else v) or "").strip()[:100]
+        if name and name.lower() not in seen:
+            seen.add(name.lower())
+            out.append(name)
     return out
 
 
@@ -173,6 +195,8 @@ def save_opening(org, data, user, opening=None):
             errors["closes_on"] = ["YYYY-MM-DD."]
     if "questions" in data:
         o.questions = _questions(data.get("questions"), errors)
+    if "rounds" in data:                                       # batch 62: interview rounds in order
+        o.rounds = _rounds(data.get("rounds"), errors)
     for k in ("resume_required", "link_enabled"):
         if k in data:
             v = data.get(k)
@@ -221,6 +245,8 @@ def public_job(o, request=None, ref=None):
         "experience_max": o.experience_max, "salary_text": o.salary_text, "description": o.description,
         "openings": o.openings, "closes_on": o.closes_on, "questions": o.questions,
         "resume_required": o.resume_required, "accepting": accepting(o)[0], "link": job_url(request, o, ref),
+        "job_type_code": o.job_type, "work_mode_code": o.work_mode,                       # batch 62: filters
+        "posted_on": o.created_at, "summary": " ".join((o.description or "").split())[:180],
     }
 
 
@@ -372,7 +398,56 @@ def _tell_hr(applicant, o, ref):
         logging.getLogger(__name__).exception("Application notice failed")
 
 
+def theme(org):
+    """Batch 62: brand colour (careers page setting) for every public page of the company."""
+    page = CareersPage.objects.filter(organization=org).only("brand_color", "tagline").first() if org else None
+    color = (page.brand_color if page and page.brand_color else "#173b67").lower()
+    try:
+        r, g, b = (int(color[i:i + 2], 16) for i in (1, 3, 5))
+    except ValueError:
+        color, (r, g, b) = "#173b67", (0x17, 0x3b, 0x67)
+    light = (0.299 * r + 0.587 * g + 0.114 * b) > 170
+    return {"brand": color, "brand_rgb": f"{r},{g},{b}", "brand_text": "#111827" if light else "#ffffff",
+            "tagline": page.tagline if page else ""}
+
+
 def page_context(org, **extra):
     from common.branding import get_organization_branding, load_organization_logo
     logo, _n, mime = load_organization_logo(org, as_base64=True)
-    return {**get_organization_branding(org), "logo_data": logo, "logo_mime": mime or "image/png", **extra}
+    return {**get_organization_branding(org), "logo_data": logo, "logo_mime": mime or "image/png",
+            **theme(org), **extra}
+
+
+EMPLOYMENT_TYPE_LD = {"FULL_TIME": "FULL_TIME", "PART_TIME": "PART_TIME", "CONTRACT": "CONTRACTOR",
+                      "INTERN": "INTERN", "INTERNSHIP": "INTERN", "TEMPORARY": "TEMPORARY"}
+
+
+def job_jsonld(o, request=None):
+    """Batch 62: schema.org JobPosting (Google job search). Safe inside <script>."""
+    import json
+    from django.utils.html import strip_tags
+    org = o.organization
+    data = {
+        "@context": "https://schema.org/", "@type": "JobPosting", "title": o.title,
+        "description": (o.description or o.title).replace("\n", "<br>"),
+        "datePosted": o.created_at.date().isoformat() if o.created_at else None,
+        "employmentType": EMPLOYMENT_TYPE_LD.get(o.job_type, "OTHER"),
+        "hiringOrganization": {"@type": "Organization", "name": org.organization_name,
+                               **({"sameAs": org.website} if getattr(org, "website", None) else {})},
+        "directApply": True, "url": job_url(request, o),
+    }
+    if o.closes_on:
+        data["validThrough"] = f"{o.closes_on.isoformat()}T23:59:59+05:30"
+    loc = o.location or (o.branch.name if o.branch_id else "") or getattr(org, "city", "") or ""
+    if o.work_mode == "REMOTE":
+        data["jobLocationType"] = "TELECOMMUTE"
+        data["applicantLocationRequirements"] = {"@type": "Country", "name": "India"}
+    if loc or o.work_mode != "REMOTE":
+        data["jobLocation"] = {"@type": "Place", "address": {"@type": "PostalAddress",
+                                                             "addressLocality": strip_tags(loc)[:100],
+                                                             "addressCountry": "IN"}}
+    if o.experience_min is not None:
+        data["experienceRequirements"] = {"@type": "OccupationalExperienceRequirements",
+                                          "monthsOfExperience": int(float(o.experience_min) * 12)}
+    data = {k: v for k, v in data.items() if v is not None}
+    return json.dumps(data, ensure_ascii=False).replace("</", "<\\/")

@@ -153,3 +153,12 @@ BATCH 40: module BONUS (bonus payouts): stage 1 bonus.approve, final bonus.appro
 BATCH 45: new module PROFILE_CHANGE (profile correction requests), stage 1 employee.approve_change, final
   employee.approve_change_final, scope employee.view_team / view_all. In inbox/, team/pending/ (9th flow)
   and workflows/.
+
+BATCH 62 — WHO APPROVES WHAT (read only)
+  flows/ (settings.manage | access.manage | employee.view_all) -> {reporting_managers {enabled, reach}, flows
+  [{module, label, levels, maker_checker, owner_override, scope_codes, steps [{step, title, codes, roles [{id,
+  name}], reporting_manager, reporting_manager_reach?, different_person?}], no_role_warning, updated_at}]}.
+  flows/preview/ (#A #E) {module, employee_id?} -> {levels, steps [{step, title, people [{user_id, employee_id,
+  employee_code, name, is_owner}]}], employee {.., reports_to}, message}. Without employee_id = my own request
+  (any employee); with it needs the flows permission. Same rules the approvals use; when nobody qualifies the
+  owner is listed.

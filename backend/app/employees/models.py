@@ -88,6 +88,11 @@ class Employee(models.Model):
     mobile = models.CharField(max_length=20, blank=True, null=True)
     alternate_mobile = models.CharField(max_length=20, blank=True, null=True)
     personal_email = models.EmailField(blank=True, null=True)
+    # Batch 62: company email; the login can use it instead of the personal email (e.g. the personal email
+    # already belongs to another login on the platform).
+    work_email = models.EmailField(blank=True, null=True)
+    LOGIN_EMAIL_CHOICES = [("PERSONAL", "Personal email"), ("WORK", "Work email")]
+    login_email_source = models.CharField(max_length=8, choices=LOGIN_EMAIL_CHOICES, default="PERSONAL")
 
     # ---- Address ----
     address = models.TextField(blank=True, null=True)

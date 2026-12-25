@@ -127,3 +127,12 @@ BATCH 61b
   ADMIN employee edit: photo -> "Remove photo" (remove_profile_photo) next to "Reset photo (let the employee add it
   again)" (photo/reset/). Confirm before both.
   ALL APPS my profile: "Remove picture" -> accounts/my-profile/update/ {remove_profile_photo: true}.
+
+BATCH 62
+  Org chart page (admin + employee app): tree from org-chart/ — card per person (photo or initials, name,
+  designation, coloured dot from today: green PRESENT, amber HALF_DAY / late, blue ON_LEAVE, grey NOT_IN, red
+  ABSENT), "+N" badge to open (org-chart/children/), pending badge when pending_requests > 0. Search box filters
+  loaded nodes. Tap a card -> side panel org-chart/card/ ("Open profile" when can_open_profile). Admin: extra
+  sections "No manager set" (unassigned) and "Reporting loops" (loops, red, "Fix" -> employee edit). Employee app:
+  "My reporting line" from reporting-chain/.
+  Employee form: Work email + "Login uses: Personal email / Work email".

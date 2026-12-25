@@ -26,6 +26,9 @@ from .views import (  # batch 60
     JobOpeningLinkAPIView, CareersPageSettingsAPIView, MyReferralLinkAPIView, CareersPublicView, JobApplyPublicView,
     PublicCareersAPIView, PublicJobAPIView, PublicApplyAPIView,
 )
+from .views import (  # batch 62
+    InterviewResultAPIView, ApplicantBulkAPIView, ApplicantExportAPIView, RecruitmentSettingsAPIView,
+)
 from .views import (  # batch 46
     PreboardingSendAPIView, PreboardingPublicView, CriteriaListAPIView, CriteriaSaveAPIView, ScorecardSubmitAPIView,
     MyInterviewsAPIView, ReferralSettingsAPIView, ReferralListAPIView, ReferralReviewAPIView, MyReferralsAPIView,
@@ -53,6 +56,11 @@ urlpatterns = [
     path("interview-criteria/save/", CriteriaSaveAPIView.as_view(), name="interview-criteria-save"),  #A  perm: applicant.update  create / update
     path("interviews/scorecard/", ScorecardSubmitAPIView.as_view(), name="interview-scorecard"),  #E #A  the interviewer, or perm applicant.update
     path("interviews/my/", MyInterviewsAPIView.as_view(), name="interviews-my"),  #E  interviews I take (pending scorecards by default)
+    # batch 62: quick result, bulk actions, export, settings
+    path("interviews/result/", InterviewResultAPIView.as_view(), name="interview-result"),  #E #A  the interviewer, or perm applicant.update  {interview_id, result, feedback?} -> next_step suggestion
+    path("applicant/bulk/", ApplicantBulkAPIView.as_view(), name="applicant-bulk"),  #A  perm: applicant.status_update (SHORTLIST, REJECT) | applicant.update (SCHEDULE, EMAIL)
+    path("applicant/export/", ApplicantExportAPIView.as_view(), name="applicant-export"),  #A  perm: applicant.view  list filters -> .xlsx
+    path("settings/", RecruitmentSettingsAPIView.as_view(), name="recruitment-settings"),  #A  perm: applicant.view (save: applicant.update)  always_email_rejected
     path("referrals/settings/", ReferralSettingsAPIView.as_view(), name="referral-settings"),  #A  read: applicant.view; change: settings.manage
     path("referrals/list/", ReferralListAPIView.as_view(), name="referral-list"),  #A  perm: applicant.view
     path("referrals/review/", ReferralReviewAPIView.as_view(), name="referral-review"),  #A  perm: applicant.update  DUE -> payroll earning for the referrer

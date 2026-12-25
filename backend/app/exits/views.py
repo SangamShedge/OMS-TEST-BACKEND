@@ -300,7 +300,11 @@ class ExitListAPIView(ExitBase):
             "employee", "reviewed_by", "organization")
         for key in ("status", "exit_type"):
             if request.data.get(key):
-                qs = qs.filter(**{key: str(request.data.get(key)).upper()})
+                val = str(request.data.get(key)).upper()
+                if key == "exit_type" and val in ("DEATH", "DECEASED"):      # batch 62: old rows may say DEATH
+                    qs = qs.filter(exit_type__in=("DEATH", "DECEASED"))
+                    continue
+                qs = qs.filter(**{key: val})
         if request.data.get("employee_id"):
             qs = qs.filter(employee_id=request.data.get("employee_id"))
         for key, lookup in (("from_date", "last_working_day__gte"), ("to_date", "last_working_day__lte")):

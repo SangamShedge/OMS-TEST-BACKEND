@@ -293,6 +293,30 @@ class ExpenseUpdateSerializer(serializers.ModelSerializer):
 # =========================================================
 # RECURRING EXPENSE CREATE SERIALIZER
 # =========================================================
+def _check_auto(attrs, instance):
+    """Batch 62: automatic-entry settings."""
+    def v(k, default=None):
+        return attrs.get(k, getattr(instance, k, default) if instance else default)
+    errors = {}
+    day = v("due_day")
+    if day is not None and not 1 <= int(day) <= 31:
+        errors["due_day"] = "1 to 31 (months with fewer days use the last day)."
+    amt = v("default_amount")
+    if amt is not None and amt <= 0:
+        errors["default_amount"] = "Must be greater than 0."
+    rd = v("remind_days_before", 3)
+    if rd is not None and rd > 60:
+        errors["remind_days_before"] = "At most 60 days."
+    if v("auto_debit", False):
+        if v("amount_varies", False) or v("default_amount") is None:
+            errors["auto_debit"] = "Auto-debit needs a fixed amount (default_amount, amount_varies off)."
+    method = attrs.get("auto_debit_method")
+    if method and method not in dict(RecurringExpenseEntry.PAYMENT_METHOD_CHOICES):
+        errors["auto_debit_method"] = "cash, bank_transfer, upi, card, cheque or other."
+    if errors:
+        raise serializers.ValidationError(errors)
+
+
 class RecurringExpenseCreateSerializer(serializers.ModelSerializer):
     class Meta:
         model = RecurringExpense
@@ -306,9 +330,17 @@ class RecurringExpenseCreateSerializer(serializers.ModelSerializer):
             "start_date",
             "end_date",
             "notes",
+            "default_amount",          # batch 62
+            "amount_varies",
+            "due_day",
+            "remind_days_before",
+            "auto_create_entries",
+            "auto_debit",
+            "auto_debit_method",
         ]
 
     def validate(self, attrs):
+        _check_auto(attrs, None)
         start_date = attrs.get("start_date")
         end_date = attrs.get("end_date")
         if start_date and end_date and end_date < start_date:
@@ -336,6 +368,12 @@ class RecurringExpenseListSerializer(serializers.ModelSerializer):
     expense_type_display = serializers.CharField(source="get_expense_type_display", read_only=True)
     frequency_display = serializers.CharField(source="get_frequency_display", read_only=True)
 
+    next_due = serializers.SerializerMethodField()        # batch 62: next period not yet entered
+
+    def get_next_due(self, obj):
+        from .recurring import next_due
+        return next_due(obj)
+
     class Meta:
         model = RecurringExpense
         fields = [
@@ -354,6 +392,14 @@ class RecurringExpenseListSerializer(serializers.ModelSerializer):
             "end_date",
             "is_active",
             "notes",
+            "default_amount",          # batch 62
+            "amount_varies",
+            "due_day",
+            "remind_days_before",
+            "auto_create_entries",
+            "auto_debit",
+            "auto_debit_method",
+            "next_due",
             "created_at",
         ]
 
@@ -368,6 +414,12 @@ class RecurringExpenseDetailSerializer(serializers.ModelSerializer):
     frequency_display = serializers.CharField(source="get_frequency_display", read_only=True)
     entries = serializers.SerializerMethodField()
 
+    next_due = serializers.SerializerMethodField()        # batch 62: next period not yet entered
+
+    def get_next_due(self, obj):
+        from .recurring import next_due
+        return next_due(obj)
+
     class Meta:
         model = RecurringExpense
         fields = [
@@ -386,6 +438,14 @@ class RecurringExpenseDetailSerializer(serializers.ModelSerializer):
             "end_date",
             "is_active",
             "notes",
+            "default_amount",          # batch 62
+            "amount_varies",
+            "due_day",
+            "remind_days_before",
+            "auto_create_entries",
+            "auto_debit",
+            "auto_debit_method",
+            "next_due",
             "entries",
             "created_at",
             "updated_at",
@@ -412,6 +472,13 @@ class RecurringExpenseUpdateSerializer(serializers.ModelSerializer):
             "start_date",
             "end_date",
             "notes",
+            "default_amount",          # batch 62
+            "amount_varies",
+            "due_day",
+            "remind_days_before",
+            "auto_create_entries",
+            "auto_debit",
+            "auto_debit_method",
         ]
         extra_kwargs = {
             "title": {"required": False},
@@ -425,6 +492,7 @@ class RecurringExpenseUpdateSerializer(serializers.ModelSerializer):
 
     def validate(self, attrs):
         instance = self.instance
+        _check_auto(attrs, instance)
 
         start_date = attrs.get("start_date", instance.start_date)
         end_date = attrs.get("end_date", instance.end_date)
@@ -526,6 +594,11 @@ class RecurringExpenseEntryDetailSerializer(serializers.ModelSerializer):
     recurring_expense_title = serializers.CharField(source="recurring_expense.title", read_only=True)
     documents = RecurringExpenseEntryDocumentSerializer(many=True, read_only=True)
 
+    amount_needed = serializers.SerializerMethodField()
+
+    def get_amount_needed(self, obj):
+        return obj.amount is None
+
     class Meta:
         model = RecurringExpenseEntry
         fields = [
@@ -536,6 +609,8 @@ class RecurringExpenseEntryDetailSerializer(serializers.ModelSerializer):
             "month",
             "amount",
             "due_date",
+            "amount_needed",          # batch 62
+            "auto_created",
             "payment_status",
             "payment_status_display",
             "payment_date",
@@ -583,7 +658,7 @@ class RecurringExpenseEntryUpdateSerializer(serializers.ModelSerializer):
         return value
 
     def validate_amount(self, value):
-        if value <= 0:
+        if value is None or value <= 0:
             raise serializers.ValidationError("Amount must be greater than 0.")
         return value
 
@@ -591,6 +666,8 @@ class RecurringExpenseEntryUpdateSerializer(serializers.ModelSerializer):
         instance = self.instance
 
         payment_status = attrs.get("payment_status", instance.payment_status)
+        if payment_status == "paid" and attrs.get("amount", instance.amount) is None:     # batch 62
+            raise serializers.ValidationError({"amount": "Enter the bill amount before marking it paid."})
         payment_date = attrs.get("payment_date", instance.payment_date)
         payment_method = attrs.get("payment_method", instance.payment_method)
         reference_number = attrs.get("reference_number", instance.reference_number)

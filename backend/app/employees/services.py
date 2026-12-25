@@ -100,6 +100,26 @@ def _send_employee_account_email(user_id, password, employee_id, set_password_ur
         )
 
 
+def login_email_of(employee):
+    """Batch 62: the email the employee's login uses (work email when chosen and set)."""
+    if getattr(employee, "login_email_source", "PERSONAL") == "WORK" and (employee.work_email or "").strip():
+        return employee.work_email.strip().lower()
+    return (employee.personal_email or "").strip().lower()
+
+
+def login_conflicts(email, mobile, exclude_user_id=None):
+    """Batch 62: {"email": bool, "mobile": bool} — already used by another login on the platform."""
+    User = get_user_model()
+    out = {"email": False, "mobile": False}
+    if email:
+        out["email"] = User.objects.filter(email__iexact=email.strip()).exclude(pk=exclude_user_id).exists()
+    m = (mobile or "").strip()
+    if m:
+        variants = {m, m[-10:], f"+91{m[-10:]}"}
+        out["mobile"] = User.objects.filter(mobile__in=variants).exclude(pk=exclude_user_id).exists()
+    return out
+
+
 def create_employee_user(employee, base_url=None):
     """
     Create and link a User account to an existing Employee.
@@ -115,12 +135,12 @@ def create_employee_user(employee, base_url=None):
             {"employee_id": "This employee already has a user account."}
         )
 
-    email = (employee.personal_email or "").strip().lower()
+    email = login_email_of(employee)                          # batch 62: personal or work email
     mobile = (employee.mobile or "").strip()
 
     if not email:
         raise ValidationError(
-            {"email": "The employee must have a personal email address."}
+            {"email": "The employee must have a personal email address (or a work email chosen for the login)."}
         )
 
     if not mobile:
@@ -130,7 +150,8 @@ def create_employee_user(employee, base_url=None):
 
     if User.objects.filter(email__iexact=email).exists():
         raise ValidationError(
-            {"email": "A user account with this email already exists."}
+            {"email": "A user account with this email already exists on My Office HRMS. Use a work email for the "
+                      "login (work_email + login_email_source WORK), or create the employee without a login."}
         )
 
     if User.objects.filter(mobile=mobile).exists():

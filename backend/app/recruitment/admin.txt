@@ -323,3 +323,49 @@ BATCH 60 — JOB OPENINGS, CAREERS PAGE, APPLICATION FORM, REFERRAL LINKS
   title, link}]} with ?ref=<code>; only while the referral programme is on. Same code every time.
   applicant/list/: NEW filters job_opening_id, referred_by_id, applied_via_link; rows + job_opening {id, title},
   applied_via_link, referrer {id, name, employee_code}. applicant/detail/ applicant + answers.
+
+BATCH 62 — INTERVIEWS, BULK ACTIONS, EXPORT, LOGIN EMAIL, PUBLIC PAGES
+  Interviews (applicant/update/ interviews rows) NEW fields: meeting_link (URL), location, instructions,
+  duration_minutes (10-480, default 60). Body NEW: allow_clash? (false), send_email? (true).
+  Rules when saving: the same round twice (SCHEDULED) -> 400 data.reason ROUND_ALREADY_SCHEDULED; the applicant
+  already has an interview at that time -> 400 APPLICANT_BUSY; the interviewer has another interview at that
+  time -> 400 INTERVIEWER_CLASH (data: interview_id, applicant_code, scheduled_at) unless allow_clash true (then
+  saved + warnings); identical new rows in one save are saved once; a past time is saved with a warning.
+  Answer NEW "warnings": [text] when any.
+  Emails (company branded, with a calendar invite .ics): candidate + interviewer on scheduled / changed (time,
+  person, length, link, place, mode) / cancelled (removed or result CANCELLED); old interviewer told when
+  reassigned. In-app INTERVIEW_ASSIGNED to the interviewer always. send_email false = no emails (in-app still).
+  Reminder 1 hour before to both (beat every 15 min).
+  interviews/result/ NEW (#E #A, the interviewer or applicant.update) {interview_id, result PASSED|FAILED|ON_HOLD|
+  NO_SHOW, feedback?} -> interview + next_step {action SCHEDULE_NEXT|SELECT|REJECT|RESCHEDULE|null, round_name?,
+  message} + rounds. Only a suggestion: the applicant's status never changes by itself. Not before the
+  interview time (NO_SHOW excepted). HR owner told (INTERVIEW_RESULT) when the interviewer marks it.
+  Job openings NEW rounds: ["Screening", "Technical", "HR"] (up to 10, in order) in openings/save/ and rows.
+  applicant/detail/ NEW rounds {rounds [{name, status NOT_SCHEDULED|SCHEDULED|PASSED|..., interview_id}], done,
+  total, next_round}; login_conflict (below). applicant/list/ rows NEW next_interview {id, round_name,
+  scheduled_at}, rounds_done, rounds_total, last_result {round_name, result}.
+  applicant/bulk/ NEW {applicant_ids (max 200), action}:
+    SHORTLIST (applicant.status_update) PENDING -> SHORTLISTED.
+    REJECT (applicant.status_update) {reason (required), send_email?}.
+    SCHEDULE (applicant.update) {round_name, mode VIDEO|PHONE|IN_PERSON, scheduled_at (same time for all) OR
+      start_at + gap_minutes (slots in the order sent), interviewer_id?, meeting_link?, location?, instructions?,
+      duration_minutes?, allow_clash?, send_email?}. Same rules as one interview.
+    EMAIL (applicant.update) {subject, message}.
+    -> {action, done [{applicant_id, applicant_code, scheduled_at?}], skipped [{applicant_id, reason, data?}]}.
+    Only applicants the caller can see. Each one on its own (one failing never stops the rest).
+  Rejection email: applicant/status-update/ (REJECTED) and bulk REJECT take send_email; not sent -> company
+  setting. settings/ NEW {} read / {always_email_rejected} save (applicant.update). Default off.
+  applicant/export/ NEW: same filters as applicant/list/ -> .xlsx (up to 5000): code, name, email, mobile,
+  position, opening, source, referrer, stage, status, applied on, experience, CTCs, notice, rounds, last result,
+  next interview, HR owner.
+  Login email: onboarding_data (applicant/onboarding/) NEW work_email, login_email_source PERSONAL|WORK (WORK needs
+  work_email); copied to the employee on convert. applicant/convert/ also takes work_email?, login_email_source?.
+  login_conflict on detail (VERIFICATION / ONBOARDING, not converted): null or {email, mobile, login_email_from,
+  message} — the email / mobile already belongs to a login on My Office HRMS (no company named). Convert with
+  create_user true then fails before anything is made: 400 data.reason LOGIN_CONFLICT. Fix: a work email for the
+  login, another mobile, or convert without a login.
+  careers/settings/ NEW brand_color (#rrggbb, default #173b67), tagline (150). Used by every public page
+  (careers, job, offer, joining details).
+  Public pages redesigned (server pages): careers = hero, search + filters (department, location, work mode,
+  job type), job cards; job = two columns (details + apply card), 3-step form, drag-drop résumé, share
+  (WhatsApp, LinkedIn, X, email, copy), Google job data (schema.org JobPosting), link previews; light / dark.

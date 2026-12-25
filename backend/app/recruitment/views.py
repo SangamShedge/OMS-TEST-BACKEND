@@ -43,6 +43,7 @@ from .serializers import (
     InterviewInputSerializer,
     OfferInputSerializer,
 )
+from . import interviews as _iv  # batch 62
 from .services import (
     RecruitmentError,
     allowed_actions,
@@ -170,11 +171,16 @@ class ApplicantBaseAPIView(RequiredPermsMixin, OrgAPIView):
             ),
             "primary_action": primary,
             "allowed_actions": actions,
+            "rounds": _iv.rounds_progress(applicant),                                 # batch 62
+            "login_conflict": _login_conflict(applicant),                             # batch 62
         }
 
     def handle_recruitment_error(self, exc):
         if isinstance(exc, RecruitmentError) and exc.errors:
-            return self.fail(str(exc), exc.errors)
+            resp = self.fail(str(exc), exc.errors)
+            if getattr(exc, "data", None):                       # batch 62: e.g. reason INTERVIEWER_CLASH
+                resp.data["data"] = exc.data
+            return resp
         return self.fail(str(exc))
 
     def resolve_people(self, data, organization):
@@ -314,6 +320,9 @@ class ApplicantListAPIView(ApplicantBaseAPIView):
         by_status = dict(summary_qs.order_by().values_list("status").annotate(n=Count("id", distinct=True)))
         _rows, _pagination = page_or_cap(request, qs)  # batch 52: page / safety cap
         body = ApplicantListSerializer(_rows, many=True).data
+        _cols = _iv.list_columns([r["id"] for r in body])                             # batch 62
+        for r in body:
+            r.update(_cols.get(r["id"], {}))
         response = self.ok("Applicants fetched successfully.", body)
         response.data["summary"] = {
             "total": sum(by_stage.values()),
@@ -385,6 +394,8 @@ class ApplicantUpdateAPIView(ApplicantBaseAPIView):
                 documents=documents, remove_document_ids=remove_docs,
                 interviewer_employee=get_user_employee(request.user, organization),
                 full_access=full_access,
+                allow_clash=bool(self.parse_bool(request.data.get("allow_clash"))),        # batch 62
+                send_email=self.parse_bool(request.data.get("send_email")) is not False,
             )
         except ValueError as exc:
             if not full_access and "assigned to you" in str(exc):
@@ -392,7 +403,10 @@ class ApplicantUpdateAPIView(ApplicantBaseAPIView):
             return self.handle_recruitment_error(exc)
 
         self.audit(request, applicant, "UPDATE", f"Applicant {applicant.applicant_code} updated.")
-        return self.ok("Applicant updated successfully.", self.detail_data(request, organization, applicant))
+        resp = self.ok("Applicant updated successfully.", self.detail_data(request, organization, applicant))
+        if getattr(applicant, "_interview_warnings", None):                          # batch 62
+            resp.data["warnings"] = applicant._interview_warnings
+        return resp
 
 
 # =========================================================
@@ -415,6 +429,12 @@ class ApplicantStatusUpdateAPIView(ApplicantBaseAPIView):
             applicant = change_status(applicant, new_status, request.user, request.data.get("note"))
         except ValueError as exc:
             return self.handle_recruitment_error(exc)
+        if new_status == "REJECTED":                                       # batch 62: rejection email
+            from . import bulk as _bulk
+            se = request.data.get("send_email")
+            se = None if se in (None, "") else bool(self.parse_bool(se))
+            if _bulk.should_email_rejection(organization, se):
+                _tx.on_commit(lambda a=applicant: _bulk.rejection_email(a))
 
         self.audit(request, applicant, "UPDATE", f"Applicant {applicant.applicant_code} -> {new_status}.")
         return self.ok("Applicant status updated successfully.", self.detail_data(request, organization, applicant))
@@ -525,6 +545,14 @@ class ApplicantOnboardingAPIView(ApplicantBaseAPIView):
 # =========================================================
 # CONVERT
 # =========================================================
+def _login_conflict(applicant):
+    """Batch 62: shown on the applicant detail during onboarding (no company is named)."""
+    if applicant.stage not in ("VERIFICATION", "ONBOARDING") or applicant.employee_id:
+        return None
+    from .services import login_conflict
+    return login_conflict(applicant)
+
+
 class ApplicantConvertAPIView(ApplicantBaseAPIView):
     required_perms = ("onboarding.complete",)
 
@@ -549,6 +577,28 @@ class ApplicantConvertAPIView(ApplicantBaseAPIView):
         if create_user and not has_perm(request, organization, "employee.create_user"):
             return self.fail("You do not have permission to create user accounts.",
                              http_status=status.HTTP_403_FORBIDDEN)
+        # Batch 62: optional work email for the login, sent with convert
+        extra = {}
+        if request.data.get("work_email"):
+            from django.core.validators import validate_email
+            from django.core.exceptions import ValidationError as _VE
+            try:
+                validate_email(str(request.data.get("work_email")).strip())
+            except _VE:
+                return self.fail("Validation failed.", {"work_email": ["Enter a valid email."]})
+            extra["work_email"] = str(request.data.get("work_email")).strip().lower()
+        if request.data.get("login_email_source"):
+            src = str(request.data.get("login_email_source")).upper()
+            if src not in ("PERSONAL", "WORK"):
+                return self.fail("Validation failed.", {"login_email_source": ["PERSONAL or WORK."]})
+            extra["login_email_source"] = src
+        if extra:
+            merged = dict(applicant.onboarding_data or {})
+            merged.update(extra)
+            if merged.get("login_email_source") == "WORK" and not merged.get("work_email"):
+                return self.fail("Validation failed.", {"work_email": ["Set the work email to use it for the login."]})
+            applicant.onboarding_data = merged
+            applicant.save(update_fields=["onboarding_data", "updated_at"])
         try:
             result = convert_applicant(applicant, request.user, create_user=bool(create_user))
         except ValueError as exc:
@@ -631,6 +681,7 @@ def _public_context(request, offer, **extra):
     context.update({
         "state": offer_link_state(offer),
         "letter_url": request.build_absolute_uri(f"/recruitment/offer/{offer.response_token}/letter/"),
+        **_op.theme(offer.applicant.organization),                # batch 62: brand colour
         **extra,
     })
     return context
@@ -684,6 +735,7 @@ from app.communications.notification_service import notify as _notify  # noqa: E
 from . import preboarding as _pb  # noqa: E402
 from . import referrals as _rf  # noqa: E402
 from .models import ApplicantInterview, InterviewCriterion, ReferralReward  # noqa: E402
+from datetime import timedelta as _dt_timedelta  # noqa: E402  batch 62
 
 
 def _tell(users, event, title, body, ref_type, ref_id):
@@ -904,13 +956,23 @@ class MyInterviewsAPIView(ApplicantBaseAPIView):
             .select_related("applicant", "interviewer").order_by("scheduled_at", "id")
         if request.data.get("pending_only", True) is not False:
             qs = qs.filter(scorecard_submitted_at__isnull=True)
+        # Batch 62: upcoming first (soonest on top), then past ones still waiting (latest first)
+        from datetime import timedelta as _td
+        now = _tz.now()
+        ivs = list(qs[:300])
+        up_ids = {i.id for i in ivs if i.scheduled_at and i.scheduled_at >= now - _td(minutes=60)}
+        upcoming = [i for i in ivs if i.id in up_ids]
+        past = sorted([i for i in ivs if i.id not in up_ids], key=lambda i: i.scheduled_at or now, reverse=True)
         rows = []
-        for iv in qs[:200]:
+        for iv in (upcoming + past)[:200]:
             row = ApplicantInterviewSerializer(iv).data
             row["applicant"] = {"id": iv.applicant_id, "applicant_code": iv.applicant.applicant_code,
                                 "name": f"{iv.applicant.first_name} {iv.applicant.last_name}",
                                 "position": iv.applicant.position_title or (
                                     iv.applicant.designation.name if iv.applicant.designation_id else None)}
+            row["when"] = ("PAST" if iv.id not in up_ids else
+                           "UPCOMING" if iv.scheduled_at >= now else "NOW")              # batch 62
+            row["can_mark_result"] = iv.result == "SCHEDULED"
             rows.append(row)
         return self.ok("Your interviews fetched successfully.", rows)
 
@@ -1209,7 +1271,7 @@ class CareersPageSettingsAPIView(ApplicantBaseAPIView):
         organization, err = get_user_organization(request)
         if err:
             return err
-        keys = {"enabled", "intro", "slug"} & set(request.data.keys())
+        keys = {"enabled", "intro", "slug", "brand_color", "tagline"} & set(request.data.keys())   # batch 62
         if not has_any_perm(request, organization, ("applicant.update",) if keys else ("applicant.view",
                                                                                        "applicant.update")):
             return self.fail("You do not have permission.", http_status=403)
@@ -1220,6 +1282,14 @@ class CareersPageSettingsAPIView(ApplicantBaseAPIView):
                 page.enabled = bool(self.parse_bool(request.data.get("enabled")))
             if "intro" in keys:
                 page.intro = str(request.data.get("intro") or "").strip()[:5000]
+            if "tagline" in keys:
+                page.tagline = str(request.data.get("tagline") or "").strip()[:150]
+            if "brand_color" in keys:
+                c = str(request.data.get("brand_color") or "").strip()
+                if not _re.match(r"^#[0-9a-fA-F]{6}$", c):
+                    errors["brand_color"] = ["A colour like #173b67."]
+                else:
+                    page.brand_color = c.lower()
             if "slug" in keys:
                 slug = str(request.data.get("slug") or "").strip().lower()
                 if not _re.match(r"^[a-z0-9][a-z0-9-]{2,58}$", slug) or slug in _op.RESERVED_SLUGS:
@@ -1237,6 +1307,7 @@ class CareersPageSettingsAPIView(ApplicantBaseAPIView):
                          description=f"Careers page {'on' if page.enabled else 'off'} ({page.slug}).")
         return self.ok("Careers page saved." if keys else "Careers page fetched.",
                        {"enabled": page.enabled, "slug": page.slug, "intro": page.intro,
+                        "brand_color": page.brand_color, "tagline": page.tagline,
                         "link": _op.careers_url(request, page),
                         "open_jobs": len(_op.open_openings(organization))})
 
@@ -1276,7 +1347,13 @@ class CareersPublicView(View):
             return render(request, "careers_page.html", {"state": "CLOSED"}, status=404)
         ref = request.GET.get("ref") or None
         jobs = [_op.public_job(o, request, ref) for o in _op.open_openings(page.organization)]
-        return render(request, "careers_page.html", _op.page_context(page.organization, jobs=jobs, intro=page.intro))
+        # Batch 62: filter lists (search / department / location / work mode / job type run in the page)
+        def opts(key):
+            return sorted({j[key] for j in jobs if j.get(key)}, key=str.lower)
+        return render(request, "careers_page.html", _op.page_context(
+            page.organization, jobs=jobs, intro=page.intro, departments=opts("department"),
+            locations=opts("location"), work_modes=opts("work_mode"), job_types=opts("job_type"),
+            page_url=_op.careers_url(request, page, ref), ref=ref))
 
 
 class JobApplyPublicView(View):
@@ -1296,6 +1373,7 @@ class JobApplyPublicView(View):
         return _op.page_context(o.organization, job=_op.public_job(o, request, ref), questions=qs, values=values,
                                 careers_link=_op.careers_url(request, page, ref) if page else None,
                                 referrer_name=f"{who.first_name} {who.last_name or ''}".strip() if who else None,
+                                jsonld=_op.job_jsonld(o, request), page_url=_op.job_url(request, o),  # batch 62
                                 **extra)
 
     def get(self, request, token):
@@ -1376,3 +1454,137 @@ class PublicApplyAPIView(_PublicJobBase):
             return self.fail(exc.message, exc.errors, http_status=exc.http_status)
         return self.ok("Application received. The company will contact you.",
                        {"reference": a.applicant_code}, http_status=201)
+
+
+# =========================================================
+# Batch 62: quick interview result, bulk actions, export, recruitment settings
+# =========================================================
+class InterviewResultAPIView(ApplicantBaseAPIView):
+    """#E #A {interview_id, result: PASSED|FAILED|ON_HOLD|NO_SHOW, feedback?} — the interviewer or perm
+    applicant.update. Returns the interview + next_step (a suggestion only; nothing else changes)."""
+
+    @_tx.atomic
+    def post(self, request):
+        organization, err = get_user_organization(request)
+        if err:
+            return err
+        iv = ApplicantInterview.objects.select_for_update().select_related(
+            "applicant__job_opening", "applicant__assigned_to__user", "interviewer").filter(
+            id=request.data.get("interview_id") or 0, applicant__organization=organization,
+            applicant__is_active=True).first()
+        if iv is None:
+            return self.fail("Interview not found.", http_status=status.HTTP_404_NOT_FOUND)
+        me = get_user_employee(request.user, organization)
+        is_interviewer = me is not None and iv.interviewer_id == me.id
+        if not (is_interviewer or has_perm(request, organization, "applicant.update")):
+            return self.fail("Only the interviewer or HR can mark the result.", http_status=status.HTTP_403_FORBIDDEN)
+        if iv.result == "CANCELLED":
+            return self.fail("This interview was cancelled.")
+        result = str(request.data.get("result") or "").upper()
+        allowed = ("PASSED", "FAILED", "ON_HOLD", "NO_SHOW")
+        if result not in allowed:
+            return self.fail("Validation failed.", {"result": [" | ".join(allowed)]})
+        if result != "NO_SHOW" and iv.scheduled_at and iv.scheduled_at > _tz.now() + _dt_timedelta(minutes=15):
+            return self.fail("This interview has not happened yet.", {"result": ["The interview is in the future."]})
+        iv.result = result
+        if "feedback" in request.data:
+            iv.feedback = str(request.data.get("feedback") or "")[:5000]
+        iv.updated_by = request.user
+        iv.save(update_fields=["result", "feedback", "updated_by", "updated_at"])
+        log_activity(request=request, action="UPDATE", module="RECRUITMENT", object_type="ApplicantInterview",
+                     object_id=iv.id, description=f"{iv.round_name} for {iv.applicant.applicant_code}: {result}.")
+        a = iv.applicant
+        if is_interviewer and a.assigned_to_id and a.assigned_to.user_id and a.assigned_to.user_id != request.user.id:
+            _tell([a.assigned_to.user], "INTERVIEW_RESULT", "Interview result",
+                  f"{iv.round_name} for {a.first_name} {a.last_name}: {iv.get_result_display()}.", "applicant", a.id)
+        data = ApplicantInterviewSerializer(iv).data
+        data["next_step"] = _iv.next_step(a, iv)
+        data["rounds"] = _iv.rounds_progress(a)
+        return self.ok("Result saved.", data)
+
+
+class ApplicantBulkAPIView(ApplicantBaseAPIView):
+    """#A {applicant_ids, action: SHORTLIST|REJECT|SCHEDULE|EMAIL, ...}
+    REJECT {reason, send_email?}  SCHEDULE {round_name, mode, scheduled_at | start_at + gap_minutes,
+    interviewer_id?, meeting_link?, location?, instructions?, duration_minutes?, allow_clash?, send_email?}
+    EMAIL {subject, message}. Perm per action (status_update / update). Returns {done, skipped}."""
+    required_perms = ("applicant.view",)
+
+    def post(self, request):
+        from . import bulk as _bulk
+        organization, err = get_user_organization(request)
+        if err:
+            return err
+        ids = self.json_field(request.data, "applicant_ids", [])
+        visible = self.visible_queryset(request, organization)
+        try:
+            out = _bulk.bulk(organization, request.user, ids, request.data.get("action"), request.data,
+                             lambda code: has_perm(request, organization, code), visible_qs=visible)
+        except _bulk.BulkError as exc:
+            return self.fail(exc.message, exc.errors,
+                             http_status=status.HTTP_403_FORBIDDEN if "permission" in exc.errors else 400)
+        log_activity(request=request, organization=organization, action="UPDATE", module="RECRUITMENT",
+                     object_type="Applicant", object_id=None,
+                     description=f"Bulk {out['action']}: {len(out['done'])} done, {len(out['skipped'])} skipped.")
+        return self.ok(f"{len(out['done'])} done, {len(out['skipped'])} skipped.", out)
+
+
+class ApplicantExportAPIView(ApplicantListAPIView):
+    """#A same filters as applicant/list/ -> .xlsx file (up to 5000 rows) perm applicant.view."""
+    required_perms = ("applicant.view",)
+
+    def post(self, request):
+        from django.http import HttpResponse
+        from . import bulk as _bulk
+        organization, err = get_user_organization(request)
+        if err:
+            return err
+        qs = self.visible_queryset(request, organization)
+        search = (request.data.get("search") or "").strip()
+        if search:
+            qs = qs.filter(Q(applicant_code__icontains=search) | Q(first_name__icontains=search)
+                           | Q(last_name__icontains=search) | Q(email__icontains=search)
+                           | Q(mobile__icontains=search) | Q(position_title__icontains=search))
+        for key in ("stage", "status", "source"):
+            if request.data.get(key):
+                qs = qs.filter(**{key: str(request.data.get(key)).upper()})
+        for key in ("designation_id", "department_id", "branch_id", "assigned_to_id", "job_opening_id",
+                    "referred_by_id"):
+            v = request.data.get(key)
+            if v not in (None, ""):
+                try:
+                    qs = qs.filter(**{key: int(v)})
+                except (TypeError, ValueError):
+                    return self.fail(f"{key} must be a number.")
+        if request.data.get("applied_from"):
+            qs = qs.filter(applied_on__gte=request.data.get("applied_from"))
+        if request.data.get("applied_to"):
+            qs = qs.filter(applied_on__lte=request.data.get("applied_to"))
+        content = _bulk.export_xlsx(_bulk.export_rows(qs.order_by("-applied_on", "-id")))
+        log_activity(request=request, organization=organization, action="EXPORT", module="RECRUITMENT",
+                     object_type="Applicant", object_id=None, description="Applicants exported to Excel.")
+        resp = HttpResponse(content, content_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
+        resp["Content-Disposition"] = f'attachment; filename="applicants_{_tz.localdate():%Y%m%d}.xlsx"'
+        return resp
+
+
+class RecruitmentSettingsAPIView(ApplicantBaseAPIView):
+    """#A {} read / {always_email_rejected} save (save needs applicant.update) perm applicant.view."""
+    required_perms = ("applicant.view",)
+
+    def post(self, request):
+        from .models import RecruitmentSettings
+        organization, err = get_user_organization(request)
+        if err:
+            return err
+        st = RecruitmentSettings.for_org(organization)
+        if "always_email_rejected" in request.data:
+            if not has_perm(request, organization, "applicant.update"):
+                return self.fail("You do not have permission.", http_status=status.HTTP_403_FORBIDDEN)
+            st.always_email_rejected = bool(self.parse_bool(request.data.get("always_email_rejected")))
+            st.updated_by = request.user
+            st.save()
+            log_activity(request=request, organization=organization, action="UPDATE", module="RECRUITMENT",
+                         object_type="RecruitmentSettings", object_id=st.id, description="Recruitment settings saved.")
+        return self.ok("Recruitment settings.", {"always_email_rejected": st.always_email_rejected,
+                                                 "updated_at": st.updated_at})

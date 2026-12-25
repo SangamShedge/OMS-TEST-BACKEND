@@ -7,3 +7,7 @@ SUBSCRIPTIONS — EMPLOYEE APP (batch 54)
 
 BATCH 56
   plan_access + legal_to_accept (only filled for the company owner).
+
+BATCH 62
+  Employees accept documents meant for every login (USER_TERMS, PRIVACY, BIOMETRIC): legal/my/, legal/accept/.
+  my-profile legal lists what is waiting; 428 LEGAL_ACCEPTANCE_REQUIRED -> accept screen first.

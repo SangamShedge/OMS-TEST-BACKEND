@@ -151,11 +151,11 @@ def expenses_report(request, organization, data, features):
         col("due_date", "Due date", "date", optional="data"), col("payment_status", "Payment"),
         col("payment_date", "Paid on", "date", optional="data"),
     ]
-    unpaid = round(sum(r["amount"] for r in rows if r["payment_status"] == "Unpaid"), 2)
+    unpaid = round(sum((r["amount"] or 0) for r in rows if r["payment_status"] == "Unpaid"), 2)  # b62: amount may be blank
     return build_report(
         key="expenses", title=f"Company expenses {from_date:%d %b %Y} - {to_date:%d %b %Y}",
         filters=filters, columns=columns, rows=rows,
-        totals={"amount": round(sum(r["amount"] for r in rows), 2)},
+        totals={"amount": round(sum((r["amount"] or 0) for r in rows), 2)},
         chart_data=_by_category_chart(rows, labels_map),
         extra={"summary": {"entries": len(rows), "unpaid": unpaid}},
     )

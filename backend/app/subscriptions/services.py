@@ -180,9 +180,10 @@ def public_access(org):
 
 
 def legal_flags(user, org):
-    """Batch 56: current Terms / Privacy the company owner has not accepted yet."""
+    """Batch 56 / 62: kinds of legal documents this user still has to accept (owner documents for the owner,
+    Privacy / User terms for every login)."""
     from .signup import pending_for
-    if user is None or org is None or org.owner_id != getattr(user, "id", None):
+    if user is None or org is None:
         return []
     return pending_for(user, org)
 

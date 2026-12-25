@@ -790,12 +790,14 @@ class EmployeeUpdateAPIView(APIView):
         if linked_user:
             account_errors = {}
 
-            # Validate email only when personal_email is sent.
-            if "personal_email" in validated_data:
-                new_email = validated_data["personal_email"]
+            # Validate the login email only when it changes (batch 62: personal or work email).
+            _src = validated_data.get("login_email_source", employee.login_email_source)
+            login_field = "work_email" if _src == "WORK" else "personal_email"
+            if login_field in validated_data or "login_email_source" in validated_data:
+                new_email = validated_data.get(login_field, getattr(employee, login_field))
 
                 if not new_email:
-                    account_errors["personal_email"] = [
+                    account_errors[login_field] = [
                         "Email cannot be empty for an employee with a linked User account."
                     ]
 
@@ -804,7 +806,7 @@ class EmployeeUpdateAPIView(APIView):
                 ).exclude(
                     pk=linked_user.pk
                 ).exists():
-                    account_errors["personal_email"] = [
+                    account_errors[login_field] = [
                         "This email is already associated with another User account."
                     ]
 
@@ -882,8 +884,9 @@ class EmployeeUpdateAPIView(APIView):
                 linked_user.mobile = employee.mobile
                 user_fields_to_update.append("mobile")
 
-            if "personal_email" in validated_data:
-                linked_user.email = employee.personal_email
+            if login_field in validated_data or "login_email_source" in validated_data:     # batch 62
+                from .services import login_email_of
+                linked_user.email = login_email_of(employee)
                 user_fields_to_update.append("email")
 
             if user_fields_to_update:
@@ -3189,3 +3192,157 @@ def _plan_capacity_error(organization, adding=1):
         return None
     from app.subscriptions.services import capacity_error
     return capacity_error(organization, adding)
+
+
+# =========================================================
+# Batch 62: org chart, employee card, reporting chain
+#   scope: employee.view_all -> whole company; employee.view_team / reporting manager -> me and below;
+#   anyone else -> me and the people above me. Cards never carry salary, bank, PAN or documents.
+# =========================================================
+from . import org_chart as _oc  # noqa: E402
+
+
+class _OrgChartBase(_B45):
+    rm_codes = ("employee.view_team",)          # #RM: managers see their team without a role
+    def visible(self, request, organization):
+        """(scope name, allowed ids or None for all, my employee id, error)"""
+        scope, err = self.scope(request, organization)
+        if err is not None:
+            return None, None, None, err
+        me = scope.employee.id if scope.employee is not None else None
+        if scope.scope == "all":
+            return "all", None, me, None
+        if scope.scope == "team":
+            return "team", set(scope.employee_ids or []) | {me}, me, None
+        parent, _x = _oc.load_map(organization)
+        return "self", set(_oc.chain_up(parent, me)) | {me}, me, None
+
+    def target(self, request, organization, allowed, me, key="employee_id"):
+        raw = request.data.get(key)
+        if raw in (None, ""):
+            if me is None:
+                return None, self.fail("Validation failed.", {key: ["Required."]})
+            return me, None
+        try:
+            eid = int(raw)
+        except (TypeError, ValueError):
+            return None, self.fail("Validation failed.", {key: ["Must be a number."]})
+        if not Employee.objects.filter(id=eid, organization=organization, is_active=True).exists():
+            return None, self.fail("Employee not found.", http_status=status.HTTP_404_NOT_FOUND)
+        if allowed is not None and eid not in allowed:
+            return None, self.fail("This employee is outside what you can see.", http_status=status.HTTP_403_FORBIDDEN)
+        return eid, None
+
+    @staticmethod
+    def depth(request, default):
+        try:
+            return int(request.data.get("depth") or default)
+        except (TypeError, ValueError):
+            return default
+
+
+class OrgChartAPIView(_OrgChartBase):
+    """#A #E #RM {depth? (2, max 6)} -> {scope, roots, unassigned, loops, total}."""
+
+    def post(self, request):
+        organization, err = self.org(request)
+        if err:
+            return err
+        scope, allowed, me, err = self.visible(request, organization)
+        if err:
+            return err
+        depth = self.depth(request, 2)
+        if scope == "all":
+            data = _oc.whole(organization, depth=depth, with_pending=True)
+        elif scope == "team":
+            tree, *_ = _oc.build(organization, root_ids=[me], depth=depth, allowed=allowed, with_pending=True)
+            data = {"roots": tree, "unassigned": [], "loops": [], "total": len(allowed)}
+        else:
+            parent, _x = _oc.load_map(organization)
+            top = (_oc.chain_up(parent, me) or [me])[-1]
+            tree, *_ = _oc.build(organization, root_ids=[top], depth=_oc.MAX_DEPTH, allowed=allowed)
+            data = {"roots": tree, "unassigned": [], "loops": [], "total": len(allowed)}
+        data["scope"], data["me"] = scope, me
+        return self.ok("Org chart fetched.", data)
+
+
+class OrgChartChildrenAPIView(_OrgChartBase):
+    """#A #E #RM {employee_id, depth? (1)} -> the people below one person (open a node)."""
+
+    def post(self, request):
+        organization, err = self.org(request)
+        if err:
+            return err
+        scope, allowed, me, err = self.visible(request, organization)
+        if err:
+            return err
+        eid, err = self.target(request, organization, allowed, me)
+        if err:
+            return err
+        tree, *_ = _oc.build(organization, root_ids=[eid], depth=self.depth(request, 1) + 1, allowed=allowed,
+                             with_pending=scope != "self")
+        node = tree[0] if tree else None
+        return self.ok("Team fetched.", {"employee_id": eid, "children": node["children"] if node else [],
+                                         "direct_count": node["direct_count"] if node else 0})
+
+
+class OrgChartCardAPIView(_OrgChartBase):
+    """#A #E #RM {employee_id} -> short card: photo, job, manager, team size, today, work contact.
+    Mobile / personal email and waiting requests only for view_all / view_team / reporting manager."""
+
+    def post(self, request):
+        from .services import login_email_of, pending_requests_for
+        organization, err = self.org(request)
+        if err:
+            return err
+        scope, allowed, me, err = self.visible(request, organization)
+        if err:
+            return err
+        eid, err = self.target(request, organization, allowed, me)
+        if err:
+            return err
+        parent, inactive = _oc.load_map(organization)
+        kids = _oc.children_map(parent)
+        node = _oc.dress(organization, [eid], kids, parent, inactive, allowed=None)[eid]
+        e = Employee.objects.select_related("reports_to").get(pk=eid)
+        mgr = e.reports_to if e.reports_to_id and e.reports_to.is_active else None
+        chain = _oc.chain_up(parent, eid)
+        names = {x.id: x for x in Employee.objects.filter(id__in=chain)}
+        node.update({
+            "work_email": e.work_email, "joining_date": e.joining_date, "employment_type": e.employment_type,
+            "manager": {"id": mgr.id, "employee_code": mgr.employee_code,
+                        "name": f"{mgr.first_name} {mgr.last_name or ''}".strip()} if mgr else None,
+            "reporting_chain": [{"id": i, "name": f"{names[i].first_name} {names[i].last_name or ''}".strip()}
+                                for i in chain if i in names],
+            "is_me": eid == me,
+            "can_open_profile": scope in ("all", "team") and eid != me,
+        })
+        if scope in ("all", "team") or eid == me:
+            node["mobile"] = e.mobile
+            node["personal_email"] = e.personal_email
+            node["login_email"] = login_email_of(e) if e.user_id else None
+        if scope in ("all", "team") and eid != me:
+            pend, total = pending_requests_for([eid])
+            node["pending_requests"], node["pending_total"] = pend, total
+        return self.ok("Employee card fetched.", node)
+
+
+class ReportingChainAPIView(_OrgChartBase):
+    """#A #E #RM {employee_id? (me)} -> the people above, nearest first."""
+
+    def post(self, request):
+        organization, err = self.org(request)
+        if err:
+            return err
+        scope, allowed, me, err = self.visible(request, organization)
+        if err:
+            return err
+        eid, err = self.target(request, organization, allowed, me)
+        if err:
+            return err
+        parent, inactive = _oc.load_map(organization)
+        chain = _oc.chain_up(parent, eid)
+        nodes = _oc.dress(organization, chain, _oc.children_map(parent), parent, inactive)
+        rows = [dict(nodes[i], level=n) for n, i in enumerate(chain, start=1) if i in nodes]
+        return self.ok("Reporting chain fetched.", {"employee_id": eid, "chain": rows,
+                                                    "manager_inactive": eid in inactive})

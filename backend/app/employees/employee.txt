@@ -299,3 +299,7 @@ POST employees/colleagues/   #E any employee
   search or department_id is required. Active colleagues of my own company, me left out.
   -> data [{id, employee_code, name, designation, department, profile_photo}] + pagination {page, page_size, total, total_pages}
   400: 1 letter / neither search nor department_id.
+
+BATCH 62
+  org-chart/ (me and above; managers: me and my team), org-chart/children/, org-chart/card/ (people I can see),
+  reporting-chain/ (my managers, nearest first). Cards show photo, job, manager, team size and today's status.

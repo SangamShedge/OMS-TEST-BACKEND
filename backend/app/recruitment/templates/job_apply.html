@@ -2,91 +2,189 @@
 <html lang="en">
 <head>
 <meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-<title>{% if job %}{{ job.title }} — {% endif %}{{ company_name }}</title>
+<title>{% if job %}{{ job.title }} — {% endif %}{{ company_name|default:"Job" }}</title>
+{% if job and state != "CLOSED" and not just_done %}
+<meta name="description" content="{{ job.summary|default:job.title|truncatechars:160 }}">
+<meta property="og:type" content="website"><meta property="og:title" content="{{ job.title }} at {{ company_name }}">
+<meta property="og:description" content="{{ job.location|default:'' }}{% if job.location %} · {% endif %}{{ job.work_mode }} · {{ job.job_type }}{% if job.summary %} — {{ job.summary|truncatechars:140 }}{% endif %}">
+{% if page_url %}<meta property="og:url" content="{{ page_url }}"><link rel="canonical" href="{{ page_url }}">{% endif %}
+<meta name="twitter:card" content="summary">
+{% if jsonld %}<script type="application/ld+json">{{ jsonld|safe }}</script>{% endif %}
+{% else %}<meta name="robots" content="noindex">{% endif %}
+{% include "public/_theme.html" %}
 <style>
-  body { font-family: Arial, Helvetica, sans-serif; background: #f4f6f9; color: #1f2937; margin: 0; }
-  .wrap { max-width: 720px; margin: 24px auto; background: #fff; border-radius: 12px; padding: 24px 28px;
-          box-shadow: 0 1px 3px rgba(0,0,0,.08); }
-  .logo { max-height: 48px; } h1 { font-size: 20px; margin: 12px 0 4px; color: #173b67; }
-  .muted { color: #64748b; font-size: 13px; } h2 { font-size: 15px; margin: 24px 0 8px; color: #173b67; }
-  .grid { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
-  @media (max-width: 600px) { .grid { grid-template-columns: 1fr; } }
-  label { display: block; font-size: 12px; color: #475569; margin-bottom: 4px; }
-  input, select, textarea { width: 100%; box-sizing: border-box; padding: 9px 10px; border: 1px solid #cbd5e1;
-          border-radius: 6px; font-size: 14px; }
-  textarea { min-height: 60px; } .full { grid-column: 1 / -1; }
-  .btn { background: #173b67; color: #fff; border: 0; border-radius: 6px; padding: 12px 20px; font-size: 15px;
-         cursor: pointer; margin-top: 20px; }
-  .ok { background: #ecfdf5; border: 1px solid #a7f3d0; color: #065f46; padding: 10px 14px; border-radius: 6px; }
-  .err { background: #fef2f2; border: 1px solid #fecaca; color: #991b1b; padding: 10px 14px; border-radius: 6px; }
-  .doc-row { display: grid; grid-template-columns: 1fr 1.4fr; gap: 10px; margin-bottom: 8px; }
-  ul { margin: 6px 0 0 18px; padding: 0; font-size: 13px; }
-  .job { border: 1px solid #e2e8f0; border-radius: 8px; padding: 14px 16px; margin: 10px 0; }
-  .job a { color: #173b67; font-weight: bold; text-decoration: none; font-size: 16px; }
-  .tags { margin-top: 6px; } .tag { display: inline-block; background: #eef2f7; color: #334155; border-radius: 12px;
-          padding: 2px 10px; font-size: 12px; margin: 2px 4px 2px 0; }
-  .desc { white-space: pre-line; font-size: 14px; line-height: 1.5; } .hp { position: absolute; left: -5000px; }
+  .layout { display: grid; grid-template-columns: minmax(0, 1.45fr) minmax(0, 1fr); gap: 22px; align-items: start; }
+  @media (max-width: 900px) { .layout { grid-template-columns: 1fr; } }
+  .sticky { position: sticky; top: 16px; }
+  .facts { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin: 16px 0 4px; }
+  .fact { background: var(--soft); border-radius: 10px; padding: 10px 12px; }
+  .fact .k { font-size: 12px; color: var(--muted); } .fact .v { font-weight: 600; font-size: 14px; }
+  .share { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 14px; }
+  .steps { display: flex; gap: 6px; margin: 4px 0 18px; }
+  .steps span { flex: 1; height: 5px; border-radius: 4px; background: var(--line); }
+  .steps span.on { background: var(--brand); }
+  .stephead { font-size: 13px; color: var(--muted); margin-bottom: 10px; }
+  .js .step { display: none; } .js .step.active { display: block; }
+  .nav { display: flex; justify-content: space-between; gap: 10px; margin-top: 18px; }
+  .drop { border: 2px dashed var(--line); border-radius: 12px; padding: 22px; text-align: center; cursor: pointer; transition: .15s; }
+  .drop.over { border-color: var(--brand); background: rgba(var(--brand-rgb), .06); }
+  .drop input { display: none; } .no-js .drop input { display: block; margin: 10px auto 0; }
+  .drop .file { font-weight: 600; margin-top: 6px; word-break: break-all; }
+  .done { text-align: center; padding: 40px 24px; } .done .tick { font-size: 46px; }
+  fieldset { border: 0; padding: 0; margin: 0; } legend { font-weight: 700; font-size: 16px; margin-bottom: 12px; padding: 0; }
 </style>
 </head>
-<body>
-<div class="wrap">
-{% if logo_data %}<img class="logo" src="data:{{ logo_mime }};base64,{{ logo_data }}" alt="Logo">{% endif %}
+<body class="no-js">
+{% include "public/_topbar.html" %}
+<main class="container">
 {% if state == "CLOSED" %}
-  <h1>{% if job %}{{ job.title }}{% else %}Job not found{% endif %}</h1>
-  <p class="err">{{ reason|default:"This job is not accepting applications." }}</p>
-  {% if careers_link %}<p><a href="{{ careers_link }}">See other open jobs</a></p>{% endif %}
-{% elif just_done %}
-  <h1>{{ job.title }}</h1>
-  <p class="ok">Thank you, {{ name }}! Your application was received (reference {{ code }}). The {{ company_name }} team will contact you.</p>
-  {% if careers_link %}<p><a href="{{ careers_link }}">See other open jobs</a></p>{% endif %}
-{% else %}
-  <h1>{{ job.title }}</h1>
-  <p class="muted">{{ company_name }}</p>
-  <div class="tags">
-    {% if job.department %}<span class="tag">{{ job.department }}</span>{% endif %}
-    {% if job.location %}<span class="tag">{{ job.location }}</span>{% endif %}
-    <span class="tag">{{ job.job_type }}</span><span class="tag">{{ job.work_mode }}</span>
-    {% if job.experience_min is not None or job.experience_max is not None %}<span class="tag">{{ job.experience_min|default:"0" }}{% if job.experience_max is not None %}–{{ job.experience_max }}{% else %}+{% endif %} yrs</span>{% endif %}
-    {% if job.salary_text %}<span class="tag">{{ job.salary_text }}</span>{% endif %}
-    {% if job.openings > 1 %}<span class="tag">{{ job.openings }} openings</span>{% endif %}
-    {% if job.closes_on %}<span class="tag">Apply by {{ job.closes_on|date:"d M Y" }}</span>{% endif %}
+  <div class="card pad done">
+    <h1>{% if job %}{{ job.title }}{% else %}Job not found{% endif %}</h1>
+    <p class="notice err" style="display:inline-block;">{{ reason|default:"This job is not accepting applications." }}</p>
+    {% if careers_link %}<p><a class="btn" href="{{ careers_link }}">See other open jobs</a></p>{% endif %}
   </div>
-  {% if job.description %}<h2>About the job</h2><p class="desc">{{ job.description }}</p>{% endif %}
-  {% if referrer_name %}<p class="muted">Referred by {{ referrer_name }}</p>{% endif %}
-  {% if error %}<p class="err">{{ error }}</p>{% endif %}
-  {% if errors %}<div class="err">Please correct: <ul>{% for k, v in errors.items %}<li>{{ v|join:", " }}</li>{% endfor %}</ul></div>{% endif %}
-  <h2>Apply</h2>
-  <form method="post" enctype="multipart/form-data">
-    {% csrf_token %}
-    <div class="hp"><label>Website</label><input name="website" tabindex="-1" autocomplete="off"></div>
-    <div class="grid">
-      <div><label>First name *</label><input name="first_name" required value="{{ values.first_name|default:'' }}"></div>
-      <div><label>Last name *</label><input name="last_name" required value="{{ values.last_name|default:'' }}"></div>
-      <div><label>Email *</label><input type="email" name="email" required value="{{ values.email|default:'' }}"></div>
-      <div><label>Mobile (10 digits) *</label><input name="mobile" required value="{{ values.mobile|default:'' }}"></div>
-      <div><label>City</label><input name="city" value="{{ values.city|default:'' }}"></div>
-      <div><label>Total experience (years)</label><input name="total_experience_years" value="{{ values.total_experience_years|default:'' }}"></div>
-      <div><label>Current company</label><input name="current_company" value="{{ values.current_company|default:'' }}"></div>
-      <div><label>Current designation</label><input name="current_designation" value="{{ values.current_designation|default:'' }}"></div>
-      <div><label>Current CTC (per year)</label><input name="current_ctc" value="{{ values.current_ctc|default:'' }}"></div>
-      <div><label>Expected CTC (per year)</label><input name="expected_ctc" value="{{ values.expected_ctc|default:'' }}"></div>
-      <div><label>Notice period (days)</label><input name="notice_period_days" value="{{ values.notice_period_days|default:'' }}"></div>
-      <div class="full"><label>Skills</label><input name="skills" value="{{ values.skills|default:'' }}"></div>
-      {% for q in questions %}
-      <div class="full"><label>{{ q.label }}{% if q.required %} *{% endif %}</label>
-        {% if q.type == "YESNO" %}<select name="answer_{{ q.id }}" {% if q.required %}required{% endif %}><option value="">—</option>
-          <option value="YES" {% if q.value == "YES" %}selected{% endif %}>Yes</option><option value="NO" {% if q.value == "NO" %}selected{% endif %}>No</option></select>
-        {% elif q.type == "NUMBER" %}<input type="number" step="any" name="answer_{{ q.id }}" value="{{ q.value }}" {% if q.required %}required{% endif %}>
-        {% else %}<textarea name="answer_{{ q.id }}" {% if q.required %}required{% endif %}>{{ q.value }}</textarea>{% endif %}
-      </div>
-      {% endfor %}
-      <div class="full"><label>Résumé (PDF, DOC or DOCX, up to 5 MB){% if job.resume_required %} *{% endif %}</label>
-        <input type="file" name="resume" accept=".pdf,.doc,.docx" {% if job.resume_required %}required{% endif %}></div>
-      <div class="full"><label>Cover note</label><textarea name="cover_note">{{ values.cover_note|default:'' }}</textarea></div>
+{% elif just_done %}
+  <div class="card pad done">
+    <div class="tick">✅</div>
+    <h1>Thank you, {{ name }}!</h1>
+    <p>Your application was received for <strong>{{ job.title }}</strong>.</p>
+    <p class="muted">Reference {{ code }} · The {{ company_name }} team will contact you.</p>
+    {% if careers_link %}<p><a class="btn ghost" href="{{ careers_link }}">See other open jobs</a></p>{% endif %}
+  </div>
+{% else %}
+<div class="layout">
+  <article class="card pad">
+    <div>{% if job.department %}<span class="chip brand">{{ job.department }}</span>{% endif %}{% if job.openings > 1 %}<span class="chip">{{ job.openings }} openings</span>{% endif %}</div>
+    <h1 style="margin-top:8px;">{{ job.title }}</h1>
+    <div class="muted">{{ company_name }}{% if job.posted_on %} · Posted {{ job.posted_on|timesince }} ago{% endif %}</div>
+    <div class="facts">
+      {% if job.location %}<div class="fact"><div class="k">Location</div><div class="v">{{ job.location }}</div></div>{% endif %}
+      <div class="fact"><div class="k">Work mode</div><div class="v">{{ job.work_mode }}</div></div>
+      <div class="fact"><div class="k">Job type</div><div class="v">{{ job.job_type }}</div></div>
+      {% if job.experience_min is not None or job.experience_max is not None %}<div class="fact"><div class="k">Experience</div><div class="v">{{ job.experience_min|default:"0" }}{% if job.experience_max is not None %}–{{ job.experience_max }}{% else %}+{% endif %} years</div></div>{% endif %}
+      {% if job.salary_text %}<div class="fact"><div class="k">Salary</div><div class="v">{{ job.salary_text }}</div></div>{% endif %}
+      {% if job.closes_on %}<div class="fact"><div class="k">Apply by</div><div class="v">{{ job.closes_on|date:"d M Y" }}</div></div>{% endif %}
     </div>
-    <button class="btn" type="submit">Submit application</button>
-  </form>
-{% endif %}
+    {% if job.description %}<h2>About the job</h2><div class="desc">{{ job.description }}</div>{% endif %}
+    {% if referrer_name %}<p class="notice ok">Referred by {{ referrer_name }}</p>{% endif %}
+    <h2>Share this job</h2>
+    <div class="share">
+      <a class="btn ghost small" target="_blank" rel="noopener" href="https://wa.me/?text={{ job.title|urlencode }}%20at%20{{ company_name|urlencode }}%20{{ page_url|urlencode }}">WhatsApp</a>
+      <a class="btn ghost small" target="_blank" rel="noopener" href="https://www.linkedin.com/sharing/share-offsite/?url={{ page_url|urlencode }}">LinkedIn</a>
+      <a class="btn ghost small" target="_blank" rel="noopener" href="https://twitter.com/intent/tweet?text={{ job.title|urlencode }}%20at%20{{ company_name|urlencode }}&url={{ page_url|urlencode }}">X</a>
+      <a class="btn ghost small" href="mailto:?subject={{ job.title|urlencode }}%20at%20{{ company_name|urlencode }}&body={{ page_url|urlencode }}">Email</a>
+      <button class="btn ghost small" type="button" id="copy" data-url="{{ page_url }}">Copy link</button>
+    </div>
+  </article>
+
+  <aside class="card pad sticky" id="apply">
+    <h2 style="margin-top:0;">Apply for this job</h2>
+    {% if error %}<div class="notice err">{{ error }}</div>{% endif %}
+    {% if errors %}<div class="notice err">Please correct: <ul>{% for k, v in errors.items %}<li>{{ v|join:", " }}</li>{% endfor %}</ul></div>{% endif %}
+    <div class="steps" aria-hidden="true"><span class="on"></span><span></span><span></span></div>
+    <form method="post" enctype="multipart/form-data" id="form">
+      {% csrf_token %}
+      <div class="hp"><label>Website</label><input name="website" tabindex="-1" autocomplete="off"></div>
+      <fieldset class="step active" data-step="1">
+        <legend>About you</legend>
+        <div class="grid">
+          <div><label for="fn">First name *</label><input id="fn" name="first_name" required autocomplete="given-name" value="{{ values.first_name|default:'' }}"></div>
+          <div><label for="ln">Last name *</label><input id="ln" name="last_name" required autocomplete="family-name" value="{{ values.last_name|default:'' }}"></div>
+          <div class="full"><label for="em">Email *</label><input id="em" type="email" name="email" required autocomplete="email" value="{{ values.email|default:'' }}"></div>
+          <div><label for="mo">Mobile (10 digits) *</label><input id="mo" name="mobile" required inputmode="numeric" pattern="[0-9+ ]{10,14}" autocomplete="tel" value="{{ values.mobile|default:'' }}"></div>
+          <div><label for="ci">City</label><input id="ci" name="city" autocomplete="address-level2" value="{{ values.city|default:'' }}"></div>
+        </div>
+      </fieldset>
+      <fieldset class="step" data-step="2">
+        <legend>Experience</legend>
+        <div class="grid">
+          <div><label for="ex">Total experience (years)</label><input id="ex" name="total_experience_years" inputmode="decimal" value="{{ values.total_experience_years|default:'' }}"></div>
+          <div><label for="np">Notice period (days)</label><input id="np" name="notice_period_days" inputmode="numeric" value="{{ values.notice_period_days|default:'' }}"></div>
+          <div><label for="cc">Current company</label><input id="cc" name="current_company" value="{{ values.current_company|default:'' }}"></div>
+          <div><label for="cd">Current designation</label><input id="cd" name="current_designation" value="{{ values.current_designation|default:'' }}"></div>
+          <div><label for="ctc">Current CTC (per year)</label><input id="ctc" name="current_ctc" inputmode="decimal" value="{{ values.current_ctc|default:'' }}"></div>
+          <div><label for="ectc">Expected CTC (per year)</label><input id="ectc" name="expected_ctc" inputmode="decimal" value="{{ values.expected_ctc|default:'' }}"></div>
+          <div class="full"><label for="sk">Skills</label><input id="sk" name="skills" placeholder="e.g. Excel, Tally, Python" value="{{ values.skills|default:'' }}"></div>
+        </div>
+      </fieldset>
+      <fieldset class="step" data-step="3">
+        <legend>Résumé and questions</legend>
+        <div class="grid">
+          <div class="full">
+            <label>Résumé (PDF, DOC or DOCX, up to 5 MB){% if job.resume_required %} *{% endif %}</label>
+            <label class="drop" id="drop" for="resume">
+              <div>📄 <strong>Drop your résumé here</strong> or tap to choose</div>
+              <div class="file" id="fname"></div>
+              <input id="resume" type="file" name="resume" accept=".pdf,.doc,.docx" {% if job.resume_required %}required{% endif %}>
+            </label>
+          </div>
+          {% for q in questions %}
+          <div class="full"><label for="q{{ q.id }}">{{ q.label }}{% if q.required %} *{% endif %}</label>
+            {% if q.type == "YESNO" %}<select id="q{{ q.id }}" name="answer_{{ q.id }}" {% if q.required %}required{% endif %}><option value="">—</option>
+              <option value="YES" {% if q.value == "YES" %}selected{% endif %}>Yes</option><option value="NO" {% if q.value == "NO" %}selected{% endif %}>No</option></select>
+            {% elif q.type == "NUMBER" %}<input id="q{{ q.id }}" type="number" step="any" name="answer_{{ q.id }}" value="{{ q.value }}" {% if q.required %}required{% endif %}>
+            {% else %}<textarea id="q{{ q.id }}" name="answer_{{ q.id }}" {% if q.required %}required{% endif %}>{{ q.value }}</textarea>{% endif %}
+          </div>
+          {% endfor %}
+          <div class="full"><label for="cn">Cover note</label><textarea id="cn" name="cover_note" placeholder="Anything you would like us to know">{{ values.cover_note|default:'' }}</textarea></div>
+        </div>
+      </fieldset>
+      <div class="nav">
+        <button class="btn ghost" type="button" id="back" hidden>Back</button>
+        <button class="btn" type="button" id="next" hidden>Next</button>
+        <button class="btn" type="submit" id="submit" style="margin-left:auto;">Submit application</button>
+      </div>
+      <p class="muted" style="margin-top:12px;">Your details are shared only with {{ company_name }} for hiring.</p>
+    </form>
+  </aside>
 </div>
+<script>
+(function () {
+  document.body.classList.remove("no-js");
+  var form = document.getElementById("form"); form.classList.add("js"); form.noValidate = true;
+  var steps = [].slice.call(form.querySelectorAll(".step")), bars = [].slice.call(document.querySelectorAll(".steps span"));
+  var back = document.getElementById("back"), next = document.getElementById("next"), submit = document.getElementById("submit");
+  var cur = 0;
+  function show(i) {
+    cur = i; steps.forEach(function (s, n) { s.classList.toggle("active", n === i); });
+    bars.forEach(function (b, n) { b.classList.toggle("on", n <= i); });
+    back.hidden = i === 0; next.hidden = i === steps.length - 1; submit.hidden = i !== steps.length - 1;
+  }
+  function valid(i) {
+    var bad = [].slice.call(steps[i].querySelectorAll("input,select,textarea")).filter(function (f) { return !f.checkValidity(); });
+    if (bad.length) { bad[0].reportValidity(); return false; } return true;
+  }
+  next.addEventListener("click", function () { if (valid(cur)) show(cur + 1); });
+  back.addEventListener("click", function () { show(cur - 1); });
+  form.addEventListener("submit", function (e) {
+    for (var i = 0; i < steps.length; i++) { if (!valid(i)) { show(i); valid(i); e.preventDefault(); return; } }
+    submit.disabled = true; submit.textContent = "Sending…";
+  });
+  show(0);
+  var drop = document.getElementById("drop"), input = document.getElementById("resume"), fname = document.getElementById("fname");
+  function pick(files) {
+    if (!files || !files.length) return;
+    var f = files[0];
+    if (f.size > 5 * 1024 * 1024) { fname.textContent = "This file is over 5 MB."; input.value = ""; return; }
+    if (!/\.(pdf|docx?|PDF|DOCX?)$/.test(f.name)) { fname.textContent = "Use a PDF, DOC or DOCX file."; input.value = ""; return; }
+    fname.textContent = f.name + " (" + Math.round(f.size / 1024) + " KB)";
+  }
+  input.addEventListener("change", function () { pick(input.files); });
+  ["dragenter", "dragover"].forEach(function (ev) { drop.addEventListener(ev, function (e) { e.preventDefault(); drop.classList.add("over"); }); });
+  ["dragleave", "drop"].forEach(function (ev) { drop.addEventListener(ev, function (e) { e.preventDefault(); drop.classList.remove("over"); }); });
+  drop.addEventListener("drop", function (e) {
+    if (e.dataTransfer && e.dataTransfer.files.length) { try { input.files = e.dataTransfer.files; } catch (x) {} pick(e.dataTransfer.files); }
+  });
+  var copy = document.getElementById("copy");
+  copy.addEventListener("click", function () {
+    var url = copy.dataset.url || location.href;
+    if (navigator.share) { navigator.share({ title: document.title, url: url }).catch(function () {}); return; }
+    if (navigator.clipboard) navigator.clipboard.writeText(url).then(function () { copy.textContent = "Copied"; });
+  });
+})();
+</script>
+{% endif %}
+</main>
+{% include "public/_footer.html" %}
 </body>
 </html>

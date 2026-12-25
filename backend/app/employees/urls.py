@@ -38,6 +38,8 @@ from .views import (  # batch 45
 #   perm: <code>  enforced permission code (organization owner always passes;
 #                 others need an access role that has the code)
 # ---------------------------------------------------------------------------
+from .views import OrgChartAPIView, OrgChartChildrenAPIView, OrgChartCardAPIView, ReportingChainAPIView  # batch 62
+
 urlpatterns = [
 
     # =====================================================
@@ -104,6 +106,11 @@ urlpatterns = [
     path("ending-soon/", EndingSoonAPIView.as_view(), name="employee-ending-soon"),  #A  perm: employee.update | view_all | view_team  interns / contracts by end date
     path("certificate/", CertificateAPIView.as_view(), name="employee-certificate"),  #A  perm: employee.update  INTERNSHIP / EXPERIENCE PDF (file); saved to documents
     # Batch 53: bulk tools
+    # Batch 62: org chart (read only). Change managers with bulk-transfer/ (reports_to_id, loop-checked) or job-change/
+    path("org-chart/", OrgChartAPIView.as_view(), name="employee-org-chart"),  #A #E #RM  scope: employee.view_all (company) | employee.view_team / reporting manager (me and below) | others: me and above
+    path("org-chart/children/", OrgChartChildrenAPIView.as_view(), name="employee-org-chart-children"),  #A #E #RM  same scope  open one node
+    path("org-chart/card/", OrgChartCardAPIView.as_view(), name="employee-org-chart-card"),  #A #E #RM  same scope  short card (no salary / bank / PAN / documents)
+    path("reporting-chain/", ReportingChainAPIView.as_view(), name="employee-reporting-chain"),  #A #E #RM  same scope  people above, nearest first
     path("bulk-transfer/", EmployeeBulkTransferAPIView.as_view(), name="employee-bulk-transfer"),  #A  perm: employee.update (+ access.manage for access_role_id)  preview unless apply
     path("manager-handover/", ManagerHandoverAPIView.as_view(), name="employee-manager-handover"),  #A  perm: employee.update  move direct reports to another manager; preview unless apply
     path("bulk-create-logins/", EmployeeBulkCreateLoginsAPIView.as_view(), name="employee-bulk-create-logins"),  #A  perm: employee.create_user  max 200; preview unless apply

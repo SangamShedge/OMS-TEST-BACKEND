@@ -175,6 +175,12 @@ class ApplicantInterview(models.Model):
     scores = models.JSONField(default=list, blank=True)
     recommendation = models.CharField(max_length=12, choices=RECOMMENDATION_CHOICES, blank=True, default="")
     scorecard_submitted_at = models.DateTimeField(null=True, blank=True)
+    # Batch 62: where / how, and reminders
+    meeting_link = models.URLField(max_length=500, blank=True, default="")
+    location = models.CharField(max_length=255, blank=True, default="")
+    instructions = models.TextField(blank=True, default="")
+    duration_minutes = models.PositiveSmallIntegerField(default=60)
+    reminder_sent_at = models.DateTimeField(null=True, blank=True)
     created_by = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, blank=True, related_name="+")
     updated_by = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, blank=True, related_name="+")
     created_at = models.DateTimeField(auto_now_add=True)
@@ -402,6 +408,7 @@ class JobOpening(models.Model):
     closes_on = models.DateField(null=True, blank=True)
     status = models.CharField(max_length=8, choices=STATUS_CHOICES, default="DRAFT", db_index=True)
     questions = models.JSONField(default=list, blank=True)
+    rounds = models.JSONField(default=list, blank=True)      # batch 62: ["Screening", "Technical", "HR"] in order
     resume_required = models.BooleanField(default=True)
     token = models.CharField(max_length=40, unique=True)
     link_enabled = models.BooleanField(default=True)
@@ -427,6 +434,9 @@ class CareersPage(models.Model):
     enabled = models.BooleanField(default=False)
     slug = models.CharField(max_length=60, unique=True)
     intro = models.TextField(blank=True, default="")
+    # Batch 62: look of the public pages (careers, job, offer, joining details)
+    brand_color = models.CharField(max_length=7, default="#173b67")
+    tagline = models.CharField(max_length=150, blank=True, default="")
     updated_by = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, blank=True,
                                    related_name="+")
     updated_at = models.DateTimeField(auto_now=True)
@@ -444,3 +454,20 @@ class ReferralLink(models.Model):
 
     class Meta:
         db_table = "recruitment_referral_links"
+
+
+class RecruitmentSettings(models.Model):
+    """Batch 62: company recruitment preferences."""
+    organization = models.OneToOneField("accounts.Organization", on_delete=models.CASCADE,
+                                        related_name="recruitment_settings")
+    always_email_rejected = models.BooleanField(default=False)    # every rejection emails the candidate
+    updated_by = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, blank=True,
+                                   related_name="+")
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        db_table = "recruitment_settings"
+
+    @classmethod
+    def for_org(cls, org):
+        return cls.objects.get_or_create(organization=org)[0]

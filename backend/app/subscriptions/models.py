@@ -31,6 +31,9 @@ class PlatformSubscriptionSettings(models.Model):
     deletion_warning_days = models.CharField(max_length=40, default="30,7")
     export_expiry_days = models.PositiveIntegerField(default=7)
     disabled_modules = models.JSONField(default=default_disabled_modules, blank=True)  # batch 58b
+    # Batch 62: block other APIs (428) until required legal documents are accepted. Off until the apps / admin
+    # panel show the accept screen; while off, documents are still listed in login / my-profile (legal).
+    enforce_legal_acceptance = models.BooleanField(default=False)
     updated_by = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, blank=True,
                                    related_name="+")
     updated_at = models.DateTimeField(auto_now=True)
@@ -45,7 +48,8 @@ class PlatformSubscriptionSettings(models.Model):
 
 
 class Plan(models.Model):
-    CYCLE_CHOICES = [("MONTHLY", "Monthly"), ("YEARLY", "Yearly")]
+    CYCLE_CHOICES = [("MONTHLY", "Monthly"), ("QUARTERLY", "Quarterly"), ("HALF_YEARLY", "Half-yearly"),
+                     ("YEARLY", "Yearly")]                                   # batch 62: quarterly, half-yearly
 
     code = models.CharField(max_length=30, unique=True)
     name = models.CharField(max_length=60)
@@ -55,7 +59,7 @@ class Plan(models.Model):
     storage_quota_mb = models.PositiveIntegerField(null=True, blank=True)  # null = unlimited
     base_price = models.DecimalField(max_digits=10, decimal_places=2, default=Decimal("0"))
     price_per_employee = models.DecimalField(max_digits=10, decimal_places=2, default=Decimal("0"))
-    billing_cycle = models.CharField(max_length=10, choices=CYCLE_CHOICES, default="MONTHLY")
+    billing_cycle = models.CharField(max_length=12, choices=CYCLE_CHOICES, default="MONTHLY")
     is_public = models.BooleanField(default=True)       # shown on compare / pricing
     is_active = models.BooleanField(default=True)
     sort_order = models.PositiveIntegerField(default=0)
@@ -335,14 +339,27 @@ class SignupRequest(models.Model):
 
 
 class LegalDocument(models.Model):
-    KIND_CHOICES = [("TERMS", "Terms of Service"), ("PRIVACY", "Privacy Policy")]
+    KIND_CHOICES = [("TERMS", "Terms of Service"), ("PRIVACY", "Privacy Policy"),
+                    # batch 62
+                    ("BILLING", "Subscription & Billing Terms"), ("DPA", "Data Processing Agreement"),
+                    ("USER_TERMS", "User Terms / Acceptable Use"), ("BIOMETRIC", "Biometric Attendance Notice")]
+    AUDIENCE_CHOICES = [("OWNER", "Company owner"), ("ADMINS", "Owner and company admins"), ("ALL", "Every login")]
+    DEFAULT_AUDIENCE = {"TERMS": "OWNER", "BILLING": "OWNER", "DPA": "OWNER", "PRIVACY": "ALL", "USER_TERMS": "ALL",
+                        "BIOMETRIC": "ALL"}
 
     kind = models.CharField(max_length=10, choices=KIND_CHOICES, db_index=True)
     version = models.CharField(max_length=20)
     title = models.CharField(max_length=200)
     content = models.TextField(blank=True)
     url = models.URLField(blank=True)
-    is_current = models.BooleanField(default=False, db_index=True)
+    is_current = models.BooleanField(default=False, db_index=True)       # latest published (may start later)
+    # Batch 62: who accepts, from when, and whether it needs a new acceptance
+    audience = models.CharField(max_length=8, choices=AUDIENCE_CHOICES, default="OWNER")
+    requires_acceptance = models.BooleanField(default=True)
+    effective_from = models.DateTimeField(null=True, blank=True)          # blank = at once
+    grace_days = models.PositiveSmallIntegerField(default=0)              # reminder only for these days, then required
+    major_change = models.BooleanField(default=True)                      # False = earlier acceptance still counts
+    change_summary = models.TextField(blank=True)
     published_at = models.DateTimeField(auto_now_add=True)
     published_by = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, blank=True,
                                      related_name="+")

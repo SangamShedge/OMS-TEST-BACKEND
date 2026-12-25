@@ -344,6 +344,14 @@ CELERY_BEAT_SCHEDULE = {
         "task": "app.accounts.tasks.security_codes_cleanup_task",
         "schedule": crontab(hour=3, minute=25),
     },
+    "recruitment-interview-reminders": {
+        "task": "app.recruitment.tasks.interview_reminders_task",
+        "schedule": crontab(minute="*/15")
+    },
+    "recurring-expenses-daily": {
+        "task": "app.expenses.tasks.recurring_expenses_daily_task",
+        "schedule": crontab(hour=6, minute=40)
+    },
 }
 
 

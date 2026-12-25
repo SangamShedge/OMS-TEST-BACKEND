@@ -18,7 +18,7 @@ from .views import (
     SuInvoiceReminderAPIView, SuInvoiceVoidAPIView, SuPaymentRefundAPIView, SuRevenueAPIView,
     # Sign-up and legal
     LegalAcceptAPIView, PublicLegalAPIView, PublicPlansAPIView, SignupResendAPIView, SignupStartAPIView,
-    SignupVerifyAPIView, SignupGoogleAPIView, SuLegalListAPIView, SuLegalPublishAPIView, SuSignupListAPIView,
+    SignupVerifyAPIView, SignupGoogleAPIView, SuLegalListAPIView, SuLegalReportAPIView, MyLegalAPIView, SuLegalPublishAPIView, SuSignupListAPIView,
     # Demo / trial requests (leads)
     LeadResendAPIView, LeadSubmitAPIView, LeadVerifyAPIView, SuLeadApproveAPIView, SuLeadDetailAPIView,
     SuLeadLinkAPIView, SuLeadListAPIView, SuLeadRejectAPIView, SuLeadUpdateAPIView,
@@ -110,6 +110,8 @@ urlpatterns = [
     # super admin
     path("su/legal/list/", SuLegalListAPIView.as_view()),                    #SU {kind?}
     path("su/legal/publish/", SuLegalPublishAPIView.as_view()),              #SU {kind, version, title, content? | url?}
+    path("su/legal/report/", SuLegalReportAPIView.as_view()),                #SU batch 62 {document_id? | kind?} acceptance per company
+    path("legal/my/", MyLegalAPIView.as_view()),                             #E #A batch 62 documents I must accept (+ text, blocking)
     path("su/signups/list/", SuSignupListAPIView.as_view()),                 #SU {status?, search?}
 
     # ---------------------------------------------------------------- Demo / trial requests (signup_mode REQUEST)

@@ -25,3 +25,10 @@ ACCESS (batch 2)
   - Approve / reject: reimbursement.review. Mark paid: reimbursement.pay.
     Nobody can act on their own claim; hide the buttons on own rows.
   - Company expenses and recurring expenses: expense.manage (batch 4).
+
+BATCH 62
+  Recurring expense form: "Amount" — Fixed (default_amount) / Changes every time (amount_varies); "Due on day"
+  (due_day); "Remind me N days before" (3); "Create entries automatically" (on); "Auto-debit" switch (only with a
+  fixed amount) + method. Frequency adds Every 2 months and Half-yearly. Show next_due under the title.
+  Entries list: badge "Auto" (auto_created) and red "Enter amount" (amount_needed) that opens the entry to type
+  the bill amount.

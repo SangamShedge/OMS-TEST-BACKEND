@@ -1,0 +1,11 @@
+{% extends "email/base.html" %}
+{% comment %}Batch 62: message to a candidate (rejection or HR message). Context: name, body, subject{% endcomment %}
+{% block title %}{{ subject }}{% endblock %}
+{% block preheader %}{{ body|truncatechars:120 }}{% endblock %}
+{% block heading %}{{ subject }}{% endblock %}
+{% block subheading_wrap %}{% endblock %}
+{% block content %}
+<p style="margin:0 0 12px;">Dear {{ name }},</p>
+<p style="margin:0 0 16px;white-space:pre-line;font-size:14px;line-height:1.7;">{{ body }}</p>
+<p style="margin:16px 0 0;">Regards,<br>{{ company_name }}</p>
+{% endblock %}

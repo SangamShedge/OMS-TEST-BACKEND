@@ -716,3 +716,7 @@ BATCH 61b
   Login email changed (by you, by HR, or by an approved change request): the linked Google account is disconnected
   at once and you get an email. "Continue with Google" with the NEW email links it again straight away; the old
   Google account can no longer sign in.
+
+BATCH 62
+  my-profile NEW legal: documents waiting for my acceptance (see subscriptions). Apps send X-App-Platform /
+  X-App-Version; 426 = update the app.

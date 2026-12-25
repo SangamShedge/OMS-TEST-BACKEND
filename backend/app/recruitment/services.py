@@ -24,11 +24,12 @@ from .models import (
 
 
 class RecruitmentError(ValueError):
-    """ValueError with field errors: {"field": ["message"]}."""
+    """ValueError with field errors: {"field": ["message"]}; data = extra answer data (batch 62)."""
 
-    def __init__(self, message, errors=None):
+    def __init__(self, message, errors=None, data=None):
         super().__init__(message)
         self.errors = errors or {}
+        self.data = data or {}
 
 
 # =========================================================
@@ -59,6 +60,7 @@ ONBOARDING_DATA_FIELDS = (
     "upi_id", "emergency_contact_name", "emergency_contact_number",
     "emergency_contact_relation", "attendance_location_exempt",
     "employment_type", "employment_end_date",                  # batch 46
+    "work_email", "login_email_source",                        # batch 62: login with the work email
 )
 
 OPEN_OFFER_STATUSES = ("DRAFT", "SENT")
@@ -176,7 +178,8 @@ def add_documents(applicant, documents, user):
 
 @transaction.atomic
 def update_applicant(applicant, validated, position, user, interviews=None, remove_interview_ids=(),
-                     documents=(), remove_document_ids=(), interviewer_employee=None, full_access=True):
+                     documents=(), remove_document_ids=(), interviewer_employee=None, full_access=True,
+                     allow_clash=False, send_email=True):
     """
     full_access=False: the caller only has applicant.view and is an
     interviewer; they may only record result / rating / feedback on their own
@@ -206,29 +209,61 @@ def update_applicant(applicant, validated, position, user, interviews=None, remo
         if remove_document_ids:
             applicant.documents.filter(id__in=remove_document_ids).delete()
         if remove_interview_ids:
+            for gone in applicant.interviews.filter(id__in=remove_interview_ids, result="SCHEDULED") \
+                    .select_related("interviewer__user"):
+                _queue_announce(gone, applicant, "CANCELLED", None, send_email)
             applicant.interviews.filter(id__in=remove_interview_ids).delete()
 
+    warnings, seen = [], set()
     for row in interviews or []:
-        _save_interview(applicant, row, user, interviewer_employee, full_access)
+        if not row.get("id"):                    # batch 62: identical new rows in one save are saved once
+            key = (norm_round(row.get("round_name")), row.get("scheduled_at"),
+                   getattr(row.get("interviewer"), "id", None))
+            if key in seen:
+                continue
+            seen.add(key)
+        warnings += _save_interview(applicant, row, user, interviewer_employee, full_access,
+                                    allow_clash=allow_clash, send_email=send_email)
 
     _history(applicant, "UPDATED", user)
+    applicant._interview_warnings = warnings
     return applicant
 
 
-INTERVIEW_FULL_FIELDS = ("round_name", "scheduled_at", "mode", "interviewer", "result", "rating", "feedback")
+def norm_round(name):
+    from .interviews import norm
+    return norm(name)
+
+
+def _queue_announce(iv, applicant, kind, old_interviewer, send_email):
+    from .interviews import announce
+    pk = iv.pk
+    transaction.on_commit(lambda: announce(
+        ApplicantInterview.objects.select_related("interviewer__user").get(pk=pk) if kind != "CANCELLED" else iv,
+        applicant, kind, old_interviewer, send_email))
+
+
+INTERVIEW_FULL_FIELDS = ("round_name", "scheduled_at", "mode", "interviewer", "result", "rating", "feedback",
+                         "meeting_link", "location", "instructions", "duration_minutes")          # batch 62
 INTERVIEW_INTERVIEWER_FIELDS = ("result", "rating", "feedback")
 
 
-def _save_interview(applicant, row, user, interviewer_employee, full_access):
+def _save_interview(applicant, row, user, interviewer_employee, full_access, allow_clash=False, send_email=True):
+    """Returns warnings (batch 62)."""
+    from .interviews import InterviewRuleError, check
     interview_id = row.get("id")
     if interview_id:
-        interview = applicant.interviews.filter(id=interview_id).first()
+        interview = applicant.interviews.filter(id=interview_id).select_related("interviewer").first()
         if interview is None:
             raise RecruitmentError("Validation failed.", {"interviews": [f"Interview {interview_id} not found."]})
     else:
         if not full_access:
             raise ValueError("You can only record feedback on interviews assigned to you.")
         interview = ApplicantInterview(applicant=applicant, created_by=user)
+    is_new = interview.pk is None
+    before = (interview.scheduled_at, interview.interviewer_id, interview.result, interview.duration_minutes,
+              interview.meeting_link, interview.location, interview.mode)
+    old_interviewer = interview.interviewer if interview.interviewer_id else None
 
     if not full_access:
         if interviewer_employee is None or interview.interviewer_id != interviewer_employee.id:
@@ -242,8 +277,28 @@ def _save_interview(applicant, row, user, interviewer_employee, full_access):
             setattr(interview, field, row[field])
     if not interview.round_name:
         raise RecruitmentError("Validation failed.", {"interviews": ["round_name is required."]})
+    after = (interview.scheduled_at, interview.interviewer_id, interview.result, interview.duration_minutes,
+             interview.meeting_link, interview.location, interview.mode)
+    moved = is_new or before[0] != after[0] or before[1] != after[1] or before[3] != after[3]
+    warnings = []
+    if full_access:
+        try:
+            warnings = check(interview, applicant, allow_clash=allow_clash, is_new=is_new,
+                             time_or_person_changed=moved or (before[2] != "SCHEDULED" and after[2] == "SCHEDULED"))
+        except InterviewRuleError as exc:
+            raise RecruitmentError(exc.message, exc.errors, exc.data)
     interview.updated_by = user
     interview.save()
+    # batch 62: emails / notices after the save is committed
+    if is_new and interview.result == "SCHEDULED":
+        _queue_announce(interview, applicant, "SCHEDULED", None, send_email)
+    elif not is_new and before[2] == "SCHEDULED" and after[2] == "CANCELLED":
+        _queue_announce(interview, applicant, "CANCELLED", None, send_email)
+    elif not is_new and after[2] == "SCHEDULED" and before != after and (
+            before[0] != after[0] or before[1] != after[1] or before[3:] != after[3:]):
+        _queue_announce(interview, applicant, "CHANGED", old_interviewer if before[1] != after[1] else None,
+                        send_email)
+    return warnings
 
 
 # =========================================================
@@ -491,6 +546,22 @@ def update_onboarding(applicant, user, position=None, joining_date=None, onboard
             raise RecruitmentError("Validation failed.", {"onboarding_data": [f"Unknown fields: {', '.join(unknown)}."]})
         merged = dict(applicant.onboarding_data or {})
         merged.update(onboarding_data)
+        # Batch 62: login with the work email
+        if "login_email_source" in onboarding_data:
+            src = str(onboarding_data.get("login_email_source") or "PERSONAL").upper()
+            if src not in ("PERSONAL", "WORK"):
+                raise RecruitmentError("Validation failed.", {"onboarding_data": ["login_email_source: PERSONAL or WORK."]})
+            merged["login_email_source"] = src
+        if onboarding_data.get("work_email"):
+            from django.core.exceptions import ValidationError as _VE
+            from django.core.validators import validate_email
+            try:
+                validate_email(str(onboarding_data["work_email"]).strip())
+            except _VE:
+                raise RecruitmentError("Validation failed.", {"onboarding_data": ["work_email: enter a valid email."]})
+            merged["work_email"] = str(onboarding_data["work_email"]).strip().lower()
+        if merged.get("login_email_source") == "WORK" and not merged.get("work_email"):
+            raise RecruitmentError("Validation failed.", {"onboarding_data": ["Set work_email to use it for the login."]})
         applicant.onboarding_data = merged
     applicant.updated_by = user
     applicant.save()
@@ -511,6 +582,38 @@ EMPLOYEE_COPY_FIELDS = (
 
 
 @transaction.atomic
+def login_email_for(applicant):
+    data = applicant.onboarding_data or {}
+    if str(data.get("login_email_source") or "").upper() == "WORK" and (data.get("work_email") or "").strip():
+        return str(data["work_email"]).strip().lower(), "work_email"
+    return (applicant.email or "").strip().lower(), "email"
+
+
+def login_conflict(applicant):
+    """Batch 62: None, or {email, mobile, login_email_from, message} when the login's email / mobile already
+    belongs to another login on the platform (the other company is never named)."""
+    if applicant.employee_id:
+        return None
+    from app.employees.services import login_conflicts
+    email, source = login_email_for(applicant)
+    hit = login_conflicts(email, applicant.mobile)
+    if not hit["email"] and not hit["mobile"]:
+        return None
+    parts = []
+    if hit["email"]:
+        parts.append("this email" if source == "email" else "the work email")
+    if hit["mobile"]:
+        parts.append("this mobile number")
+    msg = (f"{' and '.join(parts).capitalize()} already belong{'s' if len(parts) == 1 else ''} to a login on "
+           f"My Office HRMS. ")
+    if hit["email"]:
+        msg += "Use a work email for the login (onboarding_data work_email + login_email_source WORK), "
+    if hit["mobile"]:
+        msg += "change the mobile number, "
+    msg += "or convert without a login."
+    return {"email": hit["email"], "mobile": hit["mobile"], "login_email_from": source, "message": msg}
+
+
 def convert_applicant(applicant, user, create_user=True):
     from app.accounts.models import OrganizationMembership
     from app.employees.models import Employee, EmployeeDocument
@@ -541,8 +644,15 @@ def convert_applicant(applicant, user, create_user=True):
     if settings_obj is None:
         raise ValueError("Payroll settings are not configured; set them before converting.")
 
-    # ---- Employee ----
+    # ---- Batch 62: the login's email / mobile must be free on the platform (checked before anything is made) ----
     data = applicant.onboarding_data or {}
+    if create_user:
+        conflict = login_conflict(applicant)
+        if conflict:
+            raise RecruitmentError(conflict["message"], {"login": [conflict["message"]]},
+                                   {"reason": "LOGIN_CONFLICT", **conflict})
+
+    # ---- Employee ----
     employee = Employee(
         organization=organization,
         employee_code=next_employee_code(organization),   # batch 51

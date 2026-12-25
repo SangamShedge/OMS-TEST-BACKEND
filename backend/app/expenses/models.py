@@ -107,10 +107,13 @@ class RecurringExpense(models.Model):
     ]
 
     FREQUENCY_CHOICES = [
-        ("monthly", "Monthly"), 
+        ("monthly", "Monthly"),
+        ("bimonthly", "Every 2 months"),       # batch 62
         ("quarterly", "Quarterly"),
+        ("half_yearly", "Half-yearly"),        # batch 62
         ("yearly", "Yearly")
     ]
+    FREQUENCY_MONTHS = {"monthly": 1, "bimonthly": 2, "quarterly": 3, "half_yearly": 6, "yearly": 12}
 
     title = models.CharField(max_length=255)
     description = models.TextField(blank=True, null=True)
@@ -122,6 +125,16 @@ class RecurringExpense(models.Model):
     end_date = models.DateField(blank=True, null=True)
     is_active = models.BooleanField(default=True, db_index=True)
     notes = models.TextField(blank=True, null=True)
+
+    # Batch 62: automatic entries. A nightly job creates each period's entry (unpaid) remind_days_before days before
+    # its due date: with default_amount filled in, or "amount needed" when amount_varies (bills like electricity).
+    default_amount = models.DecimalField(max_digits=15, decimal_places=2, null=True, blank=True)
+    amount_varies = models.BooleanField(default=False)
+    due_day = models.PositiveSmallIntegerField(null=True, blank=True)        # 1-31 (month end when shorter); blank = start date's day
+    remind_days_before = models.PositiveSmallIntegerField(default=3)
+    auto_create_entries = models.BooleanField(default=True)
+    auto_debit = models.BooleanField(default=False)                          # mark paid on the due date (fixed amount only)
+    auto_debit_method = models.CharField(max_length=30, blank=True, default="bank_transfer")
 
     organization = models.ForeignKey("accounts.Organization", on_delete=models.PROTECT, related_name="recurring_expenses", db_index=True, null=True, blank=True)
     created_by = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, blank=True, related_name="recurring_expenses_created")
@@ -159,8 +172,11 @@ class RecurringExpenseEntry(models.Model):
     recurring_expense = models.ForeignKey(RecurringExpense, on_delete=models.CASCADE, related_name="entries")
     year = models.PositiveIntegerField()
     month = models.PositiveSmallIntegerField()
-    amount = models.DecimalField(max_digits=15, decimal_places=2)
+    amount = models.DecimalField(max_digits=15, decimal_places=2, null=True, blank=True)   # batch 62: blank = amount needed
     due_date = models.DateField(blank=True, null=True)
+    auto_created = models.BooleanField(default=False)                       # batch 62: made by the nightly job
+    due_notified_at = models.DateTimeField(null=True, blank=True)
+    overdue_notified_at = models.DateTimeField(null=True, blank=True)
 
     payment_status = models.CharField(max_length=20, choices=PAYMENT_STATUS_CHOICES, default="unpaid", db_index=True)
     payment_date = models.DateField(blank=True, null=True)

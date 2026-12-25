@@ -98,6 +98,11 @@ class InterviewInputSerializer(serializers.Serializer):
     result = serializers.ChoiceField(choices=ApplicantInterview.RESULT_CHOICES, required=False)
     rating = serializers.IntegerField(required=False, allow_null=True, min_value=1, max_value=5)
     feedback = serializers.CharField(required=False, allow_blank=True, allow_null=True)
+    # batch 62
+    meeting_link = serializers.URLField(required=False, allow_blank=True, max_length=500)
+    location = serializers.CharField(required=False, allow_blank=True, max_length=255)
+    instructions = serializers.CharField(required=False, allow_blank=True, max_length=3000)
+    duration_minutes = serializers.IntegerField(required=False, min_value=10, max_value=480)
 
 
 class CheckInputSerializer(serializers.Serializer):
@@ -187,7 +192,8 @@ class ApplicantInterviewSerializer(serializers.ModelSerializer):
     class Meta:
         model = ApplicantInterview
         fields = ["id", "round_name", "scheduled_at", "mode", "interviewer", "result", "rating", "feedback", "updated_at",
-                  "scores", "recommendation", "scorecard_submitted_at"]           # batch 46 scorecard
+                  "scores", "recommendation", "scorecard_submitted_at",            # batch 46 scorecard
+                  "meeting_link", "location", "instructions", "duration_minutes"]  # batch 62
 
     def get_interviewer(self, obj):
         return _emp_ref(obj.interviewer)

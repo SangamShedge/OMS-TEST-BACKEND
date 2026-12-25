@@ -31,45 +31,49 @@ def _client(request):
 
 # ---------------------------------------------------------------- legal
 def current_documents():
-    return {d.kind: d for d in LegalDocument.objects.filter(is_current=True)}
+    """Batch 62: the documents in force now (effective_from passed), one per kind."""
+    from .legal import effective_documents
+    return effective_documents()
 
 
 def document_row(d, full=False):
     row = {"id": d.id, "kind": d.kind, "kind_label": d.get_kind_display(), "version": d.version, "title": d.title,
-           "url": d.url or None, "published_at": d.published_at, "is_current": d.is_current}
+           "url": d.url or None, "published_at": d.published_at, "is_current": d.is_current,
+           # batch 62
+           "audience": d.audience, "requires_acceptance": d.requires_acceptance,
+           "effective_from": d.effective_from or d.published_at, "grace_days": d.grace_days,
+           "major_change": d.major_change, "change_summary": d.change_summary or None}
     if full:
         row["content"] = d.content
     return row
 
 
 def pending_for(user, organization=None):
-    """Kinds of current documents this user has not accepted yet."""
+    """Kinds of documents in force that this user still has to accept (by audience; batch 62)."""
     if user is None or not user.is_authenticated:
         return []
-    out = []
-    for kind, doc in current_documents().items():
-        if not LegalAcceptance.objects.filter(document=doc, user=user).exists():
-            out.append(kind)
-    return sorted(out)
+    from .legal import status_for
+    return [r["kind"] for r in status_for(user, organization)]
 
 
 def accept_current(user, organization, request=None, kinds=None):
-    ip, ua = _client(request) if request is not None else ("", "")
-    done = []
-    for kind, doc in current_documents().items():
-        if kinds and kind not in kinds:
-            continue
-        if not LegalAcceptance.objects.filter(document=doc, user=user).exists():
-            LegalAcceptance.objects.create(document=doc, user=user, organization=organization, ip=ip, user_agent=ua)
-        done.append({"kind": kind, "version": doc.version})
-    return done
+    from .legal import accept
+    return accept(user, organization, request, kinds)
 
 
 @transaction.atomic
-def publish(kind, version, title, content, url, user):
+def publish(kind, version, title, content, url, user, audience=None, requires_acceptance=True, effective_from=None,
+            grace_days=0, major_change=True, change_summary=""):
     errors = {}
     if kind not in dict(LegalDocument.KIND_CHOICES):
-        errors["kind"] = ["TERMS or PRIVACY."]
+        errors["kind"] = [" | ".join(dict(LegalDocument.KIND_CHOICES))]
+    audience = (audience or LegalDocument.DEFAULT_AUDIENCE.get(kind, "OWNER")).upper()
+    if audience not in dict(LegalDocument.AUDIENCE_CHOICES):
+        errors["audience"] = ["OWNER, ADMINS or ALL."]
+    if effective_from is not None and effective_from < timezone.now() - timedelta(minutes=5):
+        errors["effective_from"] = ["Cannot be in the past."]
+    if grace_days is not None and not 0 <= int(grace_days) <= 60:
+        errors["grace_days"] = ["0 to 60 days."]
     if not (version or "").strip() or len(version) > 20:
         errors["version"] = ["Required, up to 20 characters (e.g. 2026-12)."]
     if not (title or "").strip():
@@ -83,7 +87,10 @@ def publish(kind, version, title, content, url, user):
     LegalDocument.objects.filter(kind=kind, is_current=True).update(is_current=False)
     return LegalDocument.objects.create(kind=kind, version=version.strip(), title=title.strip(),
                                         content=content or "", url=(url or "").strip(), is_current=True,
-                                        published_by=user)
+                                        published_by=user, audience=audience,
+                                        requires_acceptance=bool(requires_acceptance), effective_from=effective_from,
+                                        grace_days=int(grace_days or 0), major_change=bool(major_change),
+                                        change_summary=(change_summary or "").strip()[:5000])
 
 
 # ---------------------------------------------------------------- sign-up

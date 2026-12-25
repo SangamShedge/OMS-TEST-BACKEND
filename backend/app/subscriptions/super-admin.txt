@@ -170,3 +170,19 @@ BATCH 61 — SIGN-UP WITH GOOGLE
   normal sign-up; Google linked; signed in (tokens, has_password false). Listed in su/signups/list/ (status DONE).
   Email already registered: 409 "Sign in with Google instead". One email = one login for both ways.
   public/plans/ NEW google_signup_open.
+
+BATCH 62 — LEGAL DOCUMENTS, PLAN CYCLES
+  Kinds: TERMS (company terms), BILLING (billing terms), DPA (data processing), PRIVACY, USER_TERMS (terms for
+  every login), BIOMETRIC (face / fingerprint notice). Default audience: TERMS, BILLING, DPA -> OWNER;
+  PRIVACY, USER_TERMS -> ALL; BIOMETRIC -> ALL.
+  su/legal/publish/ NEW audience? OWNER|ADMINS|ALL, requires_acceptance? (true), effective_from? (blank = now;
+  a later date = announced, takes effect then), grace_days? (0-60: shown but not blocking for that long),
+  major_change? (true; false = a wording fix, earlier acceptance still counts), change_summary?.
+  su/legal/list/ rows carry the new fields. su/legal/report/ NEW {document_id? | kind?} -> totals + per company
+  (must accept / accepted).
+  su/settings/ NEW enforce_legal_acceptance (default false). Off: documents are shown and can be accepted, nothing
+  is blocked. On: after the grace days, every API answers 428 {reason LEGAL_ACCEPTANCE_REQUIRED, kinds} until
+  accepted (except legal/*, public/*, sign-in / out, my-profile, kiosk, app version check). Switch it on only
+  after the apps show the accept screen.
+  Plans: billing_cycle NEW QUARTERLY and HALF_YEARLY (MONTHLY, YEARLY kept). Periods, prices and MRR (price /
+  months) follow the cycle.

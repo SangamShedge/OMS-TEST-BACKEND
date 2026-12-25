@@ -1,30 +1,92 @@
-BATCH 61b — FRONTEND CHANGES (remove profile picture / employee photo, Google link after an email change)
-Additive. No URL or field removed.
+BATCH 62 — FRONTEND CHANGES (interviews, bulk, export, org chart, approval flows, legal documents, app versions,
+recurring expenses, work email, public pages)
+Additive. No URL removed. Two value changes: exit type DEATH -> DECEASED ("Deceased"); a recurring expense
+entry's amount can now be null (amount_needed true).
 
 ================================================================================
-1. EMPLOYEE APP (#E) — same for every signed-in user (admin website, super admin console)
+1. EMPLOYEE APP (#E) — Flutter app; also the "self" parts of the admin website
 ================================================================================
-- My profile: NEW "Remove picture" -> accounts/my-profile/update/ {remove_profile_photo: true} (JSON is fine).
-  Answer data.profile_photo becomes null. Sending a new profile_photo file in the same request replaces instead.
-- Security page: after a login email change, google_linked becomes false (the person got an email). Show
-  "Connect Google" -> the normal "Continue with Google" with the new email links it again.
-- The employee's own face photo (attendance) still cannot be removed by the employee (HR only).
+- EVERY REQUEST (mobile apps): send headers X-App-Platform (EMPLOYEE_ANDROID | EMPLOYEE_IOS; admin app:
+  ADMIN_ANDROID | ADMIN_IOS) and X-App-Version (pubspec version, e.g. 1.4.2).
+  On app start: accounts/app-version/check/ {platform, version} (no sign-in) -> update NONE | OPTIONAL | REQUIRED.
+  OPTIONAL: dialog "Update available" (Later / Update -> store_url). REQUIRED, or any API answering 426: blocking
+  screen with message + "Update" button only.
+- LEGAL: after sign-in read accounts/my-profile/ -> legal [rows]. blocking false: banner "Updated terms —
+  Review". blocking true, or any API answering 428 (reason LEGAL_ACCEPTANCE_REQUIRED): full-screen accept page
+  from subscriptions/legal/my/ (title, change_summary, content or url) + "I agree" -> subscriptions/legal/accept/
+  {kinds}. Then continue.
+- ORG CHART: new screen "Org chart" -> employees/org-chart/ (managers see their team below them; others see the
+  people above them). Card: photo / initials, name, designation, coloured dot from today (PRESENT green,
+  HALF_DAY amber, ON_LEAVE blue, NOT_IN grey, ABSENT red). "+N" opens employees/org-chart/children/
+  {employee_id}. Tap -> bottom sheet employees/org-chart/card/ {employee_id}. Profile: "My reporting line" from
+  employees/reporting-chain/ {}.
+- WHO APPROVES: on leave / request forms a small line "Goes to: <name>" from approvals/flows/preview/ {module}
+  (module LEAVE, ATTENDANCE_REQUEST, COMP_OFF, GATEPASS, EXIT, ...).
+- MY INTERVIEWS (interviewers): recruitment/interviews/my/ is now upcoming first; rows NEW when UPCOMING | NOW |
+  PAST, can_mark_result, meeting_link, location, instructions, duration_minutes. Tabs Upcoming / Past, "Join"
+  button for meeting_link. "Mark result": Pass / Fail / On hold / No-show + optional feedback ->
+  recruitment/interviews/result/ {interview_id, result, feedback?}.
 
 ================================================================================
 2. ADMIN WEBSITE (#A)
 ================================================================================
-- Employee edit -> photo: NEW "Remove photo" -> employees/update/ {employee_id, remove_profile_photo: true}
-  (perm employee.update). The employee cannot add a new photo themselves after this (use the existing
-  "Reset photo" = employees/photo/reset/ when they should add it again). Confirm dialogs for both.
-- Changing the employee's personal_email (login email) disconnects their Google sign-in: optional hint under the
-  email field: "Google sign-in will need to be connected again with the new email."
+RECRUITMENT
+- Interview form (applicant/update/ interviews rows): NEW meeting_link, location, instructions, duration_minutes
+  (10-480, default 60). Body NEW send_email (tick "Email the candidate and interviewer", on) and allow_clash.
+  400 data.reason INTERVIEWER_CLASH -> "<name> already has an interview at <time> with <code>. Save anyway?" ->
+  resend with allow_clash: true. ROUND_ALREADY_SCHEDULED / APPLICANT_BUSY -> show message. Answer may carry
+  warnings [text] -> yellow note.
+- Applicant detail: rounds {rounds [{name, status, interview_id}], done, total, next_round} -> rounds strip.
+  Result buttons -> recruitment/interviews/result/; show data.next_step.message with ONE button by action:
+  SCHEDULE_NEXT (open schedule with round_name), SELECT (status-update SELECTED), REJECT (reject dialog),
+  RESCHEDULE. Nothing changes until that click.
+- Job opening form: NEW "Interview rounds" list -> rounds ["Screening", "Technical", "HR"] (max 10).
+- Applicant list: checkboxes + action bar -> recruitment/applicant/bulk/ {applicant_ids, action}:
+  Shortlist | Reject {reason, send_email} | Schedule {round_name, mode, scheduled_at OR start_at + gap_minutes,
+  interviewer_id?, meeting_link?, location?, instructions?, duration_minutes?, allow_clash?} | Email {subject,
+  message}. Show "X done, Y skipped" + skipped reasons. NEW columns: next_interview, rounds_done / rounds_total,
+  last_result. "Export" -> recruitment/applicant/export/ (same filters; file download .xlsx).
+- Reject (single, applicant/status-update/ REJECTED): NEW send_email tick (default on).
+  Recruitment settings: NEW switch "Always email rejected candidates" -> recruitment/settings/
+  {always_email_rejected}.
+- Onboarding: applicant detail NEW login_conflict (null or {email, mobile, message}). Show red box + options
+  "Use a work email for the login" (onboarding_data work_email + login_email_source "WORK", or send them with
+  applicant/convert/) / "Convert without a login". Convert can answer 400 data.reason LOGIN_CONFLICT.
+- Careers page card: NEW brand colour picker (brand_color #rrggbb) + tagline -> recruitment/careers/settings/.
+EMPLOYEES
+- Employee form: NEW Work email (work_email) + "Login uses: Personal / Work" (login_email_source PERSONAL | WORK).
+  400 work_email when WORK without a work email or the email belongs to another login.
+- NEW "Org chart" page: employees/org-chart/ {depth?} -> roots (tree), unassigned ("No manager set"), loops
+  ("Reporting loops", red, Fix -> employee edit). pending_requests badge on cards. Side panel from
+  employees/org-chart/card/ ("Open profile" when can_open_profile). Change managers with the existing bulk
+  transfer (employees/bulk-transfer/ reports_to_id).
+APPROVALS
+- Settings > Approvals: NEW read-only "How approvals work" from approvals/flows/ (steps, roles, reporting
+  manager, no_role_warning) + "Check for an employee" -> approvals/flows/preview/ {module, employee_id}.
+EXPENSES
+- Recurring expense form: NEW default_amount / amount_varies (Fixed / Changes every time), due_day,
+  remind_days_before (3), auto_create_entries (on), auto_debit + auto_debit_method (fixed amount only).
+  Frequency NEW bimonthly, half_yearly. Show next_due. Entries: amount can be null -> red "Enter amount"
+  (amount_needed); badge "Auto" (auto_created). Paying needs an amount.
+EXITS
+- Exit type option "Deceased" (DECEASED) replaces "Death" (DEATH still accepted when sent).
 
 ================================================================================
 3. SUPER ADMIN (#SU)
 ================================================================================
-- User edit: NEW "Remove picture" -> accounts/user/update/ {id, remove_profile_photo: true}.
+- NEW "App versions" page -> accounts/su/app-versions/ get {} / save {platform, latest_version,
+  min_supported_version, store_url, message, force_message, is_active}.
+- Legal page: publish form NEW audience (OWNER / ADMINS / ALL), requires_acceptance, effective_from, grace_days,
+  major_change ("Major change" switch; off = wording fix), change_summary. Kinds NEW BILLING, DPA, USER_TERMS,
+  BIOMETRIC. Per document "Acceptance" -> subscriptions/su/legal/report/ {document_id}.
+- Subscription settings: NEW switch enforce_legal_acceptance (default off) with warning "Turn on only after
+  the apps show the accept screen".
+- Plans: billing_cycle NEW QUARTERLY, HALF_YEARLY.
 
 ================================================================================
 4. PUBLIC / KIOSK (#PUB, #KIOSK)
 ================================================================================
-- No change.
+- Careers / job / offer / joining-details pages are server pages: redesigned in the backend (brand colour,
+  filters, 3-step form, drag-drop résumé, share buttons, Google job data, dark mode). No frontend work.
+- Kiosk app: send X-App-Platform KIOSK_ANDROID | KIOSK_IOS + X-App-Version; same update dialog / 426 screen.
+- Marketing site: accounts/app-version/check/ is public if a download page wants the latest version.

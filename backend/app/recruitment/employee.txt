@@ -5,3 +5,10 @@ BATCH 60
   jobs [{opening_id, title, link}]}. Links carry ?ref=<code>; people who apply through them are your referrals
   (recruitment/referrals/my/ shows them and the reward). enabled false = programme off (no links).
   Needs the recruitment module in the company plan.
+
+BATCH 62
+  interviews/my/: upcoming first (soonest on top), then past ones still waiting. Rows NEW when UPCOMING|NOW|PAST,
+  can_mark_result, meeting_link, location, instructions, duration_minutes.
+  interviews/result/ {interview_id, result PASSED|FAILED|ON_HOLD|NO_SHOW, feedback?} — my own interviews; answer
+  next_step is a hint for HR only. Interview emails (with a calendar invite) + in-app INTERVIEW_ASSIGNED, and a
+  reminder 1 hour before.

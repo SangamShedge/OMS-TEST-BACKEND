@@ -534,3 +534,28 @@ class TrustedDevice(models.Model):
     class Meta:
         db_table = "trusted_devices"
         ordering = ["-created_at", "-id"]
+
+
+class AppVersion(models.Model):
+    """
+    Batch 62: mobile app versions (super admin). Apps send X-App-Platform / X-App-Version on every call and ask
+    accounts/app-version/check/ at start-up. Below min_supported_version every API answers 426 UPDATE_REQUIRED;
+    below latest_version the app may show an optional "update available".
+    """
+    PLATFORM_CHOICES = [("EMPLOYEE_ANDROID", "Employee app (Android)"), ("EMPLOYEE_IOS", "Employee app (iOS)"),
+                        ("ADMIN_ANDROID", "Admin app (Android)"), ("ADMIN_IOS", "Admin app (iOS)"),
+                        ("KIOSK_ANDROID", "Kiosk app (Android)"), ("KIOSK_IOS", "Kiosk app (iOS)")]
+    platform = models.CharField(max_length=20, choices=PLATFORM_CHOICES, unique=True)
+    latest_version = models.CharField(max_length=20, blank=True, default="")
+    min_supported_version = models.CharField(max_length=20, blank=True, default="")
+    store_url = models.URLField(blank=True, default="")
+    message = models.CharField(max_length=300, blank=True, default="")          # optional update text
+    force_message = models.CharField(max_length=300, blank=True, default="")    # required update text
+    is_active = models.BooleanField(default=True)
+    updated_by = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, blank=True,
+                                   related_name="+")
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        db_table = "app_versions"
+        ordering = ["platform"]

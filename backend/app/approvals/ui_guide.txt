@@ -31,3 +31,9 @@ BATCH 32 — REPORTING MANAGER (employee mobile app)
   - Excel export buttons: hide for managers without a role (403).
   Admin website: Settings > Approvals: "Reporting managers approve their team" switch + reach
   (approvals/manager-settings/).
+
+BATCH 62
+  Settings > Approvals: "How approvals work" view from flows/: one row per module with step chips
+  ("Reporting manager or HR role" -> "Final: Finance"); warning when no_role_warning. "Check for an employee":
+  pick a person + module -> flows/preview/ shows names per step. Employee app (leave / request forms): small
+  "Goes to: Bala T" line from flows/preview/ {module}.

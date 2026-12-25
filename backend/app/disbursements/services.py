@@ -171,6 +171,8 @@ def get_payable_and_beneficiary(request, organization, kind, source, mode):
         parent = source.recurring_expense if kind == "RECURRING_EXPENSE" else source
         if not source.is_active or not parent.is_active or source.payment_status != "unpaid":
             raise ValidationError("An active unpaid expense is required.")
+        if source.amount is None:                                   # batch 62: auto entry still waiting for the bill
+            raise ValidationError({"amount": "Enter the bill amount for this entry first."})
         payable = source.amount
         payee = parent.vendor
         if payee is None:

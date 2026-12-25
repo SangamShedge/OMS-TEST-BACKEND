@@ -6,7 +6,7 @@ calculate(exit) rebuilds the calculated lines (manual lines are kept):
              last working day unpaid) + its PF / ESI / PT / LWF deductions
   LEAVE_ENC  encashable leave balance x (basic + DA or gross) / divisor
   GRATUITY   15/26 x monthly basic + DA x completed years (6+ months = a year), from 5 years
-             (1 for fixed-term), no minimum on death; capped
+             (1 for fixed-term), no minimum when deceased; capped
   NOTICE_PAY / NOTICE_RECOVERY   notice not served: paid when the organization ended it early,
              recovered when the employee left early (unless waived)
   REIMB      approved, unpaid reimbursements
@@ -152,7 +152,7 @@ def _gratuity_line(ex, st, pkg, warnings):
     months_left = (years_exact - full_years) * 12
     years = full_years + (1 if months_left >= 6 else 0)
     minimum = st.gratuity_min_years_fixed_term if ex.is_fixed_term else st.gratuity_min_years
-    if ex.exit_type != "DEATH" and years_exact < minimum:
+    if ex.exit_type not in ("DECEASED", "DEATH") and years_exact < minimum:
         return []
     amount = q2(Decimal(15) / Decimal(26) * pkg["basic"] * years)
     capped = amount > st.gratuity_cap

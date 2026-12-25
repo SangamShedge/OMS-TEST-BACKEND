@@ -790,3 +790,17 @@ APPROVAL WORKFLOWS (batch 28)
 BATCH 53
   Fix: the update endpoint accepts JSON as well as multipart. The list of document / attachment ids to remove
   can be a JSON list, a comma-separated text, or repeated form keys (JSON used to give a server error).
+
+BATCH 62 — RECURRING EXPENSES ON AUTOPILOT
+  frequency NEW: monthly | bimonthly | quarterly | half_yearly | yearly (one_time kept). Weekly is not offered.
+  recurring/create|update/ NEW: default_amount (fixed bill), amount_varies (true = ask for the amount each time),
+  due_day (1-31; blank = start date's day; short months use the last day), remind_days_before (0-60, default 3),
+  auto_create_entries (true), auto_debit (false; needs a fixed amount), auto_debit_method (bank_transfer | upi |
+  ...). list / detail NEW next_due {year, month, due_date}.
+  Nightly (beat "recurring-expenses-daily" 06:40): makes each period's entry remind_days_before days before it is
+  due (only for periods due after the template was made; never twice; a manual entry for that month wins),
+  amount = default_amount, or blank when amount_varies -> notice "Amount needed". Fixed amount -> "Due soon".
+  auto_debit: marked paid on the due date. Unpaid after the due date: "Overdue" notice, then weekly. Notices go
+  to expense.manage holders + the owner (RECURRING_EXPENSE_DUE / _AMOUNT_NEEDED / _OVERDUE).
+  Entries NEW auto_created, amount_needed (amount blank). An entry cannot be marked paid without an amount; a
+  payout cannot be made for it either. Reports count a blank amount as 0.

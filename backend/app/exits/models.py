@@ -65,7 +65,7 @@ class ExitSettings(models.Model):
 class ExitRequest(models.Model):
     TYPE_CHOICES = [("RESIGNATION", "Resignation"), ("TERMINATION", "Termination"),
                     ("RETIREMENT", "Retirement"), ("END_OF_CONTRACT", "End of contract"),
-                    ("ABSCONDING", "Absconding"), ("DEATH", "Death")]
+                    ("ABSCONDING", "Absconding"), ("DECEASED", "Deceased")]   # batch 62: was DEATH
     INITIATED_CHOICES = [("EMPLOYEE", "Employee"), ("ORGANIZATION", "Organization")]
     REASON_CHOICES = [("BETTER_OPPORTUNITY", "Better opportunity"), ("HIGHER_STUDIES", "Higher studies"),
                       ("PERSONAL", "Personal reasons"), ("RELOCATION", "Relocation"), ("HEALTH", "Health"),

@@ -682,3 +682,22 @@ BATCH 61b
   employees/photo/reset/: now also deletes the old photo file from storage.
   Changing personal_email (which is the login email) disconnects the person's Google sign-in; they reconnect with
   "Continue with Google" using the new email.
+
+BATCH 62 — ORG CHART, LOGIN EMAIL
+  Employee NEW work_email, login_email_source PERSONAL|WORK (default PERSONAL) in create / update / list / detail.
+  WORK needs work_email (400 work_email). The login (User.email) follows the chosen field: changing it (or the
+  source) moves the login email; refused when another login uses it. create-user / bulk-create-logins use the
+  chosen email; a taken email now says: use a work email for the login, or no login.
+  org-chart/ (#A #E #RM) {depth? 2 (max 6)} -> {scope all|team|self, me, roots [node + children], unassigned
+  [nodes], loops [[nodes]], total}. Node: id, employee_code, name, designation, department, branch, profile_photo,
+  today PRESENT|ABSENT|HALF_DAY|ON_LEAVE|NOT_IN|..., reports_to_id, manager_inactive, direct_count, team_count,
+  pending_requests (their own waiting requests; not for scope self), children, has_more.
+  Scope: employee.view_all -> the company (owner's tree first; roots = top people with a team; unassigned = no
+  manager and no team; loops = A reports to B reports to A); employee.view_team / reporting manager -> me and
+  below (reach setting); anyone else -> me and the people above me.
+  org-chart/children/ {employee_id, depth? 1} -> children (open a node). org-chart/card/ {employee_id} -> node +
+  work_email, joining_date, employment_type, manager, reporting_chain, is_me, can_open_profile; mobile,
+  personal_email, login_email only for view_all / team / me; pending_requests + pending_total for view_all /
+  team. Never salary, bank, PAN or documents. Outside the caller's scope -> 403.
+  reporting-chain/ {employee_id? (me)} -> chain [nodes + level] nearest first, manager_inactive.
+  Change managers with bulk-transfer/ (reports_to_id, loop-checked) or job-change/ — no new write API.

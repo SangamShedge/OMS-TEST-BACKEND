@@ -101,3 +101,9 @@ BATCH 61
   "Reset 2-step sign-in" with a tick "Allow one sign-in without a code (24 h)".
   SUPER ADMIN: platform security: Google sign-in on/off, Google sign-up on/off, google_configured warning; reset any
   login's 2-step (security/two-factor/reset/ {user_id}).
+
+BATCH 62
+  Mobile apps (employee, admin, kiosk): send X-App-Platform (e.g. EMPLOYEE_ANDROID) and X-App-Version (pubspec
+  version) on every request. On start call app-version/check/: OPTIONAL -> "Update available" dialog (Later /
+  Update -> store_url); REQUIRED or any 426 -> blocking screen with message + Update button only.
+  Super admin: "App versions" page — one row per platform: latest, minimum, store link, messages, active.

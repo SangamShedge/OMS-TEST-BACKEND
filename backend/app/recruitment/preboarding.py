@@ -150,11 +150,14 @@ def save(applicant, post, files):
 def page_context(applicant, **extra):
     from common.branding import get_organization_branding, load_organization_logo
     from .models import Applicant
+    from .openings import theme                                # batch 62: brand colour
     if not is_open(applicant):
-        return {"state": "CLOSED", **(get_organization_branding(applicant.organization) if applicant else {}), **extra}
+        return {"state": "CLOSED", **(get_organization_branding(applicant.organization) if applicant else {}),
+                **(theme(applicant.organization) if applicant else theme(None)), **extra}
     logo, _n, mime = load_organization_logo(applicant.organization, as_base64=True)
     return {
-        "state": "OPEN", **get_organization_branding(applicant.organization), "logo_data": logo,
+        "state": "OPEN", **get_organization_branding(applicant.organization), **theme(applicant.organization),
+        "logo_data": logo,
         "logo_mime": mime or "image/png", "applicant": applicant,
         "values": extra.pop("values", None) or current_values(applicant),
         "genders": Applicant.GENDER_CHOICES, "doc_types": DOCUMENT_TYPE_CHOICES, "doc_slots": range(4),

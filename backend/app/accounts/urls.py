@@ -4,6 +4,7 @@ from .views import (
     MySecurityAPIView, MyTwoFactorAPIView, MyDevicesRevokeAPIView, SecurityUnlockAPIView, SuSecuritySettingsAPIView,
     LoginGoogleAPIView, SecurityTwoFactorResetAPIView, MyAppTwoFactorSetupAPIView, MyAppTwoFactorConfirmAPIView,
     MyAppTwoFactorDisableAPIView, MyRecoveryCodesAPIView, MyGoogleUnlinkAPIView,  # batch 61
+    AppVersionCheckAPIView, SuAppVersionsAPIView,  # batch 62
     UserLookupAPIView, SuOwnerLoginHelpAPIView,  # batch 53
     RegisterAPIView, LoginAPIView, RefreshTokenAPIView, ChangePasswordAPIView, ForgotPasswordAPIView,
     LogoutAPIView, LogoutAllAPIView,
@@ -42,6 +43,8 @@ urlpatterns = [
     path("login/", LoginAPIView.as_view()),                                          #E #A #SU
     path("login/verify-2fa/", LoginVerifyTwoFactorAPIView.as_view()),               #PUB batch 57 {challenge_token, code, method? RECOVERY (b61), trust_device?} -> tokens
     path("login/resend-2fa/", LoginResendTwoFactorAPIView.as_view()),               #PUB batch 57 {challenge_token, method? EMAIL (b61: app sign-in -> code by email)}
+    path("app-version/check/", AppVersionCheckAPIView.as_view()),                    #PUB batch 62 {platform, version} -> NONE|OPTIONAL|REQUIRED
+    path("su/app-versions/", SuAppVersionsAPIView.as_view()),                        #SU batch 62 get / save {platform, latest_version?, min_supported_version?, ...}
     path("login/google/", LoginGoogleAPIView.as_view()),                            #PUB batch 61 {id_token, trusted_device_token?} -> tokens | 2-step challenge
     path("security/settings/", CompanySecuritySettingsAPIView.as_view()),           #A   batch 57 perm: settings.manage
     path("security/my/", MySecurityAPIView.as_view()),                              #E #A #SU batch 57

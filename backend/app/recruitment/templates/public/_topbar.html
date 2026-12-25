@@ -1,0 +1,5 @@
+<header class="topbar"><div class="in">
+  {% if logo_data %}<img src="data:{{ logo_mime }};base64,{{ logo_data }}" alt="{{ company_name }}">{% endif %}
+  <span class="name">{{ company_name }}</span><span class="spacer"></span>
+  {% if careers_link %}<a class="btn ghost small" href="{{ careers_link }}">All jobs</a>{% endif %}
+</div></header>

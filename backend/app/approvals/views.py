@@ -411,3 +411,55 @@ class ManagerSettingsAPIView(ApprovalBaseAPIView):
         return self.ok("Reporting manager settings saved." if changed else "Reporting manager settings fetched.",
                        {"enabled": st.enabled, "reach": st.reach, "updated_at": st.updated_at,
                         "codes": sorted(RM_ELIGIBLE_CODES)})
+
+
+# =========================================================
+# Batch 62: approval-flow viewer (read only)
+# =========================================================
+_FLOW_VIEW_CODES = ("settings.manage", "access.manage", "employee.view_all")
+
+
+class FlowsAPIView(ApprovalBaseAPIView):
+    """#A {} -> every module: levels, steps, roles per step, reporting managers.
+    perm: settings.manage | access.manage | employee.view_all."""
+
+    def post(self, request):
+        from common.permissions import has_any_perm
+        from .flows import flows
+        organization, err = self.org(request)
+        if err:
+            return err
+        if not has_any_perm(request, organization, _FLOW_VIEW_CODES):
+            return self.fail("You do not have permission to perform this action.", http_status=403)
+        return self.ok("Approval flows fetched.", flows(organization))
+
+
+class FlowPreviewAPIView(ApprovalBaseAPIView):
+    """#A #E {module, employee_id?} -> the people who would act on that employee's request.
+    Without employee_id: my own request (any employee). With it: settings.manage | access.manage |
+    employee.view_all."""
+
+    def post(self, request):
+        from app.employees.models import Employee
+        from common.permissions import get_user_employee, has_any_perm
+        from .engine import MODULES
+        from .flows import preview
+        organization, err = self.org(request)
+        if err:
+            return err
+        module = str(request.data.get("module") or "").upper()
+        if module not in MODULES:
+            return self.fail("Validation failed.", {"module": [" | ".join(MODULES)]})
+        if request.data.get("employee_id") not in (None, ""):
+            if not has_any_perm(request, organization, _FLOW_VIEW_CODES):
+                return self.fail("You do not have permission to perform this action.", http_status=403)
+            emp = Employee.objects.select_related("reports_to").filter(
+                id=request.data.get("employee_id") if str(request.data.get("employee_id")).isdigit() else 0,
+                organization=organization, is_active=True).first()
+            if emp is None:
+                return self.fail("Employee not found.", http_status=404)
+        else:
+            emp = get_user_employee(request.user, organization)
+            if emp is None:
+                return self.fail("No active employee profile is linked to this user.", http_status=404)
+        return self.ok("Approval flow preview.", preview(organization, emp, module))

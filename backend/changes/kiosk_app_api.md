@@ -147,3 +147,14 @@ No API is needed to make it.
 - [ ] Every punch sends the selfie + location.
 - [ ] Both buttons map to `punch_type`; QR scan and typed code both work.
 - [ ] Error messages from the server are shown as they come.
+
+## App version check (batch 62)
+
+Send on every request:
+
+```
+X-App-Platform: KIOSK_ANDROID      (or KIOSK_IOS)
+X-App-Version: 1.4.2
+```
+
+On start, call `POST accounts/app-version/check/` `{platform, version}` (no sign-in). `update` is `NONE`, `OPTIONAL` (show "Update available") or `REQUIRED` (block with the message and an Update button to `store_url`). Any API answering **426** means the same as `REQUIRED`.
