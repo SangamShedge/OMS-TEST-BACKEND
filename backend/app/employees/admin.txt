@@ -674,3 +674,11 @@ BATCH 54 — PLAN EMPLOYEE LIMIT
 BATCH 57
   pan_number and bank_account_number are encrypted in the database when FIELD_ENCRYPTION_KEY is set (no change in
   the API). Command: python manage.py encrypt_sensitive_fields [--dry-run] encrypts older rows.
+
+BATCH 61b
+  employees/update/ NEW {employee_id, remove_profile_photo: true} (perm employee.update): removes the employee photo
+  and deletes the file. Unlike photo/reset/, the employee does NOT get the one-time "add my photo" again (use
+  photo/reset/ for that). A new profile_photo file in the same request wins.
+  employees/photo/reset/: now also deletes the old photo file from storage.
+  Changing personal_email (which is the login email) disconnects the person's Google sign-in; they reconnect with
+  "Continue with Google" using the new email.

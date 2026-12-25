@@ -1,69 +1,30 @@
-BATCH 61 — FRONTEND CHANGES (authenticator app, recovery codes, "Continue with Google", sign-up with Google,
-2-step reset, 2-step admin rule, code email failure)
-Additive. No URL or field removed. Old login screens keep working (email codes as before).
-
-Frontend setup (no secrets in any frontend; client IDs are public):
-- React web: env VITE_GOOGLE_CLIENT_ID=216154206099-63eocv3uv5q1av0268e40ajf0fumrf02.apps.googleusercontent.com
-  (web client), package @react-oauth/google (or https://accounts.google.com/gsi/client). Button "credential" =
-  id_token. Add every site URL (+ localhost dev port) to the web client's Authorized JavaScript origins.
-- Flutter (google_sign_in): serverClientId = the WEB client ID on Android and iOS. iOS Info.plist: GIDClientID =
-  iOS client ID, GIDServerClientID = web client ID, URL scheme = reversed iOS client ID. Android: SHA-1 of debug,
-  release and Play app-signing keys on the Android client. Flutter web: <meta name="google-signin-client_id"
-  content="<web client id>"> and the package's Google button.
-- QR: qr_flutter (Flutter) / qrcode.react (React) to show otpauth_uri.
+BATCH 61b — FRONTEND CHANGES (remove profile picture / employee photo, Google link after an email change)
+Additive. No URL or field removed.
 
 ================================================================================
-1. EMPLOYEE APP (#E) — same for the admin website and super admin console logins
+1. EMPLOYEE APP (#E) — same for every signed-in user (admin website, super admin console)
 ================================================================================
-- LOGIN:
-  * NEW "Continue with Google": accounts/login/google/ {id_token, trusted_device_token?} -> same answers as login/
-    (tokens, or the 2-step challenge). Errors in data.reason: NO_ACCOUNT (404: "Ask your company admin to add
-    you"), OTHER_GOOGLE_ACCOUNT, GOOGLE_OFF, GOOGLE_OFF_FOR_COMPANY (403), NOT_CONFIGURED (503), BAD_TOKEN /
-    WRONG_AUDIENCE / EMAIL_NOT_VERIFIED (401), LOCKED, INACTIVE, company not active.
-  * 2-step challenge NEW fields: channel EMAIL | APP, methods [..], email_sent (false -> show the message, keep
-    "Resend code"). sent_to only for EMAIL.
-  * Code screen: channel APP -> "Enter the code from your authenticator app". "Send code by email instead" when
-    methods has EMAIL -> login/resend-2fa/ {challenge_token, method: "EMAIL"}. "Use a recovery code" when methods
-    has RECOVERY -> login/verify-2fa/ {challenge_token, code, method: "RECOVERY"}. resend-2fa may answer 502 with
-    email_sent false.
-- SECURITY PAGE (security/my/ NEW: tier, method, app_allowed, email_allowed, app_configured, app_since,
-  recovery_codes_left, google_available, google_linked, has_password):
-  * Authenticator app (show when app_allowed): Set up -> security/my/app-2fa/setup/ {password} -> QR of
-    otpauth_uri + secret text; 6-digit box -> security/my/app-2fa/confirm/ {code} -> show recovery_codes (10)
-    ONCE with Copy / Download / "I saved them". Turn off -> security/my/app-2fa/disable/ {password, code}.
-    New recovery codes -> security/my/recovery-codes/ {password}.
-  * Google: linked / not linked. Remove -> security/my/google/unlink/ {password} (refused while has_password is
-    false: show "Set a password first" -> Forgot password flow).
-  * has_password false (signed up with Google): do not ask for the password in setup / new codes; offer "Set a
-    password".
-  * Small note from tier: ADMIN "Admin 2-step rule applies to you", EMPLOYEE "Employee rule".
+- My profile: NEW "Remove picture" -> accounts/my-profile/update/ {remove_profile_photo: true} (JSON is fine).
+  Answer data.profile_photo becomes null. Sending a new profile_photo file in the same request replaces instead.
+- Security page: after a login email change, google_linked becomes false (the person got an email). Show
+  "Connect Google" -> the normal "Continue with Google" with the new email links it again.
+- The employee's own face photo (attendance) still cannot be removed by the employee (HR only).
 
 ================================================================================
 2. ADMIN WEBSITE (#A)
 ================================================================================
-- Security settings (accounts/security/settings/) NEW switches: allow_email_2fa, allow_app_2fa (at least one on:
-  400 otherwise), allow_google_login. Answer NEW google_available (false -> grey out the Google switch with "Not
-  set up on the server").
-- Note on the page: "Admin rule = owner, Admin role, or an access role with company settings, people, payroll,
-  payments or security permissions. Other access roles follow the employee rule."
-- Employee profile -> NEW "Reset 2-step sign-in": accounts/security/two-factor/reset/ {employee_id, allow_skip?}
-  (perm employee.update) with tick "Allow one sign-in without a code (24 hours)". Answer {devices_forgotten,
-  skip_until}. 403 for the company owner (super admin only).
+- Employee edit -> photo: NEW "Remove photo" -> employees/update/ {employee_id, remove_profile_photo: true}
+  (perm employee.update). The employee cannot add a new photo themselves after this (use the existing
+  "Reset photo" = employees/photo/reset/ when they should add it again). Confirm dialogs for both.
+- Changing the employee's personal_email (login email) disconnects their Google sign-in: optional hint under the
+  email field: "Google sign-in will need to be connected again with the new email."
 
 ================================================================================
 3. SUPER ADMIN (#SU)
 ================================================================================
-- Platform security (accounts/su/security/settings/) NEW: google_login_enabled, google_signup_enabled; answer
-  google_configured (false -> "GOOGLE_CLIENT_IDS is empty in the server .env").
-- Any login: "Reset 2-step sign-in" -> accounts/security/two-factor/reset/ {user_id, allow_skip?}.
-- Sign-ups list (subscriptions/su/signups/list/): Google sign-ups appear as DONE.
+- User edit: NEW "Remove picture" -> accounts/user/update/ {id, remove_profile_photo: true}.
 
 ================================================================================
-4. PUBLIC / KIOSK (#PUB) — marketing website
+4. PUBLIC / KIOSK (#PUB, #KIOSK)
 ================================================================================
-- subscriptions/public/plans/ NEW google_signup_open.
-- NEW "Sign up with Google": Google button -> id_token -> ask company name, mobile, terms tick ->
-  subscriptions/signup/google/ {id_token, organization_name, mobile, first_name?, last_name?, accept_terms: true}
-  -> 201 {access, refresh, user, organization, plan, has_password: false} (signed in; open the admin panel).
-  409 -> "This email already has an account: Sign in with Google". 400 errors per field.
-- "Login with Google" on the site (if used): accounts/login/google/.
+- No change.

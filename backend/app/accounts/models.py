@@ -33,6 +33,18 @@ class User(AbstractUser):
     def __str__(self):
         return self.username
 
+    def save(self, *args, **kwargs):
+        # Batch 61b: when the login email changes (own change, HR edit, approved change request, super admin),
+        # the linked Google account belonged to the old email: disconnect it at once.
+        fields = kwargs.get("update_fields")
+        old_email = None
+        if self.pk and (fields is None or "email" in fields):
+            old_email = type(self).objects.filter(pk=self.pk).values_list("email", flat=True).first()
+        super().save(*args, **kwargs)
+        if old_email and (old_email or "").strip().lower() != (self.email or "").strip().lower():
+            from .google_auth import email_changed
+            email_changed(self, old_email)
+
 
 # ---------- EMAIL OTP MODEL ----------
 class EmailOTP(models.Model):

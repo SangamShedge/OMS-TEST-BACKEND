@@ -967,3 +967,8 @@ BATCH 61 — GOOGLE SIGN-IN / SIGN-UP, AUTHENTICATOR APP, 2-STEP RESET
   security/two-factor/reset/ {user_id, allow_skip?}: any login (also company owners and super admins).
   Super admins can use the authenticator app like everyone (security/my/app-2fa/...).
   Beat (config/settings.py): "security-codes-cleanup" -> app.accounts.tasks.security_codes_cleanup_task, 03:25.
+
+BATCH 61b
+  accounts/user/update/ NEW {id, remove_profile_photo: true}: removes a login's profile picture (file deleted).
+  Any login email change disconnects that login's Google account (User.save) and emails the person; a link left
+  from an old email is also ignored and removed at the next Google sign-in, so it never blocks the new one.

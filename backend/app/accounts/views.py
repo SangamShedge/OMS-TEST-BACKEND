@@ -783,6 +783,26 @@ def _reporting_manager_block(request, organization, employee):
     return block
 
 
+def _remove_user_photo(request, user, old_path):
+    """Batch 61b: {remove_profile_photo: true} clears the login's profile picture and deletes the file.
+    A new file sent in the same request wins (this is not called then)."""
+    flag = request.data.get("remove_profile_photo")
+    if not (flag is True or str(flag).strip().lower() in ("1", "true", "yes")) or not old_path:
+        return False
+    user.profile_photo = None
+    user.save(update_fields=["profile_photo"])
+    transaction.on_commit(lambda: _quiet_delete(old_path))
+    return True
+
+
+def _quiet_delete(path):
+    """Delete a stored file; a storage error is logged, never shown to the person (the change is saved)."""
+    try:
+        delete_from_s3(path)
+    except Exception:                                          # noqa: BLE001 - delete_from_s3 logs it
+        pass
+
+
 class MyProfileUpdateAPIView(APIView):
     permission_classes = [IsAuthenticated]
 
@@ -853,6 +873,8 @@ class MyProfileUpdateAPIView(APIView):
                 and old_profile_photo != new_profile_photo_path
             ):
                 delete_from_s3(old_profile_photo)
+            elif not new_profile_photo_path:
+                _remove_user_photo(request, user, old_profile_photo)     # batch 61b: remove_profile_photo
 
             log_activity(
                 request=request,
@@ -1189,6 +1211,8 @@ class UserUpdateAPIView(APIView):
             # After successful DB save, delete old photo (if it exists and is different)
             if new_profile_photo_path and old_profile_photo and old_profile_photo != new_profile_photo_path:
                 delete_from_s3(old_profile_photo)
+            elif not new_profile_photo_path:
+                _remove_user_photo(request, user, old_profile_photo)     # batch 61b: remove_profile_photo
 
             # --- Audit Logging ---
             log_activity(

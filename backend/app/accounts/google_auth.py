@@ -89,6 +89,9 @@ def find_user(info):
     if user is None:
         return None, None
     other = SocialLogin.objects.filter(user=user, provider="GOOGLE").first()
+    if other and other.email.strip().lower() != user.email.strip().lower():
+        other.delete()                     # batch 61b: a link left from the login's old email never blocks
+        other = None
     if other and other.subject != info["sub"]:
         raise GoogleError("A different Google account is linked to this login. Sign in with that account or with "
                           "your password.", 403, "OTHER_GOOGLE_ACCOUNT")
@@ -105,3 +108,31 @@ def link(user, info, existing=None):
     existing.save(update_fields=["last_used_at", "email"])
     return existing
 
+
+def email_changed(user, old_email):
+    """Batch 61b: the login's email changed -> remove its Google link and tell the person (new email)."""
+    import logging as _logging
+    from django.db import transaction
+    from .models import SocialLogin
+    n = SocialLogin.objects.filter(user=user).delete()[0]
+    if not n or not user.email or user.email.endswith(".invalid"):
+        return n
+
+    def _tell():
+        try:
+            from common.emails import send_branded_email
+            from .security import user_org
+            send_branded_email(
+                to=user.email, subject="Google sign-in disconnected", template="email/security_notice.html",
+                organization=user_org(user), fail_silently=True,
+                context={"title": "Google sign-in disconnected", "name": user.first_name or "",
+                         "body": "Your login email was changed, so the Google account linked to your old email was "
+                                 "disconnected. To use Google again, choose \"Continue with Google\" with your new "
+                                 "email. Password sign-in is not affected."},
+                text="Your login email was changed, so Google sign-in was disconnected. Use \"Continue with Google\" "
+                     "with your new email to connect it again.")
+        except Exception:                                      # noqa: BLE001
+            _logging.getLogger(__name__).exception("Google disconnect notice failed")
+
+    transaction.on_commit(_tell)
+    return n

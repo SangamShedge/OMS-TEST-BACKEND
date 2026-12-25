@@ -122,3 +122,8 @@ BATCH 53
   Employee form: probation date is editable while confirmation_status is NOT_APPLICABLE; read-only otherwise
     (use Extend / Confirm on the Probation tab).
   "Not signed in yet" filter idea: bulk-resend-login/ {not_signed_in: true}.
+
+BATCH 61b
+  ADMIN employee edit: photo -> "Remove photo" (remove_profile_photo) next to "Reset photo (let the employee add it
+  again)" (photo/reset/). Confirm before both.
+  ALL APPS my profile: "Remove picture" -> accounts/my-profile/update/ {remove_profile_photo: true}.

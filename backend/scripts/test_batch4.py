@@ -115,7 +115,7 @@ def run():
         ("projects/list/", {}), ("projects/create/", {"project_name": "X"}),
         ("projects/team-allocation/list/", {}),
         ("payments/project/payment-list/", {}),
-        ("calendar/holidays/create/", {"name": "X", "date": "2026-12-25"}),
+        ("calendar/holidays/create/", {"name": "X", "date": "2031-12-25"}),
         ("calendar/weekly-offs/list/", {}),
     ]:
         s, _ = post(C["plain"], url, data)
@@ -141,7 +141,7 @@ def run():
     check("Payroll Manager: expenses/list", s == 200, s)
     s, _ = post(C["pay"], "vendors/list/")
     check("Payroll Manager: vendors/list", s == 200, s)
-    s, _ = post(C["hr"], "calendar/holidays/create/", {"name": "Christmas", "date": "2026-12-25"})
+    s, _ = post(C["hr"], "calendar/holidays/create/", {"name": "Christmas", "date": "2031-12-25"})
     check("HR Manager (calendar.manage) passes on holidays/create", s != 403, s)
     s, _ = post(C["hr"], "calendar/weekly-offs/list/")
     check("HR Manager weekly-offs/list", s == 200, s)

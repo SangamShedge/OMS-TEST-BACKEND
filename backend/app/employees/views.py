@@ -641,6 +641,14 @@ class EmployeeDetailAPIView(APIView):
 # =========================================================
 # UPDATE EMPLOYEE
 # =========================================================
+def _quiet_delete(path):
+    """Batch 61b: delete a stored photo; a storage error is logged, never fails the request (the change is saved)."""
+    try:
+        delete_from_s3(path)
+    except Exception:                                          # noqa: BLE001 - delete_from_s3 logs it
+        pass
+
+
 class EmployeeUpdateAPIView(APIView):
     permission_classes = [IsAuthenticated]
 
@@ -918,6 +926,16 @@ class EmployeeUpdateAPIView(APIView):
                 ]
             )
 
+            profile_photo_changed = True
+
+        elif employee.profile_photo and str(request.data.get("remove_profile_photo") or "").strip().lower() in (
+                "1", "true", "yes"):
+            # Batch 61b: remove the photo (no new file sent). Unlike photo/reset/, the employee does not get the
+            # one-time "set my own photo" again.
+            old_photo = employee.profile_photo.name
+            employee.profile_photo = None
+            employee.save(update_fields=["profile_photo", "updated_by", "updated_at"])
+            transaction.on_commit(lambda: _quiet_delete(old_photo))
             profile_photo_changed = True
 
         # -------------------------------------------------
@@ -2196,6 +2214,8 @@ class EmployeePhotoResetAPIView(_B45):
         employee.photo_self_set_at = None
         employee.updated_by = request.user
         employee.save(update_fields=["profile_photo", "photo_self_set_at", "updated_by", "updated_at"])
+        if old:                                                # batch 61b: the old file is deleted from storage
+            transaction.on_commit(lambda: _quiet_delete(old))
         self.audit(request, "UPDATE", "Employee", employee.id,
                    f"Photo of {employee.employee_code} reset; the employee may set it once again.",
                    old={"profile_photo": old}, new={"profile_photo": None})

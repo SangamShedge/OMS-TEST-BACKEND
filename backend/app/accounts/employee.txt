@@ -709,3 +709,10 @@ BATCH 61 — AUTHENTICATOR APP, RECOVERY CODES, GOOGLE SIGN-IN (also for admins 
   security/my/google/unlink/ {password}: refused while the login has no password (set one with Forgot password).
   Login with no password yet (signed up with Google): password fields are not asked for setup / new codes.
   Emails to the person: app on / off, 2-step reset.
+
+BATCH 61b
+  accounts/my-profile/update/ NEW {remove_profile_photo: true}: removes your login profile picture (the file is
+  deleted). A new profile_photo file in the same request wins (it replaces the old one instead).
+  Login email changed (by you, by HR, or by an approved change request): the linked Google account is disconnected
+  at once and you get an email. "Continue with Google" with the NEW email links it again straight away; the old
+  Google account can no longer sign in.
