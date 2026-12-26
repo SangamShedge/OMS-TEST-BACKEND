@@ -982,3 +982,17 @@ BATCH 62 — APP VERSION CONTROL
   Apps send headers X-App-Platform + X-App-Version on every call; below the minimum every API answers 426
   {reason UPDATE_REQUIRED, ...same fields}. No headers (web) = never blocked; unknown / inactive platform = never
   blocked.
+
+BATCH 64
+  Forgot password with an authenticator app. verify-otp/ (purpose FORGOT_PASSWORD) answer data NEW
+  second_step {required, methods [APP, RECOVERY], message}. required true -> forgot-password/ also needs
+  totp_code (6 digits from the app) or recovery_code. Missing -> 400 errors.totp_code + data.second_step.
+  Wrong -> 400 "Wrong code. N tries left." data.remaining_attempts; after 5 wrong codes the email code is
+  spent (start again). Users without an authenticator: unchanged. Unknown emails: same answers as before.
+  A used recovery code can't be used again.
+  Links in emails (set password, offer letter, pre-onboarding, careers / job / referral links, job page OG and
+  JSON-LD) use PUBLIC_BACKEND_URL from .env when set (e.g. https://connect.yourdomain.com); empty = the host the
+  request came to (as before). "Sign in" buttons still use FRONTEND_URL.
+  Companies created by super admin get the Self client too. One time on live after the migration:
+  python manage.py set_self_client (preview), then --apply. An existing client can be marked:
+  --org <id> --client <client_code> --apply.

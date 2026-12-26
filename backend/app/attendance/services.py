@@ -1771,6 +1771,14 @@ def apply_auto_absent(organization, employee, work_date, attendance_settings, re
 
 REGISTER_TOTAL_KEYS = ("PRESENT", "HALF_DAY", "ABSENT", "ON_LEAVE", "INCOMPLETE",
                        "PENDING_REVIEW", "WEEKLY_OFF", "HOLIDAY")
+# Batch 64: late / overtime for the range, at the end of each row (not in the day cells) and in "summary"
+REGISTER_TIME_KEYS = ("late_days", "late_minutes", "overtime_days", "overtime_minutes")
+
+
+def _with_times(totals):
+    from app.payroll.services.payslip import format_minutes
+    return {**totals, "late_time": format_minutes(totals.get("late_minutes", 0)),
+            "overtime_time": format_minutes(totals.get("overtime_minutes", 0))}
 
 
 def build_attendance_register(organization, employees, from_date, to_date):
@@ -1856,9 +1864,10 @@ def build_attendance_register(organization, employees, from_date, to_date):
         return timezone.localtime(value).strftime("%H:%M") if value else None
 
     rows = []
+    summary = {k: 0 for k in REGISTER_TOTAL_KEYS + REGISTER_TIME_KEYS}     # batch 64: everyone together
     for employee in employees:
         cells = {}
-        totals = {k: 0 for k in REGISTER_TOTAL_KEYS}
+        totals = {k: 0 for k in REGISTER_TOTAL_KEYS + REGISTER_TIME_KEYS}
         for day in days:
             key = str(day)
             shift = shift_on(employee.id, day)
@@ -1881,6 +1890,12 @@ def build_attendance_register(organization, employees, from_date, to_date):
                 cells[key] = cell
                 if record.status in totals:
                     totals[record.status] += 1
+                if record.late_minutes:                                  # batch 64
+                    totals["late_days"] += 1
+                    totals["late_minutes"] += record.late_minutes
+                if record.overtime_minutes:
+                    totals["overtime_days"] += 1
+                    totals["overtime_minutes"] += record.overtime_minutes
                 continue
             if employee.joining_date and day < employee.joining_date:
                 continue
@@ -1896,14 +1911,17 @@ def build_attendance_register(organization, employees, from_date, to_date):
             "name": " ".join(p for p in [employee.first_name, employee.last_name] if p),
             "department": employee.department_ref.name if getattr(employee, "department_ref_id", None) else None,
             "days": cells,
-            "totals": totals,
+            "totals": _with_times(totals),
         })
+        for k in summary:
+            summary[k] += totals[k]
 
     return {
         "from_date": str(from_date),
         "to_date": str(to_date),
         "dates": [str(d) for d in days],
         "employees": rows,
+        "summary": {**_with_times(summary), "employees": len(rows)},     # batch 64: footer row
         "holidays": [
             {"date": str(h.date), "name": h.name, "pay_type": h.pay_type, "is_optional": h.is_optional,
              "branch_ids": [b.id for b in h.branches.all()]}
@@ -1943,9 +1961,14 @@ def register_to_report(register, filters=None):
         columns.append({"key": d, "label": day.strftime("%d %a"), "type": "text"})
     for status, code in REGISTER_CODES.items():
         columns.append({"key": f"total_{code}", "label": code, "type": "number"})
+    time_cols = (("late_days", "Late days"), ("late_minutes", "Late (min)"),       # batch 64
+                 ("overtime_days", "OT days"), ("overtime_minutes", "OT (min)"))
+    for key, label in time_cols:
+        columns.append({"key": key, "label": label, "type": "number"})
 
     rows = []
     totals = {f"total_{code}": 0 for code in REGISTER_CODES.values()}
+    totals.update({key: 0 for key, _l in time_cols})
     for emp in register["employees"]:
         row = {"employee_code": emp["employee_code"], "name": emp["name"], "department": emp["department"]}
         for d in register["dates"]:
@@ -1961,6 +1984,10 @@ def register_to_report(register, filters=None):
             value = emp["totals"].get(status, 0)
             row[f"total_{code}"] = value
             totals[f"total_{code}"] += value
+        for key, _l in time_cols:
+            value = emp["totals"].get(key, 0)
+            row[key] = value
+            totals[key] += value
         rows.append(row)
 
     return {

@@ -107,3 +107,7 @@ BATCH 62
   version) on every request. On start call app-version/check/: OPTIONAL -> "Update available" dialog (Later /
   Update -> store_url); REQUIRED or any 426 -> blocking screen with message + Update button only.
   Super admin: "App versions" page — one row per platform: latest, minimum, store link, messages, active.
+
+BATCH 64
+  Forgot password screen: email -> email code -> if data.second_step.required show "Code from your authenticator
+  app" (6 digits) with a link "Use a recovery code instead" -> new password. Send the code with the new password.

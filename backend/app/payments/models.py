@@ -126,6 +126,8 @@ class ProjectPaymentTransaction(models.Model):
     gateway_order_id = models.CharField(max_length=150, null=True, blank=True)
     status = models.CharField(max_length=20, choices=STATUS_CHOICES, default="SUCCESS", db_index=True)
     notes = models.TextField(null=True, blank=True)
+    # Batch 64: one "receive payment" split over several installments shares this receipt number
+    receipt_group = models.CharField(max_length=32, blank=True, default="", db_index=True)
 
     received_by = models.ForeignKey(
         settings.AUTH_USER_MODEL, on_delete=models.SET_NULL,
@@ -170,3 +172,46 @@ class ProjectPaymentDocument(models.Model):
 
     def __str__(self):
         return f"{self.payment.project.project_name} - {self.title or 'Payment Document'}"
+
+
+# =========================================================
+# BATCH 64: AUTOMATIC CLIENT PAYMENT REMINDERS
+# =========================================================
+class PaymentReminderSettings(models.Model):
+    """One per company. Off by default. Projects can be switched off one by one (Project.payment_reminders)."""
+    organization = models.OneToOneField("accounts.Organization", on_delete=models.CASCADE,
+                                        related_name="payment_reminder_settings")
+    auto_reminders = models.BooleanField(default=False)
+    days_before = models.PositiveSmallIntegerField(default=3)          # 0 = no "coming up" reminder
+    on_due_date = models.BooleanField(default=True)
+    overdue_every_days = models.PositiveSmallIntegerField(default=7)   # 0 = no overdue reminders
+    include_transaction_history = models.BooleanField(default=False)
+    updated_by = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, blank=True,
+                                   related_name="+")
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        db_table = "payment_reminder_settings"
+
+
+class PaymentReminderLog(models.Model):
+    TRIGGER_CHOICES = [("BEFORE_DUE", "Before due date"), ("DUE_TODAY", "Due today"),
+                       ("OVERDUE", "Overdue"), ("MANUAL", "Sent by hand")]
+    STATUS_CHOICES = [("SENT", "Sent"), ("FAILED", "Failed"), ("SKIPPED", "Skipped")]
+
+    organization = models.ForeignKey("accounts.Organization", on_delete=models.CASCADE,
+                                     related_name="payment_reminder_logs", db_index=True)
+    project = models.ForeignKey(Project, on_delete=models.CASCADE, related_name="payment_reminder_logs")
+    payment = models.ForeignKey(ProjectPayment, on_delete=models.SET_NULL, null=True, blank=True,
+                                related_name="reminder_logs")
+    trigger = models.CharField(max_length=20, choices=TRIGGER_CHOICES)
+    run_date = models.DateField(db_index=True)
+    email = models.CharField(max_length=254, blank=True, default="")
+    status = models.CharField(max_length=10, choices=STATUS_CHOICES)
+    reason = models.TextField(blank=True, default="")
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        db_table = "payment_reminder_logs"
+        ordering = ["-created_at"]
+        indexes = [models.Index(fields=["project", "run_date"])]

@@ -1018,6 +1018,12 @@ class ProjectPaymentReminderAPIView(RequiredPermsMixin, APIView):
                 status=status.HTTP_500_INTERNAL_SERVER_ERROR,
             )
 
+        try:                                                    # batch 64: reminder log
+            from .plans import log_manual
+            log_manual(list(projects.select_related("client", "organization")), result, request.user)
+        except Exception:
+            pass
+
         if result["total_emails_sent"] == 0 and result["total_clients"] > 0:
             # Nothing to send because of the data (no email, no payment rows)
             # -> 400; the mail server failed for at least one client -> 502.
@@ -1149,3 +1155,219 @@ class ProjectInvoicePDFAPIView(RequiredPermsMixin, APIView):
         response = HttpResponse(pdf_file, content_type="application/pdf")
         response["Content-Disposition"] = f'attachment; filename="{invoice_number}.pdf"'
         return response
+
+
+
+# =========================================================
+# BATCH 64: PAYMENT PLAN / RECEIVE PAYMENT / AUTOMATIC REMINDERS
+# =========================================================
+def _b64_ok(message, data=None, http=status.HTTP_200_OK):
+    return Response({"status": True, "message": message, "data": data}, status=http)
+
+
+def _b64_fail(message, errors=None, http=status.HTTP_400_BAD_REQUEST, data=None):
+    body = {"status": False, "message": message, "data": data}
+    if errors:
+        body["errors"] = errors
+    return Response(body, status=http)
+
+
+def _b64_yes(v):
+    return str(v).strip().lower() in ("1", "true", "yes", "on")
+
+
+def _b64_project(request, organization, lock=False):
+    pid = request.data.get("project") or request.data.get("project_id")
+    if not pid:
+        return None, _b64_fail("project is required.", {"project": ["Required."]})
+    qs = Project.objects.filter(id=pid, organization=organization, is_active=True).select_related("client")
+    p = (qs.select_for_update() if lock else qs).first()
+    if p is None:
+        return None, _b64_fail("Project not found.", http=status.HTTP_404_NOT_FOUND)
+    return p, None
+
+
+class ProjectPaymentPlanAPIView(RequiredPermsMixin, APIView):
+    """Advance + every installment at once. Their sum = project total cost (rounding on the last one).
+    Re-plan: rows with money received stay, rows with nothing received are cancelled and replaced.
+    preview=true changes nothing."""
+    required_perms = ("payment.manage",)
+    permission_classes = [IsAuthenticated]
+
+    def post(self, request):
+        from .plans import PlanError, apply_plan, build_plan, public_plan, row
+        organization, error_response = get_user_organization(request)
+        if error_response:
+            return error_response
+        preview = _b64_yes(request.data.get("preview"))
+        with transaction.atomic():
+            project, err = _b64_project(request, organization, lock=not preview)
+            if err:
+                return err
+            try:
+                plan = build_plan(project, request.data)
+            except PlanError as exc:
+                return _b64_fail(exc.message, exc.errors)
+            if preview:
+                return _b64_ok("Preview of the payment plan. Nothing saved yet.", {**public_plan(plan), "preview": True})
+            made = apply_plan(project, plan, request.user)
+            log_activity(request=request, action="UPDATE", module="PROJECT_PAYMENT", object_type="Project",
+                         object_id=project.id,
+                         description=(f"Payment plan set for project {project.project_name}: {len(made)} new, "
+                                      f"{len(plan['_cancel'])} cancelled, {len(plan['kept'])} kept."),
+                         new_data=public_plan(plan))
+        return _b64_ok("Payment plan saved.", {**public_plan(plan), "preview": False,
+                                               "created": [row(p) for p in made]})
+
+
+class ProjectReceivePaymentAPIView(RequiredPermsMixin, APIView):
+    """Any amount, applied oldest first (advance, then by due date). Same method fields as transaction/create/.
+    More than the project's outstanding is refused. preview=true shows the split only."""
+    required_perms = ("payment.manage",)
+    permission_classes = [IsAuthenticated]
+
+    def post(self, request):
+        from .plans import PlanError, allocation, money, new_receipt, project_outstanding, title_of
+        organization, error_response = get_user_organization(request)
+        if error_response:
+            return error_response
+        preview = _b64_yes(request.data.get("preview"))
+        try:
+            amount = money(request.data.get("amount"), "amount")
+        except PlanError as exc:
+            return _b64_fail(exc.message, exc.errors)
+        if amount <= Decimal("0"):
+            return _b64_fail("Amount must be more than 0.", {"amount": ["More than 0."]})
+        base = {k: request.data.get(k) for k in (
+            "payment_method", "transaction_date", "reference_number", "utr_number", "bank_name", "cheque_number",
+            "cheque_date", "gateway_transaction_id", "gateway_order_id", "notes") if request.data.get(k) not in (None, "")}
+        with transaction.atomic():
+            project, err = _b64_project(request, organization, lock=not preview)
+            if err:
+                return err
+            try:
+                parts, total_out = allocation(project, amount, lock=not preview)
+            except PlanError as exc:
+                return _b64_fail(exc.message, exc.errors)
+            split = [{"payment_id": p.id, "title": title_of(p), "due_date": str(p.due_date) if p.due_date else None,
+                      "outstanding_before": str(out), "amount_applied": str(part)} for p, part, out in parts]
+            if preview:
+                return _b64_ok("Preview: how this amount will be applied. Nothing saved yet.", {
+                    "amount": str(amount), "project_outstanding": str(total_out),
+                    "outstanding_after": str(total_out - amount), "split": split, "preview": True})
+            receipt = new_receipt()
+            for (p, part, _out), info in zip(parts, split):
+                ser = ProjectPaymentTransactionCreateSerializer(data={**base, "amount": str(part)},
+                                                                context={"payment": p})
+                if not ser.is_valid():
+                    transaction.set_rollback(True)
+                    return _b64_fail("Validation failed.", ser.errors)
+                ser.save(payment=p, received_by=request.user, receipt_group=receipt)
+                p = recalculate_project_payment(p)
+                p.updated_by = request.user
+                p.save(update_fields=["updated_by", "updated_at"])
+                info.update({"status_after": p.status, "outstanding_after": str(p.outstanding_amount)})
+            left = project_outstanding(project)
+            log_activity(request=request, action="CREATE", module="PROJECT_PAYMENT", object_type="Project",
+                         object_id=project.id,
+                         description=f"Payment {amount} received for project {project.project_name} ({receipt}).",
+                         new_data={"receipt": receipt, "amount": str(amount), "split": split})
+        return _b64_ok(f"Payment of {amount} recorded across {len(split)} installment(s).", {
+            "receipt": receipt, "amount": str(amount), "split": split,
+            "project_outstanding": str(left), "preview": False})
+
+
+class PaymentReminderSettingsAPIView(RequiredPermsMixin, APIView):
+    """Get (no fields) or change the company's automatic client payment reminder settings."""
+    required_perms = ("payment.manage",)
+    permission_classes = [IsAuthenticated]
+    FIELDS = ("auto_reminders", "days_before", "on_due_date", "overdue_every_days", "include_transaction_history")
+
+    def post(self, request):
+        from .plans import reminder_settings
+        organization, error_response = get_user_organization(request)
+        if error_response:
+            return error_response
+        st = reminder_settings(organization)
+        changed = []
+        for f in self.FIELDS:
+            if f not in request.data:
+                continue
+            v = request.data.get(f)
+            if f in ("days_before", "overdue_every_days"):
+                try:
+                    v = int(v)
+                except (TypeError, ValueError):
+                    return _b64_fail(f"{f} must be a whole number.", {f: ["Whole number."]})
+                if v < 0 or v > 60:
+                    return _b64_fail(f"{f} must be between 0 and 60.", {f: ["0 to 60."]})
+            else:
+                v = _b64_yes(v)
+            setattr(st, f, v)
+            changed.append(f)
+        if changed:
+            st.updated_by = request.user
+            st.save()
+            log_activity(request=request, action="UPDATE", module="PROJECT_PAYMENT",
+                         object_type="PaymentReminderSettings", object_id=st.id,
+                         description="Payment reminder settings changed: " + ", ".join(changed) + ".")
+        data = {f: getattr(st, f) for f in self.FIELDS}
+        data["how_it_works"] = (
+            "Once a day an email goes to the client of each project with money due: "
+            f"{st.days_before} day(s) before a due date" if st.days_before else "Once a day an email goes to the client: ")
+        data["how_it_works"] += (", on the due date" if st.on_due_date else "") + (
+            f", and every {st.overdue_every_days} day(s) while overdue." if st.overdue_every_days else ".")
+        data["how_it_works"] += " In-house (Self client) projects, projects switched off and clients without email are skipped."
+        return _b64_ok("Settings saved." if changed else "Payment reminder settings.", data)
+
+
+class ProjectPaymentRemindersSwitchAPIView(RequiredPermsMixin, APIView):
+    """{project, enabled} turns automatic reminders off / on for one project. Without enabled: shows it."""
+    required_perms = ("payment.manage",)
+    permission_classes = [IsAuthenticated]
+
+    def post(self, request):
+        organization, error_response = get_user_organization(request)
+        if error_response:
+            return error_response
+        project, err = _b64_project(request, organization)
+        if err:
+            return err
+        if "enabled" in request.data:
+            project.payment_reminders = _b64_yes(request.data.get("enabled"))
+            project.save(update_fields=["payment_reminders", "updated_at"])
+            log_activity(request=request, action="UPDATE", module="PROJECT_PAYMENT", object_type="Project",
+                         object_id=project.id,
+                         description=(f"Automatic payment reminders turned {'on' if project.payment_reminders else 'off'}"
+                                      f" for project {project.project_name}."))
+        is_self = bool(project.client_id and getattr(project.client, "is_self", False))
+        return _b64_ok("Saved." if "enabled" in request.data else "Reminder switch.", {
+            "project_id": project.id, "enabled": project.payment_reminders, "is_self_client": is_self,
+            "note": "In-house project: reminders are never sent." if is_self else None})
+
+
+class PaymentReminderLogAPIView(RequiredPermsMixin, APIView):
+    """Reminders sent / failed / skipped, newest first. Filters: project, status, trigger."""
+    required_perms = ("payment.manage",)
+    permission_classes = [IsAuthenticated]
+
+    def post(self, request):
+        from .models import PaymentReminderLog
+        organization, error_response = get_user_organization(request)
+        if error_response:
+            return error_response
+        qs = PaymentReminderLog.objects.filter(organization=organization).select_related("project", "payment")
+        if request.data.get("project"):
+            qs = qs.filter(project_id=request.data.get("project"))
+        for f in ("status", "trigger"):
+            if request.data.get(f):
+                qs = qs.filter(**{f: str(request.data.get(f)).upper()})
+        rows, meta = page_or_cap(request, qs)
+        out = [{"id": r.id, "project_id": r.project_id, "project_name": r.project.project_name,
+                "payment_id": r.payment_id, "payment_title": (r.payment.title or None) if r.payment_id else None,
+                "trigger": r.trigger, "run_date": str(r.run_date), "email": r.email, "status": r.status,
+                "reason": r.reason, "created_at": r.created_at} for r in rows]
+        resp = _b64_ok("Payment reminder log.", out)
+        if meta:
+            resp.data["pagination"] = meta
+        return resp

@@ -30,3 +30,7 @@ ACCESS (batch 4)
 BATCH 53
   Project team: "Add people" with a multi-select (team-allocation/bulk-create/); show the result rows
   (added / already on the team / error).
+
+BATCH 64
+  Project form: client optional (placeholder "Your company (in-house)"). Payments tab: "Automatic reminders"
+  switch (payments/project/reminders-switch/), hidden for Self client projects.

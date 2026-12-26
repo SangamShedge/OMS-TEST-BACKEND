@@ -402,6 +402,12 @@ class ClientDeactivateAPIView(RequiredPermsMixin, APIView):
                 status=status.HTTP_404_NOT_FOUND,
             )
 
+        if client.is_self:                                   # batch 64
+            return Response(
+                {"status": False, "message": "The Self client (your own company) can't be deactivated."},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
         old_data = {"is_active": client.is_active}
 
         client.is_active = False

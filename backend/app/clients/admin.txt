@@ -455,3 +455,9 @@ The organization owner has every code. Codes come from the caller's access role.
 BATCH 53
   Fix: the update endpoint accepts JSON as well as multipart. The list of document / attachment ids to remove
   can be a JSON list, a comma-separated text, or repeated form keys (JSON used to give a server error).
+
+BATCH 64
+  Self client: every company has one client marked is_self (code SELF, named "Self", company name = your
+  company) for in-house projects. list/ and detail/ NEW is_self. deactivate/ refuses it (400). It can be edited.
+  Payment reminders (by hand or automatic) are never sent for it; the receivables report leaves it out unless
+  you filter by that client. New companies get it automatically; existing ones: set_self_client command.

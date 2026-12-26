@@ -21,3 +21,6 @@ Cost and internal notes are not included.
 
 Notification: ASSET_ASSIGNED when something is issued to you
 (reference_type "asset", reference_id = asset id).
+
+BATCH 64
+  No change (asset documents are for asset managers).

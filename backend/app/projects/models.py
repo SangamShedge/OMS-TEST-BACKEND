@@ -35,6 +35,7 @@ class Project(models.Model):
     priority = models.CharField(max_length=20, choices=PRIORITY_CHOICES, default="medium")
     status = models.CharField(max_length=20, choices=STATUS_CHOICES, default="new")
     total_cost = models.DecimalField(max_digits=15, decimal_places=2, default=0)
+    payment_reminders = models.BooleanField(default=True)   # batch 64: automatic client payment reminders
     live_url = models.URLField(max_length=500, blank=True, null=True)
     is_active = models.BooleanField(default=True, db_index=True)
 

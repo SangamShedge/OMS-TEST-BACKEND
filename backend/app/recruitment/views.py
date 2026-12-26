@@ -17,6 +17,7 @@ them or where they are an interviewer.
 """
 from common.pagination import page_or_cap
 
+from common.links import public_base, public_url  # batch 64
 import json
 
 from django.db.models import Count, Q
@@ -486,7 +487,7 @@ class ApplicantVerificationAPIView(ApplicantBaseAPIView):
                 offer_note=data.get("offer_note"),
                 complete=bool(self.parse_bool(data.get("complete"))),
                 # SEND emails the letter + link (again while SENT = resend).
-                public_base_url=request.build_absolute_uri("/").rstrip("/"),
+                public_base_url=public_base(request),
                 send_email=self.parse_bool(data.get("send_email")) is not False,
                 email_message=(data.get("email_message") or "").strip() or None,
             )
@@ -680,7 +681,7 @@ def _public_context(request, offer, **extra):
     context = offer_letter_context(offer)
     context.update({
         "state": offer_link_state(offer),
-        "letter_url": request.build_absolute_uri(f"/recruitment/offer/{offer.response_token}/letter/"),
+        "letter_url": public_url(f"/recruitment/offer/{offer.response_token}/letter/", request),
         **_op.theme(offer.applicant.organization),                # batch 62: brand colour
         **extra,
     })
@@ -759,7 +760,7 @@ class PreboardingSendAPIView(ApplicantBaseAPIView):
         if applicant is None:
             return self.fail("Applicant not found.", http_status=status.HTTP_404_NOT_FOUND)
         try:
-            url = _pb.send(applicant, request.build_absolute_uri("/").rstrip("/"), request.user)
+            url = _pb.send(applicant, public_base(request), request.user)
         except _pb.PreboardingError as exc:
             return self.fail(str(exc), exc.errors or None)
         except Exception as exc:                         # email server problems

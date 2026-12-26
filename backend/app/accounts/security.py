@@ -529,6 +529,20 @@ def recovery_left(user):
 
 
 # ---------------------------------------------------------------- batch 61: admin "reset 2-step"
+def has_app(user):
+    """Batch 64: the user has a confirmed authenticator app (forgot password then asks for it)."""
+    sec = UserSecurity.objects.filter(user=user).first()
+    return bool(sec and sec.totp_secret and sec.totp_confirmed_at)
+
+
+def reset_second_step(user):
+    """Batch 64: what forgot-password needs after the email code."""
+    if user is not None and has_app(user):
+        return {"required": True, "methods": ["APP", "RECOVERY"],
+                "message": "Enter the 6-digit code from your authenticator app, or one of your recovery codes."}
+    return {"required": False, "methods": []}
+
+
 def reset_two_factor(user, allow_skip=False):
     """Clear own choice + app setup + recovery codes, forget trusted devices; optional one sign-in without the
     code within 24 hours. Returns what was done."""

@@ -304,3 +304,9 @@ POST /reports/visitors/      perm: visitor.manage
   400 bad view / group_by / purpose.
 Deactivated assets and visits are excluded. The older list exports
 (visitors/visit/list/ and assets/asset/list/ with "format": "xlsx") still work.
+
+BATCH 64
+  Overtime next to late everywhere: dashboard my-today NEW overtime_minutes; my-month NEW overtime_days,
+  overtime_minutes; admin today counts NEW overtime (people with overtime today); 30-day attendance trend NEW
+  "Overtime" line. Attendance report (daily and summary): the OT column is always shown (it used to hide when
+  overtime pay was off). Receivables report leaves out Self client (in-house) projects unless filtered by it.

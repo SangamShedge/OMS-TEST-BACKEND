@@ -3646,6 +3646,11 @@ def late_summary(employee, organization, reference=None):
                      .order_by("work_date").values("work_date", "late_minutes", "status", "overtime_minutes"))
     out["late_minutes"] = sum(r["late_minutes"] or 0 for r in late_days)
     out["days"] = late_days
+    # batch 64: overtime always shown next to late (whole period so far, not only late days)
+    from django.db.models import Sum
+    out["overtime_minutes"] = AttendanceRecord.objects.filter(
+        organization=organization, employee=employee, work_date__range=(start, min(end, timezone.localdate())),
+    ).aggregate(t=Sum("overtime_minutes"))["t"] or 0
     cover_note = ""
     if ps is not None and (mode != "NONE" or covers):
         att = compute_attendance_counts(employee, organization, start, end, ps)

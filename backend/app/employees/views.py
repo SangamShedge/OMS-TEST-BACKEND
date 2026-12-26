@@ -30,6 +30,7 @@ from common.s3_utils import upload_to_s3, delete_from_s3
 from app.audit.services import log_activity
 from .services import create_employee_user, resolve_org_assignments, apply_org_assignments, close_open_assignments
 from common.permissions import OrgAPIView, require_perm, has_perm, resolve_scope
+from common.links import public_base, public_url  # batch 64
 
 
 
@@ -130,7 +131,7 @@ class EmployeeCreateAPIView(APIView):
 
         if create_user:
             try:
-                user, _generated_password = create_employee_user(employee, base_url=request.build_absolute_uri("/").rstrip("/"))
+                user, _generated_password = create_employee_user(employee, base_url=public_base(request))
 
                 # Assign the Employee role to the new user.
                 employee_role = Role.objects.filter(
@@ -347,7 +348,7 @@ class EmployeeUserCreateAPIView(APIView):
         membership = None
 
         try:
-            user, _generated_password = create_employee_user(employee, base_url=request.build_absolute_uri("/").rstrip("/"))
+            user, _generated_password = create_employee_user(employee, base_url=public_base(request))
 
             # Assign the Employee role to the new user.
             employee_role = Role.objects.filter(
@@ -2724,7 +2725,7 @@ class EmployeeResendLoginAPIView(APIView):
         if employee is None:
             return Response({"status": False, "message": "Employee not found."}, status=status.HTTP_404_NOT_FOUND)
         try:
-            resend_employee_login(employee, base_url=request.build_absolute_uri("/").rstrip("/"))
+            resend_employee_login(employee, base_url=public_base(request))
         except ValidationError as exc:
             transaction.set_rollback(True)
             return Response({"status": False, "message": "Could not resend.", "errors": exc.detail},
@@ -3008,7 +3009,7 @@ class EmployeeBulkCreateLoginsAPIView(_B45):
                 return self.fail("Validation failed.", errors)
             qs = qs.filter(id__in=ids).order_by("id")
         apply = self.parse_bool(request.data.get("apply"))
-        base = request.build_absolute_uri("/").rstrip("/")
+        base = public_base(request)
         rows = []
         with transaction.atomic():
             for emp in qs:
@@ -3060,7 +3061,7 @@ class EmployeeBulkResendLoginAPIView(_B45):
             if errors:
                 return self.fail("Validation failed.", errors)
             qs = qs.filter(id__in=ids)
-        base = request.build_absolute_uri("/").rstrip("/")
+        base = public_base(request)
         rows = []
         for emp in qs.order_by("id"):
             sid = transaction.savepoint()

@@ -110,3 +110,15 @@ BATCH 53
        -> {summary {ASSIGNED, ERROR}, rows [{item, asset_id, asset_code?, employee_id?, status, errors?}]}
   POST asset/bulk-return/ {asset_ids | employee_id (everything this person holds), returned_on?, condition?,
        note?, status_after? AVAILABLE}  perm asset.manage -> {summary {RETURNED, ERROR}, rows}
+
+BATCH 64
+  Asset documents (invoice, warranty, insurance, manual, other).
+  asset/document/upload/ (asset.manage) multipart {asset_id, file, title? (file name), doc_type INVOICE |
+  WARRANTY | INSURANCE | MANUAL | OTHER, expiry_date?, notes?}. pdf, images, doc/docx, xls/xlsx, txt; max 10 MB.
+  asset/document/list/ (asset.manage | asset.view) {asset_id} -> its documents; {} or {expiring_within_days (30)}
+  -> documents of all assets expiring within that many days (also already expired), soonest first.
+  asset/document/delete/ (asset.manage) {document_id} (file removed).
+  Each: {id, asset_id, title, doc_type, doc_type_label, file, expiry_date, expiry_status VALID | EXPIRING_SOON |
+  EXPIRED | null, days_left, notes, uploaded_by, created_at}. asset/detail/ NEW documents[].
+  Daily (assets.tasks.asset_document_expiry_task): asset.manage users notified 30 days before expiry (once per
+  expiry date; uploading with a new date reminds again).

@@ -687,3 +687,6 @@ BATCH 63
 
 BATCH 63c
   my-late/ also shows overtime_used_for_late and the message says how many late days / minutes overtime cancelled.
+
+BATCH 64
+  my-late/ always shows overtime_minutes next to late minutes.

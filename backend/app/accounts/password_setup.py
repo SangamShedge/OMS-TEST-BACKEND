@@ -30,9 +30,8 @@ def _hash(raw):
 
 
 def base_url(request=None):
-    if request is not None:
-        return request.build_absolute_uri("/").rstrip("/")
-    return (getattr(settings, "PUBLIC_BACKEND_URL", None) or "").rstrip("/")
+    from common.links import public_base   # batch 64: .env PUBLIC_BACKEND_URL first, then request host
+    return public_base(request)
 
 
 def issue(user, base=None):

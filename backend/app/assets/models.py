@@ -99,3 +99,29 @@ class AssetAssignment(models.Model):
 
     def __str__(self):
         return f"{self.asset.asset_code} -> {self.employee.employee_code}"
+
+
+class AssetDocument(models.Model):
+    """Batch 64: invoice, warranty card, insurance, manual ... of an asset. Optional expiry date: asset managers
+    get a reminder 30 days before (and on the day it expires, if not reminded yet)."""
+    TYPE_CHOICES = [("INVOICE", "Invoice"), ("WARRANTY", "Warranty"), ("INSURANCE", "Insurance"),
+                    ("MANUAL", "Manual"), ("OTHER", "Other")]
+
+    organization = models.ForeignKey("accounts.Organization", on_delete=models.CASCADE, related_name="asset_documents")
+    asset = models.ForeignKey(Asset, on_delete=models.CASCADE, related_name="documents")
+    title = models.CharField(max_length=200)
+    doc_type = models.CharField(max_length=20, choices=TYPE_CHOICES, default="OTHER", db_index=True)
+    file = models.FileField(upload_to="assets/documents/", max_length=500)
+    expiry_date = models.DateField(null=True, blank=True, db_index=True)
+    expiry_reminder_sent_for = models.DateField(null=True, blank=True)
+    notes = models.TextField(blank=True, default="")
+    uploaded_by = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, blank=True,
+                                    related_name="+")
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        db_table = "asset_documents"
+        ordering = ["-created_at"]
+
+    def __str__(self):
+        return f"{self.asset_id} - {self.title}"

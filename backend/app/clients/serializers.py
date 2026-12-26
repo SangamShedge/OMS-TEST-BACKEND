@@ -57,6 +57,7 @@ class ClientListSerializer(serializers.ModelSerializer):
             'notes',
             'documents',
             'is_active',
+            'is_self',
             'created_at',
         ]
 
@@ -84,6 +85,7 @@ class ClientDetailSerializer(serializers.ModelSerializer):
             'pincode',
             'notes',
             'is_active',
+            'is_self',
             'documents',
             'created_at',
             'updated_at',

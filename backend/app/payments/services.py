@@ -67,6 +67,19 @@ def send_project_payment_reminder_emails(projects, include_transaction_history=F
 
         branding = get_organization_branding(organization)
 
+        if getattr(client, "is_self", False):          # batch 64: own company, no reminders
+            failed_clients.append({
+                "organization_id": organization.id,
+                "organization_name": organization.organization_name,
+                "client_id": client.id,
+                "client_name": client.client_name,
+                "email": client.email,
+                "reason": "In-house project (Self client): no reminder is sent.",
+                "failure_type": "DATA",
+                "project_ids": [p.id for p in client_projects],
+            })
+            continue
+
         if not client.email:
             failed_clients.append({
                 "organization_id": organization.id,

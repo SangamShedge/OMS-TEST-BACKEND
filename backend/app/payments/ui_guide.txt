@@ -21,3 +21,10 @@ STATUS
 
 ACCESS (batch 4)
   - Payments menu: payment.manage.
+
+BATCH 64
+  Payments tab: "Set payment plan" dialog (advance + number of installments + first due date + every month /
+  quarter / week / N days, or edit rows) -> call with preview true, show the table (kept / cancelled / new),
+  then save. "Receive payment" dialog: amount + method fields -> preview split -> save; show the receipt number.
+  Settings > Payments: automatic reminders switch, days before, on due date, overdue every N days. Reminder log
+  table (date, project, trigger, email, status, reason).

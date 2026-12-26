@@ -150,3 +150,7 @@ BATCH 63
   page (face-index/): ready count, problem list (no face / several faces in photo -> "Change photo"), "Build now".
   Show the warning: "Employees should accept the biometric notice first."
   KIOSK APP: see backend/changes/kiosk_app_api.md (batch 63 section).
+
+BATCH 64
+  Register grid: after the status total columns add Late (days / time) and OT (days / time) from row totals; add a
+  footer row from summary. Day cells unchanged.

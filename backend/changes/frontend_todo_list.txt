@@ -532,14 +532,14 @@ BATCH 63b — FRONTEND CHANGES
 
 
 BATCH 63c — FRONTEND CHANGES (overtime cancels late: same day or whole pay period)
-    
+
     ================================================================================
     1. EMPLOYEE APP (#E)
     ================================================================================
     - attendance/my-late/: keep showing data.message (now also says how much overtime cancelled late). Optional new
       fields: late_ot_basis (SAME_DAY | PERIOD | null), overtime_used_for_late (minutes), late_minutes_after_overtime,
       overtime_minutes_paid, covered_by_overtime (dates, 4th-late rule).
-    
+
     ================================================================================
     2. ADMIN WEBSITE (#A)
     ================================================================================
@@ -548,6 +548,45 @@ BATCH 63c — FRONTEND CHANGES (overtime cancels late: same day or whole pay per
       "Overtime used to cancel late is not paid as overtime."
     - Payslip detail: breakdown.late_overtime_basis and late_overtime_adjusted_minutes ("40 overtime minutes used to
       cancel late"); late_rule.covered_by_overtime.
+
+    ================================================================================
+    3. SUPER ADMIN (#SU)
+    ================================================================================
+    - No change.
+
+    ================================================================================
+    4. PUBLIC / KIOSK
+    ================================================================================
+    - No change.
+
+
+BATCH 63d — FRONTEND CHANGES (org chart: who sees whom, filters)
+    Additive. One value change: org-chart/ "scope" is now all | COMPANY | BRANCH | DEPARTMENT | LINE_AND_PEERS | MY_LINE
+    (was all | team | self).
+    
+    ================================================================================
+    1. EMPLOYEE APP (#E)
+    ================================================================================
+    Required: none (same response shape, possibly many more people). Recommended:
+    - Big trees: load 2 levels (depth 2) and expand with employees/org-chart/children/ {employee_id} on "+N"
+      (has_more / direct_count). Views of 300 people or fewer already come fully opened.
+    - Cards of other people: mobile, personal_email, login_email, pending_requests, pending_total are missing and
+      can_open_profile is false -> hide those rows / the "Open profile" button.
+    - Centre on data.me when the chart opens.
+    - Optional caption from data.scope: COMPANY "Whole company", BRANCH "Your branch", DEPARTMENT "Your department",
+      LINE_AND_PEERS "Your line and peers", MY_LINE "Your reporting line".
+    - Optional search box -> org-chart/ {search}; nodes with in_filter false are context (dim them); data.matched =
+      number found.
+    
+    ================================================================================
+    2. ADMIN WEBSITE (#A)
+    ================================================================================
+    - Settings > Reporting managers (call it "Team & org chart"): NEW dropdown "Employees can see in the org chart"
+      -> approvals/manager-settings/ {org_chart_employee_view}; options from org_chart_employee_view_choices
+      (COMPANY default, BRANCH, DEPARTMENT, LINE_AND_PEERS, MY_LINE).
+    - Org chart page: NEW branch dropdown (branch_id), department dropdown (department_id), search box (search) sent
+      to employees/org-chart/ and org-chart/children/. Dim nodes with in_filter false; "No manager set" / "Reporting
+      loops" lists are filtered too.
     
     ================================================================================
     3. SUPER ADMIN (#SU)

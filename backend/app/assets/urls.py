@@ -14,6 +14,7 @@ from .views import (
     AssetReturnAPIView,
     AssetUpdateAPIView,
     MyAssetListAPIView,
+    AssetDocumentUploadAPIView, AssetDocumentListAPIView, AssetDocumentDeleteAPIView,  # batch 64
 )
 
 
@@ -42,4 +43,8 @@ urlpatterns = [
     path("asset/bulk-return/", AssetBulkReturnAPIView.as_view(), name="asset-bulk-return"),                    #A  perm: asset.manage  asset_ids | employee_id (batch 53)
     path("asset/deactivate/", AssetDeactivateAPIView.as_view(), name="asset-deactivate"),                      #A  perm: asset.manage
     path("asset/my-assets/", MyAssetListAPIView.as_view(), name="asset-my-assets"),                            #E  any employee
+    # batch 64: asset documents
+    path("asset/document/upload/", AssetDocumentUploadAPIView.as_view(), name="asset-document-upload"),        #A  perm: asset.manage  multipart asset_id, file, title?, doc_type, expiry_date?, notes?
+    path("asset/document/list/", AssetDocumentListAPIView.as_view(), name="asset-document-list"),              #A  perm: asset.manage, asset.view (any)  {asset_id} | {expiring_within_days?}
+    path("asset/document/delete/", AssetDocumentDeleteAPIView.as_view(), name="asset-document-delete"),        #A  perm: asset.manage  {document_id}
 ]

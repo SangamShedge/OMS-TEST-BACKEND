@@ -1072,3 +1072,12 @@ BATCH 63c
   e.g. "2 late days cancelled by this pay period's overtime (40 minutes)." / "40 minutes cancelled by that day's
   overtime. 80 late minutes will be deducted from your salary." With the whole-period basis the message also says
   later overtime in the pay period can still cancel late days.
+
+BATCH 64
+  register/list/ each employee's totals (end of the row, not in the day cells) NEW late_days, late_minutes,
+  overtime_days, overtime_minutes, late_time, overtime_time ("1 h 55 min") for the whole range asked.
+  NEW summary at the end of the answer: the same counts (PRESENT, HALF_DAY, ABSENT, ON_LEAVE, INCOMPLETE,
+  PENDING_REVIEW, WEEKLY_OFF, HOLIDAY, late_*, overtime_*) added up for everyone listed + employees.
+  register export: Late days, Late (min), OT days, OT (min) columns after the status totals, total row includes
+  them.
+  my-late/ always has overtime_minutes (the pay period so far), even with no late rule and the overtime switch off.

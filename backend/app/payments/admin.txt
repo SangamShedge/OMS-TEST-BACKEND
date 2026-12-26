@@ -847,3 +847,29 @@ The organization owner has every code. Codes come from the caller's access role.
 BATCH 53
   Fix: the update endpoint accepts JSON as well as multipart. The list of document / attachment ids to remove
   can be a JSON list, a comma-separated text, or repeated form keys (JSON used to give a server error).
+
+BATCH 64 (all perm payment.manage)
+  project/payment-plan/ {project, advance_amount?, advance_due_date?, then EITHER installment_count + first_due_date
+  + frequency MONTHLY | QUARTERLY | WEEKLY | DAYS (+ interval_days) + round_to 0.01 | 1 | 10 | 100 (default 1)
+  OR rows [{amount, due_date, title?}], title_prefix?, preview?}
+  Creates the advance and every installment at once. Kept rows + new rows = project total_cost exactly; the
+  rounding difference goes on the last installment. Re-plan: rows with money received (or a pending
+  transaction) stay; rows with nothing received are cancelled and replaced; numbering continues after the kept
+  ones. Answer {total_cost, kept_total, planned_total, kept[], cancel[], new[], created[] (saved only), preview}.
+  preview=true saves nothing. Errors: no total cost, rows not adding up, advance already received, amount too
+  small for that many installments.
+  project/receive-payment/ {project, amount, payment_method, transaction_date, utr_number / bank_name /
+  cheque_number / cheque_date / gateway_transaction_id / reference_number (same rules as transaction/create/),
+  notes?, preview?}: any amount, applied oldest first (advance, then by due date). More than the project's
+  outstanding is refused. One receipt number (receipt_group on each transaction, RCPT-yymmdd-XXXXXX).
+  Answer {receipt, amount, split [{payment_id, title, due_date, outstanding_before, amount_applied, status_after,
+  outstanding_after}], project_outstanding}.
+  Nightly (payments.tasks.payment_daily_task): unpaid rows past their due date -> OVERDUE, then reminders.
+  reminder-settings/ {} | {auto_reminders (false), days_before (3, 0 = off), on_due_date (true),
+  overdue_every_days (7, 0 = off), include_transaction_history (false)} -> settings + how_it_works.
+  Automatic reminders: one email per project per day to the client when any payment is due in days_before days,
+  due today, or overdue by a multiple of overdue_every_days. Skipped: settings off, project switched off, Self
+  client, client without email (logged SKIPPED).
+  project/reminders-switch/ {project, enabled?} -> {project_id, enabled, is_self_client, note}.
+  reminder-log/ {project?, status SENT | FAILED | SKIPPED?, trigger BEFORE_DUE | DUE_TODAY | OVERDUE | MANUAL?,
+  page?}. payment-reminder/ (by hand) is logged too (MANUAL) and skips the Self client.

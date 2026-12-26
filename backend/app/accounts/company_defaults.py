@@ -50,6 +50,8 @@ def _settings_makers():
     from app.worklog.models import WorkLogSettings
     from app.worklog.services import get_settings as worklog_settings
     from common.permissions import reporting_manager_settings
+    from app.payments.models import PaymentReminderSettings
+    from app.payments.plans import reminder_settings as payment_reminder_settings
 
     return [
         ("Attendance settings", AttendanceSettings, get_attendance_settings),
@@ -66,6 +68,7 @@ def _settings_makers():
         ("Engagement settings", EngagementSettings, engagement_settings),
         ("Referral settings", ReferralSettings, referral_settings),
         ("Direct pay settings", DirectPaySettings, ensure_direct_pay_settings),
+        ("Payment reminder settings", PaymentReminderSettings, payment_reminder_settings),   # batch 64
     ]
 
 
@@ -191,6 +194,9 @@ def apply_company_defaults(organization, user=None, starter_data=False, apply=Tr
     """{"settings": [...], "starter_data": [...] | None, "applied": bool}. apply=False changes nothing."""
     with transaction.atomic():
         settings_added = ensure_company_settings(organization)
+        from app.clients.services import ensure_self_client      # batch 64
+        if ensure_self_client(organization, user)[1]:
+            settings_added.append("Self client")
         starter = add_starter_data(organization, user) if starter_data else None
         if not apply:
             transaction.set_rollback(True)

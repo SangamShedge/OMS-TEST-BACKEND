@@ -23,6 +23,7 @@ from common.services import get_user_organization
 
 from . import services as svc
 from .models import ImportJob
+from common.links import public_base, public_url  # batch 64
 
 logger = logging.getLogger(__name__)
 XLSX = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
@@ -111,7 +112,7 @@ class ConfirmAPIView(ImportBase):
         if job.valid_rows == 0:
             return self.fail("No row is ready to import. Fix the file and upload it again.")
         job.status, job.confirmed_by = "QUEUED", request.user
-        job.options = {**(job.options or {}), "base_url": request.build_absolute_uri("/").rstrip("/")}
+        job.options = {**(job.options or {}), "base_url": public_base(request)}
         job.save(update_fields=["status", "confirmed_by", "options"])
         _start(job.id)
         try:

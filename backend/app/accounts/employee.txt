@@ -720,3 +720,7 @@ BATCH 61b
 BATCH 62
   my-profile NEW legal: documents waiting for my acceptance (see subscriptions). Apps send X-App-Platform /
   X-App-Version; 426 = update the app.
+
+BATCH 64
+  Forgot password: after the email code, verify-otp/ answers data.second_step {required, methods, message}.
+  When required (authenticator app on) send totp_code or recovery_code with forgot-password/.

@@ -21,6 +21,7 @@ from common.services import get_user_organization
 from . import services as svc
 from .models import PlatformSubscriptionSettings, Plan, Subscription, SubscriptionEvent, SubscriptionOverride
 from .modules import CORE_AREAS, LABELS, MODULE_CODES, MODULES
+from common.links import public_base, public_url  # batch 64
 
 ADMIN_PERM = "settings.manage"
 
@@ -1742,7 +1743,7 @@ class SuLeadApproveAPIView(_LeadBase):
         try:
             org = leads.approve(lead, request.user, plan, trial_days=int(td), period_end=self.date(request, "period_end"),
                                 organization_name=request.data.get("organization_name"),
-                                base_url=request.build_absolute_uri("/").rstrip("/"))
+                                base_url=public_base(request))
         except svc.SubscriptionError as exc:
             return self.err(exc)
         _audit(request, "CREATE", "Organization", org.id, f"Company created from demo request {lead.id}.", org=org)

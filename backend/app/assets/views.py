@@ -89,9 +89,11 @@ class AssetBaseAPIView(RequiredPermsMixin, OrgAPIView):
     def detail_data(self, asset):
         asset = Asset.objects.select_related(*ASSET_RELATED).get(pk=asset.pk)
         history = asset.assignments.select_related("employee", "assigned_by", "returned_by", "asset")
+        from .documents import doc_data        # batch 64
         return {
             "asset": AssetDetailSerializer(asset).data,
             "assignments": AssetAssignmentSerializer(history, many=True).data,
+            "documents": [doc_data(d) for d in asset.documents.select_related("uploaded_by")],
         }
 
 
@@ -719,3 +721,104 @@ class AssetBulkReturnAPIView(AssetBaseAPIView):
             rows.append({"asset_id": aid, "asset_code": asset.asset_code, "status": "RETURNED"})
         summary = {k: sum(1 for r in rows if r["status"] == k) for k in ("RETURNED", "ERROR")}
         return self.ok(f"{summary['RETURNED']} assets returned.", {"summary": summary, "rows": rows})
+
+
+
+# =========================================================
+# BATCH 64: ASSET DOCUMENTS
+# =========================================================
+class AssetDocumentUploadAPIView(AssetBaseAPIView):
+    """multipart: asset_id, file, title?, doc_type (INVOICE|WARRANTY|INSURANCE|MANUAL|OTHER), expiry_date?, notes?"""
+    required_perms = ("asset.manage",)
+
+    def post(self, request):
+        from datetime import date as _date
+        from common.s3_utils import upload_to_s3
+        from .documents import TYPES, doc_data, file_error
+        from .models import AssetDocument
+        organization, err = self.get_org(request)
+        if err:
+            return err
+        asset, err = self.get_asset(request, organization)
+        if err:
+            return err
+        f = request.FILES.get("file")
+        msg = file_error(f)
+        if msg:
+            return self.fail(msg, {"file": [msg]})
+        doc_type = str(request.data.get("doc_type") or "OTHER").upper()
+        if doc_type not in TYPES:
+            return self.fail("Validation failed.", {"doc_type": [", ".join(TYPES)]})
+        expiry = request.data.get("expiry_date") or None
+        if expiry:
+            try:
+                expiry = _date.fromisoformat(str(expiry)[:10])
+            except ValueError:
+                return self.fail("Validation failed.", {"expiry_date": ["Use YYYY-MM-DD."]})
+        title = (str(request.data.get("title") or "").strip() or f.name)[:200]
+        path = upload_to_s3(file=f, folder=f"assets/documents/{organization.id}")
+        doc = AssetDocument.objects.create(organization=organization, asset=asset, title=title, doc_type=doc_type,
+                                           file=path, expiry_date=expiry,
+                                           notes=str(request.data.get("notes") or "")[:2000],
+                                           uploaded_by=request.user)
+        log_activity(request=request, action="CREATE", module="ASSET", object_type="AssetDocument", object_id=doc.id,
+                     description=f"Document '{title}' added to asset {asset.asset_code}.")
+        return self.ok("Document uploaded.", doc_data(doc), http_status=status.HTTP_201_CREATED)
+
+
+class AssetDocumentListAPIView(AssetBaseAPIView):
+    """{asset_id} -> its documents. Without asset_id: {expiring_within_days?} documents of all assets expiring soon."""
+    required_perms = VIEW_CODES
+
+    def post(self, request):
+        from .documents import doc_data
+        from .models import AssetDocument
+        organization, err = self.get_org(request)
+        if err:
+            return err
+        qs = AssetDocument.objects.filter(organization=organization, asset__is_active=True).select_related(
+            "uploaded_by", "asset")
+        if request.data.get("asset_id"):
+            asset, err = self.get_asset(request, organization)
+            if err:
+                return err
+            qs = qs.filter(asset=asset)
+        else:
+            try:
+                within = int(request.data.get("expiring_within_days") or 30)
+            except (TypeError, ValueError):
+                within = 30
+            qs = qs.filter(expiry_date__isnull=False,
+                           expiry_date__lte=timezone.localdate() + timedelta(days=max(within, 0))).order_by("expiry_date")
+        rows = []
+        for d in qs[:500]:
+            r = doc_data(d)
+            r.update({"asset_code": d.asset.asset_code, "asset_name": d.asset.name})
+            rows.append(r)
+        return self.ok("Asset documents.", rows)
+
+
+class AssetDocumentDeleteAPIView(AssetBaseAPIView):
+    """{document_id}"""
+    required_perms = ("asset.manage",)
+
+    def post(self, request):
+        from common.s3_utils import delete_from_s3
+        from .models import AssetDocument
+        organization, err = self.get_org(request)
+        if err:
+            return err
+        doc = AssetDocument.objects.filter(pk=request.data.get("document_id") or 0,
+                                           organization=organization).select_related("asset").first()
+        if doc is None:
+            return self.fail("Document not found.", http_status=status.HTTP_404_NOT_FOUND)
+        name, code, path = doc.title, doc.asset.asset_code, doc.file.name if doc.file else None
+        doc.delete()
+        if path:
+            try:
+                transaction.on_commit(lambda: delete_from_s3(path))
+            except Exception:
+                pass
+        log_activity(request=request, action="DELETE", module="ASSET", object_type="AssetDocument",
+                     object_id=request.data.get("document_id"), description=f"Document '{name}' removed from asset {code}.")
+        return self.ok("Document deleted.")

@@ -60,3 +60,7 @@ ASSETS / VISITORS REPORTS (batch 18)
     from reports/list/, the columns / rows / totals / chart from the report.
   - Assets: tabs Register / Holders / History (date range only on History).
   - Visitors: tabs Visit log / Summary (group by Host / Purpose / Day).
+
+BATCH 64
+  Show overtime beside late on the today card, the month card and the today counts; trend chart gets an Overtime
+  line. Attendance report keeps the OT column always.

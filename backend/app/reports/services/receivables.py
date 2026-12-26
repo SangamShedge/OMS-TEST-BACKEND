@@ -31,6 +31,8 @@ def receivables_report(request, organization, data, features):
         qs = qs.filter(status=status)
     if data.get("client_id"):
         qs = qs.filter(project__client_id=data.get("client_id"))
+    else:
+        qs = qs.exclude(project__client__is_self=True)          # batch 64: in-house projects are not receivables
     if data.get("project_id"):
         qs = qs.filter(project_id=data.get("project_id"))
     if data.get("payment_type"):
@@ -71,6 +73,8 @@ def receivables_report(request, organization, data, features):
                                          outstanding_amount__gt=0, due_date__lt=today).exclude(status="CANCELLED")
     if data.get("client_id"):
         aged = aged.filter(project__client_id=data.get("client_id"))
+    else:
+        aged = aged.exclude(project__client__is_self=True)      # batch 64
     if data.get("project_id"):
         aged = aged.filter(project_id=data.get("project_id"))
     ageing = {label: ZERO for label, _a, _b in BUCKETS}

@@ -19,6 +19,9 @@ class Client(models.Model):
     pincode = models.CharField(max_length=10, blank=True, null=True)
     notes = models.TextField(blank=True, null=True)
     is_active = models.BooleanField(default=True, db_index=True)
+    # Batch 64: the company itself, for in-house projects. One per company, can't be deactivated,
+    # skipped by payment reminders and client reports.
+    is_self = models.BooleanField(default=False, db_index=True)
     organization = models.ForeignKey(
         "accounts.Organization",
         on_delete=models.PROTECT,

@@ -25,6 +25,7 @@ from django.utils import timezone
 from django.utils.text import slugify
 
 from .models import Applicant, CareersPage, JobOpening, ReferralLink
+from common.links import public_base, public_url  # batch 64
 
 MAX_RESUME = 5 * 1024 * 1024
 RESUME_EXT = (".pdf", ".doc", ".docx")
@@ -46,13 +47,13 @@ def new_token():
 
 # ---------------------------------------------------------------- links
 def job_url(request, o, ref=None):
-    url = request.build_absolute_uri(f"/recruitment/jobs/{o.token}/") if request else f"/recruitment/jobs/{o.token}/"
+    url = public_url(f"/recruitment/jobs/{o.token}/", request)
     return url + (f"?ref={ref}" if ref else "")
 
 
 def careers_url(request, page, ref=None):
     path = f"/recruitment/careers/{page.slug}/"
-    url = request.build_absolute_uri(path) if request else path
+    url = public_url(path, request)
     return url + (f"?ref={ref}" if ref else "")
 
 

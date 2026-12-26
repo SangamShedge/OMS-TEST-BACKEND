@@ -764,3 +764,6 @@ KEY NOTES FOR FRONTEND — EMPLOYEE / HEAD SIDE
    - Sees only: active tasks (is_active=True)
    - Does NOT see: other employees' tasks unless they are the head
    - Does NOT see: deactivated projects, allocations, or tasks
+
+BATCH 64
+  No change for employees (in-house projects show the client "Self").

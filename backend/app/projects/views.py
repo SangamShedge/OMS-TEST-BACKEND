@@ -83,6 +83,9 @@ class ProjectCreateAPIView(RequiredPermsMixin, APIView):
 
         data = request.data.copy()
         data.pop("organization_id", None)
+        if not data.get("client"):                     # batch 64: no client → the company's Self client
+            from app.clients.services import ensure_self_client
+            data["client"] = ensure_self_client(organization, request.user)[0].id
 
         serializer = ProjectCreateSerializer(data=data)
 

@@ -19,3 +19,6 @@ NOTES
 ACCESS (batch 4)
   - Menu: client.manage. Client dropdowns in project / payment forms work
     with project.manage or payment.manage.
+
+BATCH 64
+  Show a "Your company" tag on the client with is_self true, hide its Deactivate button, keep it first in pickers.

@@ -127,6 +127,7 @@ def w_my_today(ctx):
         "check_out": fmt_time(rec.check_out) if rec else None,
         "status": rec.status if rec else "NOT_PUNCHED",
         "late_minutes": rec.late_minutes if rec else 0,
+        "overtime_minutes": rec.overtime_minutes if rec else 0,      # batch 64
         "worked_hours": minutes_to_hours(rec.net_work_minutes) if rec else 0,
         "remote": bool(getattr(emp, "attendance_location_exempt", False)),
     }
@@ -160,6 +161,8 @@ def w_my_month(ctx):
         "late_days": sum(1 for r in recs if r.late_minutes),
         "late_minutes": sum(r.late_minutes for r in recs),
         "overtime_hours": minutes_to_hours(sum(r.overtime_minutes for r in recs)),
+        "overtime_days": sum(1 for r in recs if r.overtime_minutes),        # batch 64
+        "overtime_minutes": sum(r.overtime_minutes for r in recs),          # batch 64
         "chart": chart("bar", labels, [{"name": "Worked hours", "data": hours}]),
     }
 
@@ -235,6 +238,7 @@ def _today_counts(ctx, employee_ids=None):
         "total": total,
         "present": len(punched),
         "late": recs.filter(check_in__isnull=False, late_minutes__gt=0).count(),
+        "overtime": recs.filter(overtime_minutes__gt=0).count(),     # batch 64
         "on_leave": len(on_leave_ids - punched),
         "absent": len(absent - punched - on_leave_ids),
         "day_off": len(off - punched),
@@ -300,9 +304,10 @@ def w_attendance_trend(ctx):
                 absent=Count("id", filter=Q(status="ABSENT")),
                 on_leave=Count("id", filter=Q(status="ON_LEAVE")),
                 late=Count("id", filter=Q(late_minutes__gt=0)),
+                overtime=Count("id", filter=Q(overtime_minutes__gt=0)),     # batch 64
             ))
     by_day = {r["work_date"]: r for r in rows}
-    labels, series = [], {"Present": [], "Absent": [], "On leave": [], "Late": []}
+    labels, series = [], {"Present": [], "Absent": [], "On leave": [], "Late": [], "Overtime": []}
     for d in days_between(start, ctx.today):
         labels.append(d.strftime("%d %b"))
         r = by_day.get(d, {})
@@ -310,6 +315,7 @@ def w_attendance_trend(ctx):
         series["Absent"].append(r.get("absent", 0))
         series["On leave"].append(r.get("on_leave", 0))
         series["Late"].append(r.get("late", 0))
+        series["Overtime"].append(r.get("overtime", 0))
     return chart("line", labels, [{"name": k, "data": v} for k, v in series.items()])
 
 

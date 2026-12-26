@@ -369,3 +369,7 @@ BATCH 62 — INTERVIEWS, BULK ACTIONS, EXPORT, LOGIN EMAIL, PUBLIC PAGES
   Public pages redesigned (server pages): careers = hero, search + filters (department, location, work mode,
   job type), job cards; job = two columns (details + apply card), 3-step form, drag-drop résumé, share
   (WhatsApp, LinkedIn, X, email, copy), Google job data (schema.org JobPosting), link previews; light / dark.
+
+BATCH 64
+  Public links (job / careers / referral links, offer letter, pre-onboarding, OG and JSON-LD) use PUBLIC_BACKEND_URL
+  from .env when set; empty = the request host as before.

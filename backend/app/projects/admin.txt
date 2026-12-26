@@ -1343,3 +1343,8 @@ BATCH 53
        -> {summary {ADDED, SKIPPED, ERROR}, rows [{employee_id, employee_code, name, status, allocation_id?, errors?}]}
        Project head: still team-allocation/assign-head/.
   Fix: update/ with JSON (remove_document_ids as a list) no longer gives a server error.
+
+BATCH 64
+  create/ client is now optional: empty -> the company's Self client (in-house project).
+  Projects NEW payment_reminders (default true): automatic client payment reminders on / off for this project,
+  changed with payments/project/reminders-switch/.

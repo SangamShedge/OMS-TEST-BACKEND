@@ -62,6 +62,7 @@ from app.communications.notification_service import notify
 from app.audit.services import log_activity
 from common.permissions import OrgAPIView, require_perm
 from common.services import get_user_organization
+from common.links import public_base, public_url  # batch 64
 
 logger = logging.getLogger(__name__)
 
@@ -577,6 +578,27 @@ class ForgotPasswordAPIView(APIView):
                 if otp_record is None or user is None:
                     return not_verified
                 from . import security as _sec              # batch 57: password rules
+                if _sec.has_app(user):                      # batch 64: authenticator / recovery code too
+                    totp = str(request.data.get("totp_code") or "").strip().replace(" ", "")
+                    rcode = str(request.data.get("recovery_code") or "").strip()
+                    if not totp and not rcode:
+                        return Response({"status": False, "message": "Enter the code from your authenticator app "
+                                         "or a recovery code.", "errors": {"totp_code": ["Required."]},
+                                         "data": {"second_step": _sec.reset_second_step(user)}},
+                                        status=status.HTTP_400_BAD_REQUEST)
+                    ok = _sec.check_app_code(user, totp) if totp else _sec.use_recovery_code(user, rcode)
+                    if not ok:
+                        otp_record.attempts += 1
+                        left = 5 - otp_record.attempts
+                        if left <= 0:
+                            otp_record.delete()
+                            msg = "Too many wrong codes. Start again and request a new email code."
+                        else:
+                            otp_record.save(update_fields=["attempts"])
+                            msg = f"Wrong code. {left} tries left."
+                        return Response({"status": False, "message": msg, "data": {"remaining_attempts": max(left, 0)},
+                                         "errors": {"recovery_code" if not totp else "totp_code": [msg]}},
+                                        status=status.HTTP_400_BAD_REQUEST)
                 rule_errors = _sec.password_errors(user, new_password)
                 if rule_errors:
                     return Response({"status": False, "message": " ".join(rule_errors),
@@ -1062,13 +1084,20 @@ class VerifyOTPAPIView(APIView):
         # Mark OTP as verified
         otp_record.is_verified = True
         otp_record.verified_at = timezone.now()
-        otp_record.save(update_fields=["is_verified", "verified_at"])
+        otp_record.attempts = 0                     # batch 64: second-step tries start fresh
+        otp_record.save(update_fields=["is_verified", "verified_at", "attempts"])
+
+        data = None
+        if purpose in (None, "", "FORGOT_PASSWORD"):    # batch 64: authenticator step for password reset
+            from .security import reset_second_step
+            data = {"second_step": reset_second_step(
+                User.objects.filter(email__iexact=email, is_active=True).first())}
 
         return Response(
             {
                 "status": True,
                 "message": "OTP verified successfully.",
-                "data": None,
+                "data": data,
             },
             status=status.HTTP_200_OK,
         )
@@ -3470,7 +3499,7 @@ class SuOwnerLoginHelpAPIView(OrgAPIView):
         owner.set_password(password)
         owner.save(update_fields=["password"])
         mark_temporary(owner)
-        link = issue(owner, request.build_absolute_uri("/").rstrip("/"))
+        link = issue(owner, public_base(request))
         logout_all_sessions(owner)
 
         def _send(user_id=owner.pk, pwd=password, url=link, org_id=org.pk):

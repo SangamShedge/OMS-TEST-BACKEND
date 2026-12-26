@@ -43,3 +43,6 @@ Example:
 POST /reports/list/  returns an empty list for employees without report codes;
 their own data is on the dashboard and in the "My" screens (my attendance,
 my leave, my payslips).
+
+BATCH 64
+  Dashboard my-today NEW overtime_minutes; my-month NEW overtime_days, overtime_minutes.

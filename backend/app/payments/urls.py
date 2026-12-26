@@ -10,6 +10,11 @@ from .views import (
     ProjectPaymentsByProjectAPIView,
     ProjectPaymentReminderAPIView,
     ProjectInvoicePDFAPIView,
+    ProjectPaymentPlanAPIView,
+    ProjectReceivePaymentAPIView,
+    PaymentReminderSettingsAPIView,
+    ProjectPaymentRemindersSwitchAPIView,
+    PaymentReminderLogAPIView,
 )
 
 # ---------------------------------------------------------------------------
@@ -47,4 +52,10 @@ urlpatterns = [
 
     path("project-invoice/pdf-download/", ProjectInvoicePDFAPIView.as_view(), name="project-invoice"),                                   #A  perm: payment.manage
 
+    # batch 64
+    path("project/payment-plan/", ProjectPaymentPlanAPIView.as_view(), name="project-payment-plan"),                                     #A  perm: payment.manage {project, advance_amount?, advance_due_date?, installment_count + first_due_date + frequency (MONTHLY|QUARTERLY|WEEKLY|DAYS) + interval_days? + round_to? | rows[{amount,due_date,title?}], title_prefix?, preview?}
+    path("project/receive-payment/", ProjectReceivePaymentAPIView.as_view(), name="project-receive-payment"),                            #A  perm: payment.manage {project, amount, payment_method, transaction_date, utr_number/bank_name/cheque_*/gateway_*/reference_number, notes?, preview?}
+    path("reminder-settings/", PaymentReminderSettingsAPIView.as_view(), name="payment-reminder-settings"),                              #A  perm: payment.manage {auto_reminders?, days_before?, on_due_date?, overdue_every_days?, include_transaction_history?}
+    path("project/reminders-switch/", ProjectPaymentRemindersSwitchAPIView.as_view(), name="project-payment-reminders-switch"),          #A  perm: payment.manage {project, enabled?}
+    path("reminder-log/", PaymentReminderLogAPIView.as_view(), name="payment-reminder-log"),                                             #A  perm: payment.manage {project?, status?, trigger?, page?}
 ]

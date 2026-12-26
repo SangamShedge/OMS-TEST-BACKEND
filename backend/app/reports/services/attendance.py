@@ -75,7 +75,7 @@ def attendance_report(request, organization, data, features):
             col("shift", "Shift", optional="data"), col("check_in", "Check-in", "time"),
             col("check_out", "Check-out", "time"), col("status", "Status"),
             col("late_minutes", "Late (min)", "number"), col("early_minutes", "Early (min)", "number"),
-            col("overtime_minutes", "OT (min)", "number", optional=ot_col),
+            col("overtime_minutes", "OT (min)", "number"),
             col("worked_hours", "Worked (h)", "number"),
             col("remote", "Remote", "bool", optional=features["has_remote"]),
         ]
@@ -153,7 +153,7 @@ def attendance_report(request, organization, data, features):
         col("incomplete", "Incomplete", "number", optional="data"),
         col("late_days", "Late days", "number"), col("late_minutes", "Late (min)", "number"),
         col("early_minutes", "Early (min)", "number"),
-        col("overtime_hours", "OT (h)", "number", optional=ot_col),
+        col("overtime_hours", "OT (h)", "number"),
         col("worked_hours", "Worked (h)", "number"),
         col("remote", "Remote", "bool", optional=features["has_remote"]),
     ]

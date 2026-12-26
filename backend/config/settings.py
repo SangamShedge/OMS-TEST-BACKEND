@@ -362,6 +362,14 @@ CELERY_BEAT_SCHEDULE = {
         "task": "app.expenses.tasks.recurring_expenses_daily_task",
         "schedule": crontab(hour=6, minute=40)
     },
+    "payments-daily": {
+        "task": "app.payments.tasks.payment_daily_task",
+        "schedule": crontab(hour=8, minute=35)
+    },
+    "asset-document-expiry": {
+        "task": "app.assets.tasks.asset_document_expiry_task",
+        "schedule": crontab(hour=9, minute=35)
+    },
 }
 
 
