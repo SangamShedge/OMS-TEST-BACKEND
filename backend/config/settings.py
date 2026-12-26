@@ -274,7 +274,7 @@ CACHE_URL = config("CACHE_URL", default="redis://127.0.0.1:6379/2")
 if CACHE_URL:
     CACHES = {
         "default": {
-            "BACKEND": "django.core.cache.backends.redis.RedisCache",
+            "BACKEND": "common.cache.SafeRedisCache",
             "LOCATION": CACHE_URL,
             "KEY_PREFIX": "oms",
             "TIMEOUT": 300,
