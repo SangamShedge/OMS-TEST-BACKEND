@@ -705,3 +705,20 @@ BATCH 62 — ORG CHART, LOGIN EMAIL
 BATCH 63
   Employee NEW biometric_id (the person's number in the attendance device; unique in the company; blank allowed)
   in create / update / list / detail and the employee import ("Device ID"). Used by attendance file imports.
+
+BATCH 63d — ORG CHART: WHO SEES WHOM, FILTERS
+  Company setting (approvals/manager-settings/, settings.manage) org_chart_employee_view: COMPANY (default) |
+  BRANCH | DEPARTMENT | LINE_AND_PEERS | MY_LINE. It decides what normal employees see:
+    COMPANY everyone · BRANCH own branch · DEPARTMENT own department · LINE_AND_PEERS people with the same manager ·
+    MY_LINE nobody extra. Always added: own line up to the top, self, everyone below them (all levels), and the team
+    from a role (employee.view_team) / reporting manager.
+  employee.view_all / owner: everyone, every setting, plus unassigned + loops.
+  Card detail: full (mobile, personal_email, login_email, pending_requests, can_open_profile true) for view_all,
+  the caller and the caller's team (role / reporting-manager reach); public fields for everyone else. Tree nodes:
+  pending_requests only on full-detail people. With reporting managers switched off, managers still see their team
+  below (public cards).
+  org-chart/ NEW body branch_id?, department_id?, search? (name, code, designation); answer NEW view, filtered,
+  matched; scope is now all | COMPANY | BRANCH | DEPARTMENT | LINE_AND_PEERS | MY_LINE (was all | team | self).
+  With a filter: matching people + their managers (in_filter false) so the tree stays joined; filters only narrow
+  what the caller may see. Filtered views and views of 300 people or fewer come fully opened. Every node NEW
+  in_filter (true without a filter). org-chart/children/ takes the same filters.

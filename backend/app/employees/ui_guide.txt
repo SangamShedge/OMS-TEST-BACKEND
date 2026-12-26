@@ -136,3 +136,12 @@ BATCH 62
   sections "No manager set" (unassigned) and "Reporting loops" (loops, red, "Fix" -> employee edit). Employee app:
   "My reporting line" from reporting-chain/.
   Employee form: Work email + "Login uses: Personal email / Work email".
+
+BATCH 63d
+  Admin settings > Reporting managers ("Team & org chart"): dropdown "Employees can see in the org chart" from
+  manager-settings org_chart_employee_view_choices. Org chart page: branch / department dropdowns + search box
+  (sent to org-chart/); dim nodes with in_filter false; show "<matched> found".
+  Employee app: load 2 levels for big companies and expand with org-chart/children/ ("+N"); hide card rows that are
+  missing (mobile, personal_email, pending_*) and "Open profile" unless can_open_profile; centre on "me"; optional
+  caption from scope (COMPANY "Whole company", BRANCH "Your branch", DEPARTMENT "Your department", LINE_AND_PEERS
+  "Your line and peers", MY_LINE "Your reporting line"); optional search box.

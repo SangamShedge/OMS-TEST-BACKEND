@@ -289,20 +289,25 @@ def run():
               and a_node.get("team_count") == 3, a_node)
         check("unassigned + loops listed", X.id in {u["id"] for u in d.get("unassigned", [])}
               and any({x["id"] for x in lp} == {L1.id, L2.id} for lp in loops), (d.get("unassigned"), loops))
-        s, b = post(CA, "employees/org-chart/", {})
-        d = b.get("data") or {}
-        ids = {c["id"] for c in (d.get("roots") or [{}])[0].get("children", [])}
-        check("reporting manager: me and my direct team only", s == 200 and d.get("scope") == "team"
-              and d["roots"][0]["id"] == A.id and ids == {B.id, C.id}, d)
-        s, b = post(CD, "employees/org-chart/", {})
+        # batch 63d: the company setting decides what normal employees see; these checks use the line-only view
+        from app.approvals.models import ReportingManagerSettings
+        ReportingManagerSettings.objects.update_or_create(organization=org,
+                                                          defaults={"org_chart_employee_view": "MY_LINE"})
+        s, b = post(CA, "employees/org-chart/", {"depth": 4})
         d = b.get("data") or {}
 
         def flat(nodes):
             for x in nodes:
                 yield x["id"]
                 yield from flat(x.get("children", []))
+        seen_a = set(flat(d.get("roots") or []))
+        check("reporting manager (line-only view): my line up, me and my team below",
+              s == 200 and d.get("scope") == "MY_LINE" and d["roots"][0]["id"] == O.id
+              and seen_a == {O.id, A.id, B.id, C.id, Dd.id}, (d.get("scope"), seen_a))
+        s, b = post(CD, "employees/org-chart/", {})
+        d = b.get("data") or {}
         seen = set(flat(d.get("roots") or []))
-        check("employee: only the people above me", s == 200 and d.get("scope") == "self"
+        check("employee: only the people above me", s == 200 and d.get("scope") == "MY_LINE"
               and seen == {O.id, A.id, B.id, Dd.id}, (d.get("scope"), seen))
         s, b = post(CD, "employees/org-chart/card/", {"employee_id": C.id})
         check("employee cannot open someone outside their chain", s == 403, b)

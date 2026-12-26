@@ -131,12 +131,13 @@ def pending_by_employee(ids):
     return out
 
 
-def dress(org, ids, kids, parent, inactive_mgr, with_pending=False, allowed=None):
+def dress(org, ids, kids, parent, inactive_mgr, with_pending=False, allowed=None, full=None, matched=None):
+    """full: ids that get the detailed card (None = everyone); matched: ids inside the filter (None = all)."""
     ids = list(ids)
     emps = {e.id: e for e in Employee.objects.filter(id__in=ids).select_related("designation_ref", "department_ref",
                                                                                 "branch")}
     st = today_status(org, ids)
-    pend = pending_by_employee(ids) if with_pending else {}
+    pend = pending_by_employee([i for i in ids if full is None or i in full]) if with_pending else {}
     out = {}
     for i in ids:
         e = emps.get(i)
@@ -152,12 +153,13 @@ def dress(org, ids, kids, parent, inactive_mgr, with_pending=False, allowed=None
             "profile_photo": _photo(e), "today": st.get(i),
             "reports_to_id": parent.get(i), "manager_inactive": i in inactive_mgr,
             "direct_count": len(direct), "team_count": len(subtree(kids, i, allowed)) if direct else 0,
-            **({"pending_requests": pend.get(i, 0)} if with_pending else {}),
+            **({"pending_requests": pend.get(i, 0)} if with_pending and (full is None or i in full) else {}),
+            "in_filter": matched is None or i in matched,                                     # batch 63d
         }
     return out
 
 
-def build(org, *, root_ids, depth, allowed=None, with_pending=False):
+def build(org, *, root_ids, depth, allowed=None, with_pending=False, full=None, matched=None):
     """Nested nodes from root_ids down `depth` levels (children beyond it: has_more true)."""
     parent, inactive_mgr = load_map(org)
     kids = children_map(parent)
@@ -173,7 +175,7 @@ def build(org, *, root_ids, depth, allowed=None, with_pending=False):
         frontier = nxt
         if len(picked) > MAX_NODES:
             break
-    nodes = dress(org, picked, kids, parent, inactive_mgr, with_pending, allowed)
+    nodes = dress(org, picked, kids, parent, inactive_mgr, with_pending, allowed, full=full, matched=matched)
     picked_set = set(nodes)
 
     def nest(i, d):
@@ -208,3 +210,81 @@ def whole(org, depth=2, with_pending=True):
         "loops": [[extra[i] for i in lp if i in extra] for lp in loops],
         "total": len(parent),
     }
+
+
+# =========================================================
+# Batch 63d: what each person may see, filters
+# =========================================================
+EMPLOYEE_VIEWS = ("COMPANY", "BRANCH", "DEPARTMENT", "LINE_AND_PEERS", "MY_LINE")
+
+
+def employee_view(org):
+    try:
+        from app.approvals.models import ReportingManagerSettings
+        st = ReportingManagerSettings.objects.filter(organization=org).only("org_chart_employee_view").first()
+    except Exception:                                          # noqa: BLE001
+        st = None
+    v = getattr(st, "org_chart_employee_view", "COMPANY") if st else "COMPANY"
+    return v if v in EMPLOYEE_VIEWS else "COMPANY"
+
+
+def visible_ids(org, me, view, parent, kids, team_ids=()):
+    """Set of employee ids a non-admin may see (None = everyone).
+    Always: own line up, self, own team below (all levels), plus team ids from role / reporting manager."""
+    if me is None:
+        return set(team_ids)
+    base = set(chain_up(parent, me)) | {me} | set(subtree(kids, me)) | set(team_ids)
+    if view == "COMPANY":
+        return None
+    if view in ("BRANCH", "DEPARTMENT"):
+        field = "branch_id" if view == "BRANCH" else "department_ref_id"
+        mine = Employee.objects.filter(pk=me).values_list(field, flat=True).first()
+        if mine:
+            base |= set(Employee.objects.filter(organization=org, is_active=True, **{field: mine})
+                        .values_list("id", flat=True))
+    elif view == "LINE_AND_PEERS":
+        mgr = parent.get(me)
+        if mgr is not None:
+            base |= set(kids.get(mgr, []))
+    return {i for i in base if i in parent}
+
+
+def filtered(org, allowed, *, branch_id=None, department_id=None, search=None):
+    """(matched ids, ids to show = matched + their managers inside allowed) or (None, None) without filters."""
+    if not (branch_id or department_id or search):
+        return None, None
+    from django.db.models import Q
+    qs = Employee.objects.filter(organization=org, is_active=True)
+    if branch_id:
+        qs = qs.filter(branch_id=branch_id)
+    if department_id:
+        qs = qs.filter(department_ref_id=department_id)
+    if search:
+        t = str(search).strip()[:60]
+        qs = qs.filter(Q(first_name__icontains=t) | Q(last_name__icontains=t) | Q(employee_code__icontains=t)
+                       | Q(designation__icontains=t) | Q(designation_ref__name__icontains=t))
+    matched = set(qs.values_list("id", flat=True))
+    if allowed is not None:
+        matched &= allowed
+    parent, _x = load_map(org)
+    show = set(matched)
+    for i in matched:
+        for up in chain_up(parent, i):
+            if allowed is not None and up not in allowed:
+                break
+            show.add(up)
+    return matched, show
+
+
+def forest_roots(parent, kids, ids, me=None, loops=()):
+    """Top people of a sub-forest (manager not in ids), largest teams first, my own top first."""
+    in_loop = {i for lp in loops for i in lp}
+    roots = [i for i in ids if (parent.get(i) is None or parent.get(i) not in ids) and i not in in_loop]
+    my_top = None
+    if me is not None and me in ids:
+        my_top = me
+        for up in chain_up(parent, me):
+            if up in ids:
+                my_top = up
+    roots.sort(key=lambda i: (i != my_top, -len([c for c in subtree(kids, i) if c in ids]), i))
+    return roots

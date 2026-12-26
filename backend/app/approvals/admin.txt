@@ -162,3 +162,7 @@ BATCH 62 — WHO APPROVES WHAT (read only)
   employee_code, name, is_owner}]}], employee {.., reports_to}, message}. Without employee_id = my own request
   (any employee); with it needs the flows permission. Same rules the approvals use; when nobody qualifies the
   owner is listed.
+
+BATCH 63d
+  manager-settings/ NEW org_chart_employee_view COMPANY | BRANCH | DEPARTMENT | LINE_AND_PEERS | MY_LINE (default
+  COMPANY) + org_chart_employee_view_choices [{value, label}] in the answer. See employees/admin.txt.

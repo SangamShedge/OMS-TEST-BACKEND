@@ -400,6 +400,13 @@ class ManagerSettingsAPIView(ApprovalBaseAPIView):
                 return self.fail("Validation failed.", {"reach": ["Use DIRECT or ALL_LEVELS."]})
             st.reach = reach
             changed.append("reach")
+        if "org_chart_employee_view" in request.data:                     # batch 63d
+            view = str(request.data.get("org_chart_employee_view") or "").upper()
+            allowed = [c for c, _l in st.ORG_CHART_VIEW_CHOICES]
+            if view not in allowed:
+                return self.fail("Validation failed.", {"org_chart_employee_view": [" | ".join(allowed)]})
+            st.org_chart_employee_view = view
+            changed.append("org_chart_employee_view")
         if changed:
             st.updated_by = request.user
             st.save()
@@ -409,7 +416,11 @@ class ManagerSettingsAPIView(ApprovalBaseAPIView):
             except Exception:
                 pass
         return self.ok("Reporting manager settings saved." if changed else "Reporting manager settings fetched.",
-                       {"enabled": st.enabled, "reach": st.reach, "updated_at": st.updated_at,
+                       {"enabled": st.enabled, "reach": st.reach,
+                        "org_chart_employee_view": st.org_chart_employee_view,                 # batch 63d
+                        "org_chart_employee_view_choices": [{"value": c, "label": l}
+                                                            for c, l in st.ORG_CHART_VIEW_CHOICES],
+                        "updated_at": st.updated_at,
                         "codes": sorted(RM_ELIGIBLE_CODES)})
 
 

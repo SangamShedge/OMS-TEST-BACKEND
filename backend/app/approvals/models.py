@@ -125,6 +125,11 @@ class ReportingManagerSettings(models.Model):
                                         related_name="reporting_manager_settings")
     enabled = models.BooleanField(default=True)
     reach = models.CharField(max_length=12, choices=REACH_CHOICES, default="DIRECT")
+    # Batch 63d: who normal employees see in the org chart (admins and own teams are never reduced)
+    ORG_CHART_VIEW_CHOICES = [("COMPANY", "Whole company"), ("BRANCH", "Their branch"),
+                              ("DEPARTMENT", "Their department"), ("LINE_AND_PEERS", "Reporting line and peers"),
+                              ("MY_LINE", "Only their reporting line")]
+    org_chart_employee_view = models.CharField(max_length=15, choices=ORG_CHART_VIEW_CHOICES, default="COMPANY")
     updated_by = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, blank=True,
                                    related_name="+")
     updated_at = models.DateTimeField(auto_now=True)

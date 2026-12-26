@@ -303,3 +303,8 @@ POST employees/colleagues/   #E any employee
 BATCH 62
   org-chart/ (me and above; managers: me and my team), org-chart/children/, org-chart/card/ (people I can see),
   reporting-chain/ (my managers, nearest first). Cards show photo, job, manager, team size and today's status.
+
+BATCH 63d
+  org-chart/ shows what the company allows (whole company by default; or my branch / department / line and peers /
+  line only), always with my line up and my team below. Others' cards show public details only. Optional search /
+  branch_id / department_id; context managers come with in_filter false.

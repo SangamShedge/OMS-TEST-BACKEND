@@ -3203,19 +3203,37 @@ from . import org_chart as _oc  # noqa: E402
 
 
 class _OrgChartBase(_B45):
+    """Batch 63d: who sees what.
+    employee.view_all / owner: everyone, full cards, cleanup lists (unassigned, loops).
+    Others: what the company setting allows (approvals manager-settings org_chart_employee_view) plus their own line
+    up, themselves, everyone below them, and their team from a role / reporting manager. Full cards only for
+    themselves and that team; public cards for the rest."""
     rm_codes = ("employee.view_team",)          # #RM: managers see their team without a role
+
     def visible(self, request, organization):
-        """(scope name, allowed ids or None for all, my employee id, error)"""
+        """-> dict(scope, allowed (None = all), full (None = all), me, view, parent, kids, inactive) or error."""
         scope, err = self.scope(request, organization)
+        me = None
+        team = set()
         if err is not None:
-            return None, None, None, err
-        me = scope.employee.id if scope.employee is not None else None
-        if scope.scope == "all":
-            return "all", None, me, None
-        if scope.scope == "team":
-            return "team", set(scope.employee_ids or []) | {me}, me, None
-        parent, _x = _oc.load_map(organization)
-        return "self", set(_oc.chain_up(parent, me)) | {me}, me, None
+            from common.permissions import get_user_employee
+            emp = get_user_employee(request.user, organization)
+            if emp is None:
+                return None, err
+            me = emp.id
+        else:
+            me = scope.employee.id if scope.employee is not None else None
+            if scope.scope == "team":
+                team = set(scope.employee_ids or [])
+        parent, inactive = _oc.load_map(organization)
+        kids = _oc.children_map(parent)
+        view = _oc.employee_view(organization)
+        if err is None and scope.scope == "all":
+            return {"scope": "all", "allowed": None, "full": None, "me": me, "view": view, "parent": parent,
+                    "kids": kids, "inactive": inactive}, None
+        allowed = _oc.visible_ids(organization, me, view, parent, kids, team)
+        return {"scope": view, "allowed": allowed, "full": team | ({me} if me else set()), "me": me, "view": view,
+                "parent": parent, "kids": kids, "inactive": inactive, "team": team}, None
 
     def target(self, request, organization, allowed, me, key="employee_id"):
         raw = request.data.get(key)
@@ -3233,6 +3251,19 @@ class _OrgChartBase(_B45):
             return None, self.fail("This employee is outside what you can see.", http_status=status.HTTP_403_FORBIDDEN)
         return eid, None
 
+    def filters(self, request):
+        out = {}
+        for k in ("branch_id", "department_id"):
+            v = request.data.get(k)
+            if v not in (None, ""):
+                try:
+                    out[k] = int(v)
+                except (TypeError, ValueError):
+                    return None, self.fail("Validation failed.", {k: ["Must be a number."]})
+        if str(request.data.get("search") or "").strip():
+            out["search"] = str(request.data.get("search")).strip()
+        return out, None
+
     @staticmethod
     def depth(request, default):
         try:
@@ -3242,72 +3273,91 @@ class _OrgChartBase(_B45):
 
 
 class OrgChartAPIView(_OrgChartBase):
-    """#A #E #RM {depth? (2, max 6)} -> {scope, roots, unassigned, loops, total}."""
+    """#A #E #RM {depth? (2, max 6), branch_id?, department_id?, search?} -> {scope, view, me, roots, unassigned,
+    loops, total, filtered}. With a filter: matches + their managers (in_filter false) so the tree stays joined."""
 
     def post(self, request):
         organization, err = self.org(request)
         if err:
             return err
-        scope, allowed, me, err = self.visible(request, organization)
+        v, err = self.visible(request, organization)
         if err:
             return err
+        flt, err = self.filters(request)
+        if err:
+            return err
+        parent, kids, me = v["parent"], v["kids"], v["me"]
         depth = self.depth(request, 2)
-        if scope == "all":
+        matched, show = _oc.filtered(organization, v["allowed"], **flt)
+        if v["scope"] == "all" and not flt:
             data = _oc.whole(organization, depth=depth, with_pending=True)
-        elif scope == "team":
-            tree, *_ = _oc.build(organization, root_ids=[me], depth=depth, allowed=allowed, with_pending=True)
-            data = {"roots": tree, "unassigned": [], "loops": [], "total": len(allowed)}
         else:
-            parent, _x = _oc.load_map(organization)
-            top = (_oc.chain_up(parent, me) or [me])[-1]
-            tree, *_ = _oc.build(organization, root_ids=[top], depth=_oc.MAX_DEPTH, allowed=allowed)
-            data = {"roots": tree, "unassigned": [], "loops": [], "total": len(allowed)}
-        data["scope"], data["me"] = scope, me
+            ids = show if show is not None else (v["allowed"] if v["allowed"] is not None else set(parent))
+            loops = _oc.find_loops(parent)
+            roots = _oc.forest_roots(parent, kids, ids, me, loops)
+            if show is not None or len(ids) <= 300:          # filtered or small views come fully opened
+                depth = _oc.MAX_DEPTH
+            tree, *_ = _oc.build(organization, root_ids=roots, depth=depth, allowed=ids, with_pending=True,
+                                 full=v["full"], matched=matched)
+            data = {"roots": tree, "unassigned": [], "loops": [], "total": len(ids)}
+            if v["scope"] == "all":                    # admins keep the cleanup lists with filters too
+                whole = _oc.whole(organization, depth=1, with_pending=False)
+                data["unassigned"] = [n for n in whole["unassigned"] if show is None or n["id"] in show]
+                data["loops"] = whole["loops"] if show is None else [
+                    lp for lp in whole["loops"] if any(n["id"] in show for n in lp)]
+        data.update({"scope": v["scope"], "view": v["view"], "me": me, "filtered": bool(flt),
+                     "matched": len(matched) if matched is not None else None})
         return self.ok("Org chart fetched.", data)
 
 
 class OrgChartChildrenAPIView(_OrgChartBase):
-    """#A #E #RM {employee_id, depth? (1)} -> the people below one person (open a node)."""
+    """#A #E #RM {employee_id, depth? (1), branch_id?, department_id?, search?} -> the people below one person."""
 
     def post(self, request):
         organization, err = self.org(request)
         if err:
             return err
-        scope, allowed, me, err = self.visible(request, organization)
+        v, err = self.visible(request, organization)
         if err:
             return err
-        eid, err = self.target(request, organization, allowed, me)
+        flt, err = self.filters(request)
         if err:
             return err
-        tree, *_ = _oc.build(organization, root_ids=[eid], depth=self.depth(request, 1) + 1, allowed=allowed,
-                             with_pending=scope != "self")
+        matched, show = _oc.filtered(organization, v["allowed"], **flt)
+        ids = show if show is not None else v["allowed"]
+        eid, err = self.target(request, organization, ids, v["me"])
+        if err:
+            return err
+        tree, *_ = _oc.build(organization, root_ids=[eid], depth=self.depth(request, 1) + 1, allowed=ids,
+                             with_pending=True, full=v["full"], matched=matched)
         node = tree[0] if tree else None
         return self.ok("Team fetched.", {"employee_id": eid, "children": node["children"] if node else [],
                                          "direct_count": node["direct_count"] if node else 0})
 
 
 class OrgChartCardAPIView(_OrgChartBase):
-    """#A #E #RM {employee_id} -> short card: photo, job, manager, team size, today, work contact.
-    Mobile / personal email and waiting requests only for view_all / view_team / reporting manager."""
+    """#A #E #RM {employee_id} -> short card. Full details (mobile, personal email, waiting requests, open profile)
+    for view_all, the caller's own team and the caller; public fields for everyone else they may see."""
 
     def post(self, request):
         from .services import login_email_of, pending_requests_for
         organization, err = self.org(request)
         if err:
             return err
-        scope, allowed, me, err = self.visible(request, organization)
+        v, err = self.visible(request, organization)
         if err:
             return err
-        eid, err = self.target(request, organization, allowed, me)
+        me = v["me"]
+        eid, err = self.target(request, organization, v["allowed"], me)
         if err:
             return err
-        parent, inactive = _oc.load_map(organization)
-        kids = _oc.children_map(parent)
+        parent, kids, inactive = v["parent"], v["kids"], v["inactive"]
         node = _oc.dress(organization, [eid], kids, parent, inactive, allowed=None)[eid]
         e = Employee.objects.select_related("reports_to").get(pk=eid)
         mgr = e.reports_to if e.reports_to_id and e.reports_to.is_active else None
         chain = _oc.chain_up(parent, eid)
         names = {x.id: x for x in Employee.objects.filter(id__in=chain)}
+        full = v["full"] is None or eid in v["full"]
         node.update({
             "work_email": e.work_email, "joining_date": e.joining_date, "employment_type": e.employment_type,
             "manager": {"id": mgr.id, "employee_code": mgr.employee_code,
@@ -3315,15 +3365,15 @@ class OrgChartCardAPIView(_OrgChartBase):
             "reporting_chain": [{"id": i, "name": f"{names[i].first_name} {names[i].last_name or ''}".strip()}
                                 for i in chain if i in names],
             "is_me": eid == me,
-            "can_open_profile": scope in ("all", "team") and eid != me,
+            "can_open_profile": full and eid != me,
         })
-        if scope in ("all", "team") or eid == me:
+        if full:
             node["mobile"] = e.mobile
             node["personal_email"] = e.personal_email
             node["login_email"] = login_email_of(e) if e.user_id else None
-        if scope in ("all", "team") and eid != me:
-            pend, total = pending_requests_for([eid])
-            node["pending_requests"], node["pending_total"] = pend, total
+            if eid != me:
+                pend, total = pending_requests_for([eid])
+                node["pending_requests"], node["pending_total"] = pend, total
         return self.ok("Employee card fetched.", node)
 
 
@@ -3334,15 +3384,15 @@ class ReportingChainAPIView(_OrgChartBase):
         organization, err = self.org(request)
         if err:
             return err
-        scope, allowed, me, err = self.visible(request, organization)
+        v, err = self.visible(request, organization)
         if err:
             return err
-        eid, err = self.target(request, organization, allowed, me)
+        eid, err = self.target(request, organization, v["allowed"], v["me"])
         if err:
             return err
-        parent, inactive = _oc.load_map(organization)
+        parent, inactive = v["parent"], v["inactive"]
         chain = _oc.chain_up(parent, eid)
-        nodes = _oc.dress(organization, chain, _oc.children_map(parent), parent, inactive)
+        nodes = _oc.dress(organization, chain, v["kids"], parent, inactive)
         rows = [dict(nodes[i], level=n) for n, i in enumerate(chain, start=1) if i in nodes]
         return self.ok("Reporting chain fetched.", {"employee_id": eid, "chain": rows,
                                                     "manager_inactive": eid in inactive})
