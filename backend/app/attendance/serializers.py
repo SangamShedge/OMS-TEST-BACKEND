@@ -67,6 +67,14 @@ class AttendanceSettingsSerializer(serializers.ModelSerializer):
             "shift_swap_peer_scope",
             "deduct_unpaid_breaks",
             "attendance_mode",
+            "device_import_merge",  # batch 63
+            "kiosk_face_identify",
+            "kiosk_match_scope",
+            "kiosk_liveness_required",
+            "kiosk_code_fallback",
+            "kiosk_identify_threshold",
+            "kiosk_identify_margin",
+            "kiosk_undo_seconds",
             "comp_off_enabled",
             "comp_off_expiry_days",
             "comp_off_request_window_days",
@@ -757,8 +765,11 @@ class KioskLoginSerializer(serializers.Serializer):
 class KioskPunchRequestSerializer(AttendancePunchRequestSerializer):
     """Same fields and checks as the mobile punch + who / which button."""
 
-    punch_type = serializers.ChoiceField(choices=["CHECK_IN", "CHECK_OUT"])
-    employee_code = serializers.CharField(max_length=50)
+    # Batch 63: AUTO = the server decides in / out (face-only kiosks); employee_code optional when the company uses
+    # the face-only kiosk (the face picks the person); liveness_passed = the app's blink / head-turn check passed.
+    punch_type = serializers.ChoiceField(choices=["CHECK_IN", "CHECK_OUT", "AUTO"])
+    employee_code = serializers.CharField(max_length=50, required=False, allow_blank=True)
+    liveness_passed = serializers.BooleanField(required=False, default=False)
 
 
 # =========================================================

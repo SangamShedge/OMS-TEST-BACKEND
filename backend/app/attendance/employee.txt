@@ -678,3 +678,9 @@ BATCH 59
   allowed_radius_meters}. can_punch false (MANUAL mode) -> hide punching (the server refuses it too).
   photo_required false -> no camera needed (a photo sent anyway is only kept); location_required false -> GPS
   optional (kept for the record).
+
+BATCH 63
+  my-late/ {reference? YYYY-MM} -> my late days this pay period: message (show as is), counted_late_days,
+  penalty_count + penalty_days (half / absent days by the late rule), free_left (late days still allowed before
+  the next penalty), next_late_is_penalty, covered_by_overtime.
+  If HR marked me absent and I punch in before my shift ends, the punch counts (HR is told).

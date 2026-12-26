@@ -117,7 +117,8 @@ def org_features(organization):
                                               attendance_location_exempt=True).exists(),
         "payslip_mode": payroll.payslip_mode if payroll else "SIMPLE",
         "overtime_enabled": bool(payroll.overtime_enabled) if payroll else True,
-        "late_deduction_enabled": bool(getattr(payroll, "late_deduction_enabled", False)),
+        # batch 63: late columns whenever a late rule is on
+        "late_deduction_enabled": bool(payroll) and getattr(payroll, "late_penalty_mode", "NONE") != "NONE",
         "pf": full and bool(statutory and statutory.is_pf_applicable),
         "vpf": full and bool(statutory and statutory.is_pf_applicable
                              and statutory.pf_contribution_type == "VPF"),

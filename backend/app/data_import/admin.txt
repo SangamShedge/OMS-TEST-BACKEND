@@ -45,3 +45,9 @@ BATCH 53
 BATCH 54
   EMPLOYEES preview (job detail while PREVIEW) + plan_limit {limit, active, room, over_by}. Rows past the plan
   limit fail on import with the limit message.
+
+BATCH 63
+  kind ATTENDANCE (perm attendance.correct): preview is attendance/import/preview/ (column matching); confirm,
+  cancel, list, detail, result-file here as for other kinds. templates/ {kind ATTENDANCE} = hand register layout.
+  detail NEW attendance {...summary, unmatched...} and days for ATTENDANCE jobs. Status NEW UNDONE.
+  EMPLOYEES template NEW column "Device ID" (biometric_id).

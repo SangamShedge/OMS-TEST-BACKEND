@@ -1,3 +1,4 @@
+from decimal import Decimal
 from django.db import models
 from django.conf import settings
 from django.core.validators import MinValueValidator, MaxValueValidator
@@ -88,6 +89,25 @@ class AttendanceSettings(models.Model):
     #   BOTH   same as PUNCH, named for companies that use both on purpose
     ATTENDANCE_MODE_CHOICES = [("PUNCH", "Punch"), ("MANUAL", "Manual entry"), ("BOTH", "Punch and manual")]
     attendance_mode = models.CharField(max_length=10, choices=ATTENDANCE_MODE_CHOICES, default="PUNCH")
+    # Batch 63: imported device / register files on a day that already has app punches.
+    #   MERGE        earliest in and latest out of both
+    #   KEEP_APP     the app punches stay, the file's day is skipped
+    #   DEVICE_WINS  the file's in / out replace the app's
+    DEVICE_IMPORT_MERGE_CHOICES = [("MERGE", "Merge (earliest in, latest out)"), ("KEEP_APP", "Keep app punches"),
+                                   ("DEVICE_WINS", "Device file wins")]
+    device_import_merge = models.CharField(max_length=12, choices=DEVICE_IMPORT_MERGE_CHOICES, default="MERGE")
+    # Batch 63: face-only kiosk (no employee code; the face picks the person). Off by default.
+    KIOSK_SCOPE_CHOICES = [("BRANCH", "The device's branch (company when the device has none)"),
+                           ("COMPANY", "Whole company")]
+    kiosk_face_identify = models.BooleanField(default=False)
+    kiosk_match_scope = models.CharField(max_length=8, choices=KIOSK_SCOPE_CHOICES, default="BRANCH")
+    kiosk_liveness_required = models.BooleanField(default=True)       # the kiosk app checks blink / head turn
+    kiosk_code_fallback = models.BooleanField(default=True)           # typing the employee code still works
+    kiosk_identify_threshold = models.DecimalField(max_digits=5, decimal_places=2, default=Decimal("45.00"),
+                                                   validators=[MinValueValidator(30), MaxValueValidator(90)])
+    kiosk_identify_margin = models.DecimalField(max_digits=5, decimal_places=2, default=Decimal("6.00"),
+                                                validators=[MinValueValidator(0), MaxValueValidator(30)])
+    kiosk_undo_seconds = models.PositiveSmallIntegerField(default=30, validators=[MaxValueValidator(120)])
 
     # Batch 29: work on a weekly off / holiday can earn comp-off leave (on
     # request, approved through the approval engine). Never together with
@@ -305,7 +325,8 @@ class AttendanceRecord(models.Model):
 
     # Batch 59: where the day came from. PUNCH = punches / corrections / automatic absent (as before);
     # MANUAL = manual register; BULK = bulk mark present. Only MANUAL / BULK days can be undone in bulk.
-    ENTRY_SOURCE_CHOICES = [("PUNCH", "Punch"), ("MANUAL", "Manual register"), ("BULK", "Bulk mark present")]
+    ENTRY_SOURCE_CHOICES = [("PUNCH", "Punch"), ("MANUAL", "Manual register"), ("BULK", "Bulk mark present"),
+                            ("DEVICE", "Device / register import")]                       # batch 63
     entry_source = models.CharField(max_length=10, choices=ENTRY_SOURCE_CHOICES, default="PUNCH", db_index=True)
     manual_note = models.CharField(max_length=255, blank=True, default="")
 
@@ -696,3 +717,50 @@ class PunchReminder(models.Model):
         constraints = [models.UniqueConstraint(fields=["employee", "work_date", "kind"],
                                                name="unique_punch_reminder_per_day")]
         indexes = [models.Index(fields=["organization", "work_date"])]
+
+
+# =========================================================
+# Batch 63: saved column matching for attendance files (one per device / register layout)
+# =========================================================
+class AttendanceImportProfile(models.Model):
+    SHAPE_CHOICES = [("PUNCH_LOG", "One row per punch"), ("DAILY_SUMMARY", "One row per person per day")]
+    MATCH_CHOICES = [("AUTO", "Device ID, then employee code"), ("DEVICE_ID", "Device ID"),
+                     ("EMPLOYEE_CODE", "Employee code")]
+    DATE_ORDER_CHOICES = [("DMY", "Day / month / year"), ("MDY", "Month / day / year"), ("YMD", "Year-month-day")]
+
+    organization = models.ForeignKey("accounts.Organization", on_delete=models.CASCADE,
+                                     related_name="attendance_import_profiles")
+    name = models.CharField(max_length=80)
+    shape = models.CharField(max_length=15, choices=SHAPE_CHOICES)
+    mapping = models.JSONField(default=dict)           # {field: header text}
+    date_order = models.CharField(max_length=3, choices=DATE_ORDER_CHOICES, default="DMY")
+    match_by = models.CharField(max_length=15, choices=MATCH_CHOICES, default="AUTO")
+    preset = models.CharField(max_length=40, blank=True, default="")
+    created_by = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, blank=True,
+                                   related_name="+")
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        db_table = "attendance_import_profiles"
+        ordering = ["name"]
+        constraints = [models.UniqueConstraint(fields=["organization", "name"], name="uniq_att_import_profile_name")]
+
+
+# =========================================================
+# Batch 63: face signatures for the face-only kiosk (OpenCV SFace, 128 numbers per person; no photo stored here)
+# =========================================================
+class FaceEmbedding(models.Model):
+    STATUS_CHOICES = [("OK", "Ready"), ("NO_FACE", "No face in the photo"), ("MANY_FACES", "More than one face"),
+                      ("ERROR", "Could not read the photo")]
+    organization = models.ForeignKey("accounts.Organization", on_delete=models.CASCADE, related_name="+")
+    employee = models.OneToOneField("employees.Employee", on_delete=models.CASCADE, related_name="face_embedding")
+    vector = models.BinaryField(null=True, blank=True)            # float32 x 128, unit length
+    photo_name = models.CharField(max_length=500, blank=True, default="")
+    status = models.CharField(max_length=12, choices=STATUS_CHOICES, default="OK")
+    message = models.CharField(max_length=255, blank=True, default="")
+    engine = models.CharField(max_length=20, default="opencv-sface")
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        db_table = "attendance_face_embeddings"
+        indexes = [models.Index(fields=["organization", "status"])]

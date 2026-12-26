@@ -144,6 +144,7 @@ class EmployeeCreateSerializer(serializers.ModelSerializer):
             "alternate_mobile",
             "personal_email",
             "work_email",
+            "biometric_id",
             "login_email_source",
             "address",
             "state",
@@ -187,6 +188,24 @@ class EmployeeCreateSerializer(serializers.ModelSerializer):
         # Batch 46: an end date (internship / contract) cannot be before the joining date.
         attrs = super().validate(attrs)
         inst = getattr(self, "instance", None)
+        # Batch 63: device ID unique in the company
+        if "biometric_id" in attrs:
+            bid = (attrs.get("biometric_id") or "").strip() or None
+            attrs["biometric_id"] = bid
+            if bid:
+                org_id = getattr(inst, "organization_id", None) or getattr(
+                    (self.context or {}).get("organization"), "id", None)
+                if org_id is None and (self.context or {}).get("request") is not None:
+                    from common.services import get_user_organization
+                    _o, _e = get_user_organization(self.context["request"])
+                    org_id = getattr(_o, "id", None)
+                if org_id is not None:
+                    from .models import Employee as _E
+                    clash = _E.objects.filter(organization_id=org_id, biometric_id__iexact=bid)
+                    if inst is not None:
+                        clash = clash.exclude(pk=inst.pk)
+                    if clash.exists():
+                        raise serializers.ValidationError({"biometric_id": ["Another employee has this device ID."]})
         # Batch 62: the login can use the work email only when one is set
         if attrs.get("login_email_source", getattr(inst, "login_email_source", "PERSONAL")) == "WORK" and \
                 not (attrs.get("work_email", getattr(inst, "work_email", None)) or "").strip():
@@ -256,6 +275,7 @@ class EmployeeListSerializer(_EmployeeMaskMixin, EmployeeOrgLinksMixin, serializ
             'alternate_mobile',
             'personal_email',
             'work_email',
+            'biometric_id',
             'login_email_source',
             'address',
             'state',
@@ -338,6 +358,7 @@ class EmployeeDetailSerializer(_EmployeeMaskMixin, EmployeeOrgLinksMixin, serial
             'alternate_mobile',
             'personal_email',
             'work_email',
+            'biometric_id',
             'login_email_source',
             'address',
             'state',
@@ -414,6 +435,7 @@ class EmployeeUpdateSerializer(IgnoreMaskedInputMixin, serializers.ModelSerializ
             'alternate_mobile',
             'personal_email',
             'work_email',
+            'biometric_id',
             'login_email_source',
             'address',
             'state',
@@ -460,6 +482,24 @@ class EmployeeUpdateSerializer(IgnoreMaskedInputMixin, serializers.ModelSerializ
         # Batch 46: an end date (internship / contract) cannot be before the joining date.
         attrs = super().validate(attrs)
         inst = getattr(self, "instance", None)
+        # Batch 63: device ID unique in the company
+        if "biometric_id" in attrs:
+            bid = (attrs.get("biometric_id") or "").strip() or None
+            attrs["biometric_id"] = bid
+            if bid:
+                org_id = getattr(inst, "organization_id", None) or getattr(
+                    (self.context or {}).get("organization"), "id", None)
+                if org_id is None and (self.context or {}).get("request") is not None:
+                    from common.services import get_user_organization
+                    _o, _e = get_user_organization(self.context["request"])
+                    org_id = getattr(_o, "id", None)
+                if org_id is not None:
+                    from .models import Employee as _E
+                    clash = _E.objects.filter(organization_id=org_id, biometric_id__iexact=bid)
+                    if inst is not None:
+                        clash = clash.exclude(pk=inst.pk)
+                    if clash.exists():
+                        raise serializers.ValidationError({"biometric_id": ["Another employee has this device ID."]})
         # Batch 62: the login can use the work email only when one is set
         if attrs.get("login_email_source", getattr(inst, "login_email_source", "PERSONAL")) == "WORK" and \
                 not (attrs.get("work_email", getattr(inst, "work_email", None)) or "").strip():
@@ -543,6 +583,7 @@ class MyEmployeeProfileSerializer(EmployeeOrgLinksMixin, serializers.ModelSerial
             "alternate_mobile",
             "personal_email",
             "work_email",
+            "biometric_id",
             "login_email_source",
             "address",
             "state",

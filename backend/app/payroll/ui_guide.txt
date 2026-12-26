@@ -130,3 +130,10 @@ BATCH 49
   - Payroll settings: "Accounting ledgers" tab -> accounting/settings/: voucher prefix, one row per head
     (label + ledger name, placeholder = default), and a "Component ledgers" table (code from
     known_component_codes + ledger name, add / remove rows).
+
+BATCH 63
+  Payroll settings > Late: one choice "Late rule": Record only / Deduct per late minute (multiplier) /
+  Free late days, then half day. For the last: "Late days allowed before a penalty" (3; help text: "every 4th
+  late day in a pay period counts as ..."), "That late day counts as" Half day / Full day. Switch "Overtime on the same day cancels the late mark" (overtime_covers_late;
+  for per-minute it reads "Late and overtime minutes cancel out over the period"). Replace the two old switches.
+  Payslip detail: show late_rule.penalty_days as "Half day (late rule): 21 Nov, 24 Nov".

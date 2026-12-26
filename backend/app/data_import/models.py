@@ -8,9 +8,10 @@ from django.db import models
 
 class ImportJob(models.Model):
     KIND_CHOICES = [("EMPLOYEES", "Employees"), ("LEAVE_BALANCES", "Opening leave balances"),
-                    ("SALARY", "Salary assignments")]
+                    ("SALARY", "Salary assignments"), ("ATTENDANCE", "Attendance (device / register)")]
     STATUS_CHOICES = [("PREVIEW", "Checked, waiting for confirm"), ("QUEUED", "Queued"), ("RUNNING", "Running"),
-                      ("DONE", "Done"), ("FAILED", "Failed"), ("CANCELLED", "Cancelled")]
+                      ("DONE", "Done"), ("FAILED", "Failed"), ("CANCELLED", "Cancelled"),
+                      ("UNDONE", "Undone")]                                                  # batch 63
 
     organization = models.ForeignKey("accounts.Organization", on_delete=models.CASCADE, related_name="import_jobs")
     kind = models.CharField(max_length=20, choices=KIND_CHOICES, db_index=True)

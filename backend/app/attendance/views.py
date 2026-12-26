@@ -180,7 +180,18 @@ class AttendanceSettingsAPIView(AttendanceBaseAPIView):
                 status=status.HTTP_400_BAD_REQUEST,
             )
 
+        was_face = bool(getattr(settings_obj, "kiosk_face_identify", False))
         serializer.save(updated_by=request.user)
+        if not was_face and serializer.instance.kiosk_face_identify:       # batch 63: build the face index once
+            from .tasks import face_index_task
+            org_id = organization.id
+
+            def go():
+                try:
+                    face_index_task.delay(org_id, True)
+                except Exception:                              # noqa: BLE001
+                    face_index_task(org_id, True)
+            transaction.on_commit(go)
 
         return self.success(
             "Attendance settings retrieved/updated successfully.",
@@ -2535,6 +2546,7 @@ class KioskLoginAPIView(KioskBaseAPIView):
                 "device": {"id": device.id, "name": device.name, "device_code": device.device_code,
                            "branch": {"id": device.branch_id, "name": device.branch.name} if device.branch else None},
                 "organization": {"id": org.id, "name": org.organization_name, "logo": logo},
+                "config": kiosk_config(device, request),              # batch 63
             },
         }, status=status.HTTP_200_OK)
 
@@ -2556,11 +2568,45 @@ class KioskPunchAPIView(KioskBaseAPIView):
             return self.fail("Invalid attendance punch data.", errors=serializer.errors)
         data = serializer.validated_data
 
-        employee = Employee.objects.filter(
-            organization=organization, employee_code__iexact=data["employee_code"].strip(), is_active=True,
-        ).first()
+        # Batch 63: face-only kiosk — no code: the face picks the person
+        st = get_attendance_settings(organization)
+        code = (data.get("employee_code") or "").strip()
+        match = None
+        if code:
+            if getattr(st, "kiosk_face_identify", False) and not getattr(st, "kiosk_code_fallback", True):
+                return self.fail("Typing the employee code is switched off. Look at the camera.",
+                                 errors={"reason": ["CODE_NOT_ALLOWED"]})
+            employee = Employee.objects.filter(
+                organization=organization, employee_code__iexact=code, is_active=True,
+            ).first()
+        else:
+            if not getattr(st, "kiosk_face_identify", False):
+                return self.fail("Validation failed.", errors={"employee_code": ["Required."]})
+            if not data.get("selfie"):
+                return self.fail("Validation failed.", errors={"selfie": ["Take the photo to find who you are."]})
+            if getattr(st, "kiosk_liveness_required", True) and not data.get("liveness_passed"):
+                return self.fail("Blink or turn your head when the kiosk asks, then try again.",
+                                 errors={"reason": ["LIVENESS_REQUIRED"]})
+            from . import face_identify as _fi
+            branch_id = device.branch_id if getattr(st, "kiosk_match_scope", "BRANCH") == "BRANCH" else None
+            try:
+                emp_id, score, second = _fi.identify(
+                    organization, data["selfie"], branch_id=branch_id,
+                    threshold=float(st.kiosk_identify_threshold) / 100.0,
+                    margin=float(st.kiosk_identify_margin) / 100.0)
+            except _fi.NoMatch as exc:
+                return Response({"status": False, "message": exc.message,
+                                 "errors": {"reason": [exc.reason]},
+                                 "data": {"code_fallback": bool(getattr(st, "kiosk_code_fallback", True)),
+                                          "config_version": kiosk_config_version(st)}},
+                                status=status.HTTP_422_UNPROCESSABLE_ENTITY)
+            employee = Employee.objects.filter(organization=organization, pk=emp_id, is_active=True).first()
+            match = {"score": round(score, 4), "second_score": round(second, 4), "by": "FACE"}
         if employee is None:
             return self.fail("Employee not found.", status.HTTP_404_NOT_FOUND)
+        before = AttendanceRecord.objects.filter(organization=organization, employee=employee,
+                                                 work_date__gte=timezone.localdate() - timedelta(days=1)) \
+            .values("id", "work_date", "status", "entry_source", "manual_note").order_by("-work_date").first()
 
         try:
             with transaction.atomic():     # a rejected punch leaves nothing behind
@@ -2572,9 +2618,10 @@ class KioskPunchAPIView(KioskBaseAPIView):
                     gps_accuracy_meters=data.get("gps_accuracy_meters"),
                     selfie_file=data.get("selfie"),
                     recorded_by=None,
-                    expected_punch_type=data["punch_type"],
+                    expected_punch_type=None if data["punch_type"] == "AUTO" else data["punch_type"],
                     extra_details={"source": "KIOSK", "device_id": device.id, "device_name": device.name,
-                                   "device_code": device.device_code},
+                                   "device_code": device.device_code,
+                                   **({"identified_by": "FACE", "identify_score": match["score"]} if match else {})},
                 )
         except ValueError as exc:
             return self.fail(str(exc))
@@ -2609,6 +2656,11 @@ class KioskPunchAPIView(KioskBaseAPIView):
                              "photo": photo},
                 "punch": AttendancePunchSerializer(punch).data,
                 "attendance": AttendanceRecordSerializer(attendance).data,
+                # batch 63
+                "identified": match,
+                "undo_token": kiosk_undo_token(device, punch, attendance, before),
+                "undo_seconds": int(getattr(st, "kiosk_undo_seconds", 30) or 0),
+                "config_version": kiosk_config_version(st),
             },
         }, status=status.HTTP_201_CREATED)
 
@@ -3568,3 +3620,461 @@ class AttendanceManualUndoAPIView(_ManualAttendanceBase):
         c = result["counts"]
         verb = "Would remove" if result["preview"] else "Removed"
         return self.success(f"{verb} {c['removed']} manual day(s); {c['skipped']} kept.", result)
+
+
+# =========================================================
+# Batch 63: late rule summary ("late 2 of 3 free this period")
+# =========================================================
+def late_summary(employee, organization, reference=None):
+    """The payroll period's late picture for one employee (same counting as payroll)."""
+    from app.payroll.models import PayrollSettings
+    from app.payroll.services.attendance import compute_attendance_counts
+    from app.payroll.services.common import compute_cycle_period
+    ps = PayrollSettings.objects.filter(organization=organization).first()
+    mode = getattr(ps, "late_penalty_mode", "NONE") if ps else "NONE"
+    start, end = compute_cycle_period(ps.cycle_start_day if ps else 1, reference)
+    out = {"period_start": start, "period_end": end, "mode": mode,
+           "late_free_count": getattr(ps, "late_free_count", 3) if ps else 3,
+           "late_penalty": getattr(ps, "late_penalty", "HALF_DAY") if ps else "HALF_DAY",
+           "overtime_covers_late": bool(getattr(ps, "overtime_covers_late", False)) if ps else False}
+    late_days = list(AttendanceRecord.objects.filter(organization=organization, employee=employee,
+                                                     work_date__range=(start, min(end, timezone.localdate())),
+                                                     late_minutes__gt=0)
+                     .order_by("work_date").values("work_date", "late_minutes", "status", "overtime_minutes"))
+    out["late_minutes"] = sum(r["late_minutes"] or 0 for r in late_days)
+    out["days"] = late_days
+    if mode == "COUNT_RULE" and ps is not None:
+        info = compute_attendance_counts(employee, organization, start, end, ps).get("late_rule") or {}
+        free = int(info.get("free", out["late_free_count"]) or 0)
+        block = free + 1
+        counted = len(info.get("late_days", []))
+        penalties = info.get("penalty_days", [])
+        until_next = block - (counted % block)            # late days until the next penalty (that one included)
+        out.update({"counted_late_days": counted, "penalty_count": len(penalties), "penalty_days": penalties,
+                    "covered_by_overtime": info.get("covered_by_overtime", []),
+                    "block_size": block, "free_left": until_next - 1, "next_late_is_penalty": until_next == 1,
+                    "message": late_message(counted, len(penalties), until_next, free, out["late_penalty"])})
+    elif mode == "PER_MINUTE":
+        out["message"] = (f"You were late {len(late_days)} time(s) this pay period ({out['late_minutes']} minutes). "
+                          "Late minutes are deducted from your salary." if late_days else
+                          "No late marks this pay period.")
+    else:
+        out["message"] = (f"You were late {len(late_days)} time(s) this pay period." if late_days
+                          else "No late marks this pay period.")
+    return out
+
+
+def _times(n, word="time"):
+    return f"{n} {word}" + ("" if n == 1 else "s")
+
+
+def late_message(counted, penalties, until_next, free, penalty):
+    """Batch 63: plain words for the employee app (COUNT_RULE)."""
+    what = "a half day" if penalty == "HALF_DAY" else "an absent day"
+    noun = "half day" if penalty == "HALF_DAY" else "absent day"
+    if counted == 0:
+        if not free:
+            return f"No late marks this pay period. Every late day counts as {what}."
+        return (f"No late marks this pay period. You can be late {_times(free)}; "
+                f"the late day after that counts as {what}.")
+    done = f"You were late {_times(counted)} this pay period"
+    done += f" ({penalties} counted as {_times(penalties, noun)[len(str(penalties)) + 1:]})." if penalties else "."
+    if until_next == 1:
+        return f"{done} Your next late day will count as {what}."
+    left = until_next - 1
+    return f"{done} {_times(left, 'more late day')} allowed before the next one counts as {what}."
+
+
+class MyLateSummaryAPIView(AttendanceBaseAPIView):
+    """#E {reference? 'YYYY-MM' (the period that starts in that month) | 'current'} -> my late days this payroll
+    period: counted, free used / left, days that will count as half / full day, days covered by overtime."""
+
+    def post(self, request):
+        organization, err = self.get_organization(request)
+        if err:
+            return err
+        employee = get_employee_for_user(request.user, organization)
+        if not employee:
+            return self.failure("No active employee profile is linked to this user.", status.HTTP_404_NOT_FOUND)
+        try:
+            data = late_summary(employee, organization, request.data.get("reference") or None)
+        except ValueError as exc:
+            return self.failure(str(exc))
+        return self.success("Late summary fetched.", data)
+
+
+class LateSummaryAPIView(AttendanceBaseAPIView):
+    """#A #RM {employee_id, reference?} same for one employee in scope (attendance.view_team / view_all)."""
+    rm_codes = ("attendance.view_team",)
+
+    def post(self, request):
+        from app.employees.models import Employee
+        organization, err = self.get_organization(request)
+        if err:
+            return err
+        scope, err = self.attendance_scope(request, organization)
+        if err:
+            return err
+        emp = Employee.objects.filter(organization=organization, is_active=True,
+                                      id=request.data.get("employee_id") if str(request.data.get("employee_id") or "")
+                                      .isdigit() else 0).first()
+        if emp is None:
+            return self.failure("Employee not found.", status.HTTP_404_NOT_FOUND)
+        if not scope.allows(emp.id):
+            return self.failure("This employee is outside your scope.", status.HTTP_403_FORBIDDEN)
+        try:
+            data = late_summary(emp, organization, request.data.get("reference") or None)
+        except ValueError as exc:
+            return self.failure(str(exc))
+        return self.success("Late summary fetched.", data)
+
+
+# =========================================================
+# Batch 63: attendance file import (any device / register). perm attendance.correct.
+#   import/inspect/  multipart {file} -> headers, sample, guessed matching, saved profiles
+#   import/preview/  multipart {file, profile_id? | shape + mapping + date_order? + match_by?, overwrite?, reason?,
+#                    save_profile_name?} -> import job (PREVIEW). Confirm / list / detail / result file / cancel:
+#                    imports/confirm|list|detail|result-file|cancel ({job_id}).
+#   import/undo/     {job_id}
+#   import/profiles/ {} list | {action: save, id?, name, shape, mapping, date_order?, match_by?} | {action: delete, id}
+#   import/link-ids/ {links: [{device_id, employee_id}]}  (unmatched IDs -> Employee.biometric_id)
+# =========================================================
+class _ImportBase(AttendanceBaseAPIView):
+    required_perms = ("attendance.correct",)
+
+    def json_value(self, request, key, default=None):
+        import json as _j
+        v = request.data.get(key, default)
+        if isinstance(v, str) and v.strip()[:1] in ("{", "["):
+            try:
+                return _j.loads(v)
+            except ValueError:
+                return default
+        return v
+
+    def fail_import(self, exc):
+        return Response({"status": False, "message": exc.message, **({"errors": exc.errors} if exc.errors else {})},
+                        status=status.HTTP_400_BAD_REQUEST)
+
+
+class AttendanceImportInspectAPIView(_ImportBase):
+    def post(self, request):
+        from . import device_import as di
+        organization, err = self.get_organization(request)
+        if err:
+            return err
+        upload = request.FILES.get("file")
+        if upload is None:
+            return Response({"status": False, "message": "Validation failed.", "errors": {"file": ["Upload the file."]}},
+                            status=status.HTTP_400_BAD_REQUEST)
+        try:
+            data = di.inspect(organization, upload)
+        except di.DeviceImportError as exc:
+            return self.fail_import(exc)
+        return self.success("File read. Check the column matching, then preview.", data)
+
+
+class AttendanceImportPreviewAPIView(_ImportBase):
+    def post(self, request):
+        from app.data_import import services as dsvc
+        from . import device_import as di
+        from .models import AttendanceImportProfile
+        organization, err = self.get_organization(request)
+        if err:
+            return err
+        upload = request.FILES.get("file")
+        if upload is None:
+            return Response({"status": False, "message": "Validation failed.", "errors": {"file": ["Upload the file."]}},
+                            status=status.HTTP_400_BAD_REQUEST)
+        cfg = {}
+        prof = None
+        if request.data.get("profile_id") not in (None, ""):
+            prof = AttendanceImportProfile.objects.filter(organization=organization,
+                                                          id=request.data.get("profile_id")).first()
+            if prof is None:
+                return self.failure("Import profile not found.", status.HTTP_404_NOT_FOUND)
+            cfg = {"shape": prof.shape, "mapping": prof.mapping, "date_order": prof.date_order,
+                   "match_by": prof.match_by, "profile_id": prof.id}
+        for k in ("shape", "date_order", "match_by"):
+            if request.data.get(k):
+                cfg[k] = str(request.data.get(k)).upper()
+        mapping = self.json_value(request, "mapping")
+        if isinstance(mapping, dict) and mapping:
+            cfg["mapping"] = mapping
+        if not cfg.get("mapping") or not cfg.get("shape"):
+            return Response({"status": False, "message": "Validation failed.",
+                             "errors": {"mapping": ["Send profile_id, or shape + mapping from import/inspect/."]}},
+                            status=status.HTTP_400_BAD_REQUEST)
+        if cfg.get("date_order", "DMY") not in ("DMY", "MDY", "YMD") or \
+                cfg.get("match_by", "AUTO") not in ("AUTO", "DEVICE_ID", "EMPLOYEE_CODE"):
+            return Response({"status": False, "message": "Validation failed.",
+                             "errors": {"date_order": ["DMY | MDY | YMD"], "match_by": ["AUTO | DEVICE_ID | EMPLOYEE_CODE"]}},
+                            status=status.HTTP_400_BAD_REQUEST)
+        cfg["overwrite"] = bool(self.parse_bool(request.data.get("overwrite"))) if hasattr(self, "parse_bool") else \
+            str(request.data.get("overwrite")).lower() in ("1", "true", "yes")
+        cfg["reason"] = request.data.get("reason") or ""
+        try:
+            with transaction.atomic():
+                job = di.preview(organization, upload, request.user, cfg)
+                name = str(request.data.get("save_profile_name") or "").strip()[:80]
+                if name:
+                    p, _c = AttendanceImportProfile.objects.update_or_create(
+                        organization=organization, name=name,
+                        defaults={"shape": cfg["shape"], "mapping": cfg["mapping"],
+                                  "date_order": cfg.get("date_order") or "DMY",
+                                  "match_by": cfg.get("match_by") or "AUTO", "created_by": request.user})
+                    job.options = {**job.options, "profile_id": p.id}
+                    job.save(update_fields=["options"])
+        except di.DeviceImportError as exc:
+            return self.fail_import(exc)
+        s = job.options.get("summary") or {}
+        msg = (f"{job.valid_rows} day(s) ready ({s.get('ADD', 0)} new, {s.get('MERGE', 0)} merged, "
+               f"{s.get('ABSENT', 0) + s.get('REPLACE', 0)} other); {job.error_rows} skipped"
+               + (f"; {s['UNMATCHED']} row(s) with unknown IDs" if s.get("UNMATCHED") else "")
+               + ". Nothing is saved until you confirm.")
+        return self.success(msg, dsvc.job_row(job, full=True), http_status=status.HTTP_201_CREATED)
+
+
+class AttendanceImportUndoAPIView(_ImportBase):
+    def post(self, request):
+        from app.data_import import services as dsvc
+        from app.data_import.models import ImportJob
+        from . import device_import as di
+        organization, err = self.get_organization(request)
+        if err:
+            return err
+        job = ImportJob.objects.filter(organization=organization, kind="ATTENDANCE",
+                                       id=request.data.get("job_id") or 0).first()
+        if job is None:
+            return self.failure("Import not found.", status.HTTP_404_NOT_FOUND)
+        try:
+            out = di.undo(job, request.user)
+        except di.DeviceImportError as exc:
+            return self.fail_import(exc)
+        self.audit(request=request, organization=organization, action="UPDATE", module="ATTENDANCE",
+                   object_type="ImportJob", object_id=job.id,
+                   description=f"Attendance import #{job.id} undone ({out['undone']} days).")
+        return self.success(f"{out['undone']} day(s) put back; {len(out['skipped'])} could not be.",
+                            {**out, "job": dsvc.job_row(job)})
+
+
+class AttendanceImportProfilesAPIView(_ImportBase):
+    def post(self, request):
+        from . import device_import as di
+        from .models import AttendanceImportProfile
+        organization, err = self.get_organization(request)
+        if err:
+            return err
+        action = str(request.data.get("action") or "").lower()
+        if action == "delete":
+            n = AttendanceImportProfile.objects.filter(organization=organization, id=request.data.get("id") or 0) \
+                .delete()[0]
+            if not n:
+                return self.failure("Import profile not found.", status.HTTP_404_NOT_FOUND)
+        elif action == "save":
+            mapping = self.json_value(request, "mapping") or {}
+            name = str(request.data.get("name") or "").strip()[:80]
+            shape = str(request.data.get("shape") or "").upper()
+            errs = {}
+            if not name:
+                errs["name"] = ["Required."]
+            if shape not in ("PUNCH_LOG", "DAILY_SUMMARY"):
+                errs["shape"] = ["PUNCH_LOG | DAILY_SUMMARY"]
+            if not isinstance(mapping, dict) or "person" not in mapping:
+                errs["mapping"] = ["{field: column name}; person is required."]
+            elif set(mapping) - set(di.FIELDS):
+                errs["mapping"] = ["Fields: " + ", ".join(di.FIELDS)]
+            do = str(request.data.get("date_order") or "DMY").upper()
+            mb = str(request.data.get("match_by") or "AUTO").upper()
+            if do not in ("DMY", "MDY", "YMD"):
+                errs["date_order"] = ["DMY | MDY | YMD"]
+            if mb not in ("AUTO", "DEVICE_ID", "EMPLOYEE_CODE"):
+                errs["match_by"] = ["AUTO | DEVICE_ID | EMPLOYEE_CODE"]
+            if errs:
+                return Response({"status": False, "message": "Validation failed.", "errors": errs},
+                                status=status.HTTP_400_BAD_REQUEST)
+            p = AttendanceImportProfile.objects.filter(organization=organization, id=request.data.get("id") or 0).first()
+            if request.data.get("id") and p is None:
+                return self.failure("Import profile not found.", status.HTTP_404_NOT_FOUND)
+            if AttendanceImportProfile.objects.filter(organization=organization, name__iexact=name) \
+                    .exclude(pk=getattr(p, "pk", None)).exists():
+                return Response({"status": False, "message": "Validation failed.",
+                                 "errors": {"name": ["A profile with this name exists."]}},
+                                status=status.HTTP_400_BAD_REQUEST)
+            p = p or AttendanceImportProfile(organization=organization, created_by=request.user)
+            p.name, p.shape, p.mapping, p.date_order, p.match_by = name, shape, mapping, do, mb
+            p.preset = str(request.data.get("preset") or "")[:40]
+            p.save()
+        rows = [di.profile_row(p) for p in AttendanceImportProfile.objects.filter(organization=organization)]
+        return self.success("Import profiles.", rows)
+
+
+class AttendanceImportLinkIdsAPIView(_ImportBase):
+    """Also needs employee.update (it changes the employee's device ID)."""
+
+    def post(self, request):
+        from common.permissions import has_perm
+        from . import device_import as di
+        organization, err = self.get_organization(request)
+        if err:
+            return err
+        if not has_perm(request, organization, "employee.update"):
+            return self.failure("You do not have permission to change employees.", status.HTTP_403_FORBIDDEN)
+        links = self.json_value(request, "links", [])
+        if not isinstance(links, list) or not links or len(links) > 1000:
+            return Response({"status": False, "message": "Validation failed.",
+                             "errors": {"links": ["1 to 1000 {device_id, employee_id}."]}},
+                            status=status.HTTP_400_BAD_REQUEST)
+        done, errors = di.link_ids(organization, links)
+        return self.success(f"{len(done)} device ID(s) saved.", {"done": done, "errors": errors})
+
+
+# =========================================================
+# Batch 63: kiosk config, undo ("Not you?"), face index
+# =========================================================
+def kiosk_config_version(st):
+    import hashlib
+    keys = ("attendance_mode", "photo_required", "location_required", "kiosk_face_identify", "kiosk_match_scope",
+            "kiosk_liveness_required", "kiosk_code_fallback", "kiosk_identify_threshold", "kiosk_identify_margin",
+            "kiosk_undo_seconds")
+    raw = "|".join(str(getattr(st, k, "")) for k in keys)
+    return hashlib.sha1(raw.encode()).hexdigest()[:12]
+
+
+def kiosk_config(device, request=None):
+    from . import face_identify as _fi
+    org = device.organization
+    st = get_attendance_settings(org)
+    face_on = bool(getattr(st, "kiosk_face_identify", False))
+    branch_id = device.branch_id if getattr(st, "kiosk_match_scope", "BRANCH") == "BRANCH" else None
+    idx = _fi.status(org, branch_id) if face_on else None
+    out = {
+        "punch_allowed": getattr(st, "attendance_mode", "PUNCH") != "MANUAL",
+        "photo_required": bool(st.photo_required), "location_required": bool(st.location_required),
+        "face_identify": {
+            "enabled": face_on, "employee_code_fallback": bool(getattr(st, "kiosk_code_fallback", True)),
+            "match_scope": "BRANCH" if branch_id else "COMPANY",
+            "liveness_required": bool(getattr(st, "kiosk_liveness_required", True)),
+            "undo_seconds": int(getattr(st, "kiosk_undo_seconds", 30) or 0),
+            "index_ready": bool(idx and idx["index_ready"]), "ready": idx["ready"] if idx else 0,
+            "missing": (idx["not_built"] + len([p for p in idx["problems"] if p["status"] != "NOT_BUILT"])) if idx else 0,
+        },
+        "punch_types": ["AUTO", "CHECK_IN", "CHECK_OUT"] if face_on else ["CHECK_IN", "CHECK_OUT"],
+        "selfie": {"max_bytes": 8 * 1024 * 1024, "max_dimension": 1280, "one_face": True},
+        "server_time": timezone.now(),
+        "config_version": kiosk_config_version(st),
+    }
+    if request is not None:
+        try:
+            from app.accounts.app_versions import check
+            raw = getattr(request, "_request", request)
+            res = check(raw.META.get("HTTP_X_APP_PLATFORM"), raw.META.get("HTTP_X_APP_VERSION"))
+            out["app_update"] = res
+        except Exception:                                      # noqa: BLE001
+            out["app_update"] = None
+    return out
+
+
+def kiosk_undo_token(device, punch, attendance, before):
+    from django.core import signing
+    prev = before if before and before["id"] == attendance.id else None
+    if prev:
+        prev = {"status": prev["status"], "entry_source": prev["entry_source"], "manual_note": prev["manual_note"]}
+    return signing.dumps({"p": punch.id, "d": device.id, "a": attendance.id, "prev": prev}, salt="kiosk-undo",
+                         compress=True)
+
+
+class KioskConfigAPIView(KioskBaseAPIView):
+    """#KIOSK what this kiosk should do (call on start and whenever config_version in an answer changes)."""
+
+    def post(self, request):
+        device, err = self.get_device(request)
+        if err:
+            return err
+        AttendanceDevice.objects.filter(pk=device.pk).update(last_seen_at=timezone.now(), last_ip=client_ip(request))
+        return Response({"status": True, "message": "Kiosk settings.", "data": kiosk_config(device, request)})
+
+
+class KioskUndoAPIView(KioskBaseAPIView):
+    """#KIOSK {undo_token} within undo_seconds of the punch ("Not you?"): the punch is taken back."""
+
+    def post(self, request):
+        from django.core import signing
+        device, err = self.get_device(request)
+        if err:
+            return err
+        st = get_attendance_settings(device.organization)
+        secs = int(getattr(st, "kiosk_undo_seconds", 30) or 0)
+        if secs <= 0:
+            return self.fail("Undo is switched off.")
+        try:
+            tok = signing.loads(str(request.data.get("undo_token") or ""), salt="kiosk-undo", max_age=secs + 5)
+        except signing.SignatureExpired:
+            return self.fail("Too late to undo. Ask HR to correct it.", status.HTTP_410_GONE)
+        except signing.BadSignature:
+            return self.fail("Validation failed.", errors={"undo_token": ["Invalid."]})
+        if tok.get("d") != device.id:
+            return self.fail("This punch was made on another kiosk.", status.HTTP_403_FORBIDDEN)
+        with transaction.atomic():
+            punch = AttendancePunch.objects.select_related("attendance").select_for_update().filter(
+                pk=tok.get("p"), attendance_id=tok.get("a"), attendance__organization=device.organization).first()
+            if punch is None:
+                return self.fail("Already undone.", status.HTTP_410_GONE)
+            rec = punch.attendance
+            if rec.punches.filter(punched_at__gt=punch.punched_at).exists():
+                return self.fail("A later punch exists; ask HR to correct it.", status.HTTP_409_CONFLICT)
+            who = rec.employee
+            ptype = punch.punch_type
+            punch.delete()
+            if ptype == "CHECK_OUT":
+                rec.check_out = None
+                rec.status = "INCOMPLETE"
+                rec.save()
+                calculate_attendance(rec)
+            elif tok.get("prev") is None and not rec.punches.exists():
+                rec.delete()
+                rec = None
+            else:
+                prev = tok.get("prev") or {}
+                rec.check_in = None
+                rec.net_work_minutes = rec.late_minutes = rec.early_departure_minutes = rec.overtime_minutes = 0
+                rec.status = prev.get("status") or "INCOMPLETE"
+                rec.entry_source = prev.get("entry_source") or rec.entry_source
+                rec.manual_note = prev.get("manual_note") or ""
+                rec.save()
+        try:
+            log_activity(request=None, user=None, action="DELETE", module="ATTENDANCE", object_type="AttendancePunch",
+                         object_id=tok.get("p"),
+                         description=f"{ptype} for {who.employee_code} undone at kiosk {device.device_code} (Not you?).")
+        except Exception:
+            pass
+        return Response({"status": True, "message": "Punch taken back. Try again.",
+                         "data": {"punch_type": ptype, "employee_code": who.employee_code,
+                                  "attendance_id": rec.id if rec else None}})
+
+
+class FaceIndexAPIView(AttendanceBaseAPIView):
+    """#A perm settings.manage | attendance.correct  {} state | {action: build, only_missing?} (background)."""
+
+    def post(self, request):
+        from common.permissions import has_any_perm
+        from . import face_identify as _fi
+        organization, err = self.get_organization(request)
+        if err:
+            return err
+        if not has_any_perm(request, organization, ("settings.manage", "attendance.correct")):
+            return self.failure("You do not have permission to perform this action.", status.HTTP_403_FORBIDDEN)
+        if str(request.data.get("action") or "").lower() == "build":
+            only = str(request.data.get("only_missing") or "").lower() in ("1", "true", "yes")
+            from .tasks import face_index_task
+            org_id = organization.id
+
+            def go():
+                try:
+                    face_index_task.delay(org_id, only)
+                except Exception:                              # noqa: BLE001
+                    face_index_task(org_id, only)
+            transaction.on_commit(go)
+            return self.success("Building face signatures in the background. Refresh in a minute.",
+                                _fi.status(organization))
+        return self.success("Face index.", _fi.status(organization))

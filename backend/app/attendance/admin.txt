@@ -1003,3 +1003,65 @@ BATCH 59 — MANUAL ATTENDANCE (perm attendance.correct; employees in the caller
            HAS_PUNCHES (undo).
   Records: entry_source PUNCH | MANUAL | BULK and manual_note in list / detail answers. Payroll counts them like
   any day (P = 1, HD = 0.5); regenerate a draft payroll afterwards.
+
+BATCH 63 — LATE SUMMARY, ABSENT-THEN-PUNCH, FILE IMPORT FROM ANY DEVICE, FACE-ONLY KIOSK
+  late-summary/ (#A #RM, attendance.view_team | view_all) {employee_id, reference? YYYY-MM | current} and
+  my-late/ (#E) {reference?} -> {period_start, period_end, mode, late_free_count, late_penalty,
+  overtime_covers_late, late_minutes, days [{work_date, late_minutes, status, overtime_minutes}], message (plain
+  words for the employee); COUNT_RULE: counted_late_days, penalty_count, penalty_days, covered_by_overtime,
+  block_size (free + 1), free_left (late days still allowed before the next penalty), next_late_is_penalty}.
+  Same counting as payroll (every (free + 1)th late day; restarts each payroll period).
+  Absent then punch: a day marked ABSENT (manual register, bulk or automatic) and the person punches in before the
+  shift ends -> the punch is taken, the day becomes entry_source PUNCH with a note, and HR (attendance.correct
+  holders + owner) and the reporting manager get ATTENDANCE_ABSENT_THEN_PUNCHED.
+
+  FILE IMPORT (perm attendance.correct). Any device / register export: .xlsx, .csv, .txt / .dat (ZKTeco attlog
+  without a header is read). Old .xls: save as .xlsx first. Up to 60,000 rows, 10 MB.
+  1. import/inspect/ multipart {file} -> headers, sample (10 rows), rows, mapping {field: column name} (guessed),
+     shape PUNCH_LOG | DAILY_SUMMARY, preset ("looks like ZKTeco / eSSL ..."), date_order DMY | MDY | YMD,
+     fields {key: label}, profiles, matching_profile_id.
+     Fields: person (required), name, datetime, date, time, in_time, out_time, direction, status.
+     PUNCH_LOG needs datetime (or date + time); DAILY_SUMMARY needs date + in / out (or status P / A / HD).
+  2. import/preview/ multipart {file, profile_id? | shape + mapping (JSON), date_order?, match_by? AUTO | DEVICE_ID |
+     EMPLOYEE_CODE, overwrite? + reason (replace manual register days), save_profile_name?} -> import job (PREVIEW)
+     + attendance {summary {ADD, MERGE, ABSENT, REPLACE, FUTURE, NOT_EMPLOYED, PAYROLL_FINALIZED, ON_LEAVE,
+     PENDING_REQUEST, ALREADY_MARKED, APP_PUNCHES, NO_CHANGE, NO_TIMES, LEAVE_IN_FILE, OFF_IN_FILE, UNMATCHED},
+     unmatched [{ref, name, rows}], bad_rows, draft_payrolls (regenerate after import), date_from / date_to}, days
+     [{employee_code, name, date, in, out, punches, action, reason, reason_label, flags, was?}] (first 300).
+     Nothing is saved.
+  3. imports/confirm/ {job_id} (the common import confirm; background) -> imports/detail/, imports/list/
+     (kind ATTENDANCE), imports/result-file/.
+  4. import/undo/ {job_id} -> every imported day back as it was (days added are removed; merged days get their
+     old times). Not for days whose payroll was finalized since, or with a waiting correction. Once.
+  Rules per employee-day: first punch = in, last = out (direction column only informs); same-minute duplicates
+  count once; after-midnight punches of an overnight shift belong to the shift day; a summary out time earlier
+  than the in time = next day. One punch only on a past day -> PENDING_REVIEW (fix with a correction).
+  Day with app / kiosk punches: settings device_import_merge MERGE (default: earliest in, latest out) |
+  KEEP_APP (skipped) | DEVICE_WINS. Manual register / bulk days are kept unless overwrite + reason. Approved
+  leave, finalized payroll, waiting corrections, future days, before joining / after leaving: skipped. Work on a
+  weekly off / holiday is imported. Leave / off codes in the file are not imported (apply leave in Leave).
+  Records: entry_source DEVICE, note "Imported from <file> (import #id)"; punches carry verification_details
+  {source DEVICE, import_job}.
+  import/profiles/ {} list | {action save, id?, name, shape, mapping, date_order?, match_by?, preset?} |
+  {action delete, id}. import/link-ids/ {links [{device_id, employee_id}]} (also employee.update) -> sets
+  Employee.biometric_id for IDs the preview could not match.
+  Employee NEW biometric_id ("Device ID", unique per company) in employee create / update / lists and the
+  employee import template ("Device ID" column).
+  Template for hand registers: imports/templates/ {kind ATTENDANCE} (Employee code, Date, In time, Out time,
+  Status).
+
+  FACE-ONLY KIOSK (off by default). attendance/settings/ NEW kiosk_face_identify (false), kiosk_match_scope
+  BRANCH | COMPANY (BRANCH = the device's branch; company when the device has none), kiosk_liveness_required
+  (true), kiosk_code_fallback (true), kiosk_identify_threshold (45, 30-90), kiosk_identify_margin (6, 0-30),
+  kiosk_undo_seconds (30, 0-120). Switching it on builds the face index in the background.
+  The face picks the person: the best match must reach the threshold and beat the next person by the margin.
+  Signatures (128 numbers per person, from the profile photo, OpenCV SFace) are rebuilt when a photo changes and
+  removed when the photo is removed or the person leaves. No photo is copied.
+  face-index/ (settings.manage | attendance.correct) {} -> {employees, ready, no_photo, not_built, problems
+  [{employee_code, name, status NO_FACE | MANY_FACES | ERROR | NOT_BUILT, message}], index_ready} | {action build,
+  only_missing?} (background).
+  kiosk/login/ answer NEW config (same as kiosk/config/). kiosk/punch/ NEW punch_type AUTO, employee_code optional
+  (face-only on), liveness_passed; answer NEW identified {by FACE, score, second_score}, undo_token, undo_seconds,
+  config_version. No match -> 422 errors.reason NO_FACE | NO_MATCH | AMBIGUOUS | INDEX_EMPTY + data
+  {code_fallback}. 400 LIVENESS_REQUIRED, CODE_NOT_ALLOWED. kiosk/undo/ {undo_token} ("Not you?").
+  Employees should accept the BIOMETRIC legal document (subscriptions) before the company turns this on.

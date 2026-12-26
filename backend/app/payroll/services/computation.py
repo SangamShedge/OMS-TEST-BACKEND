@@ -488,6 +488,15 @@ def apply_late_deduction(line_items, settings, per_day_rate, late_minutes, extra
     return amount
 
 
+def _late_rule_out(info):
+    """Batch 63: COUNT_RULE outcome for the payslip breakdown (dates as text)."""
+    if not info or not info.get("enabled"):
+        return None
+    return {"free": info["free"], "penalty": info["penalty"], "late_days": len(info["late_days"]),
+            "free_used": len(info["free_days"]), "penalty_days": [str(d) for d in info["penalty_days"]],
+            "covered_by_overtime": [str(d) for d in info["covered_by_overtime"]]}
+
+
 def compute_payslip_data(employee, organization, period_start, period_end, include_adjustments=True):
     """
     Compute one employee's payslip. Returns a dict ready for persistence.
@@ -1008,6 +1017,8 @@ def compute_payslip_data(employee, organization, period_start, period_end, inclu
         "late_overtime_adjusted_minutes": late_ot["adjusted_minutes"],
         "late_minutes_after_adjustment": late_ot["late_minutes_after_adjustment"],
         "overtime_minutes_after_adjustment": late_ot["overtime_minutes_after_adjustment"],
+        "late_penalty_mode": getattr(settings, "late_penalty_mode", "NONE"),                  # batch 63
+        "late_rule": _late_rule_out(attendance.get("late_rule")),
         "weekly_off_work_adjustment_enabled": bool(weekly_off_adj.get("enabled", False)),
         "absent_days_before_adjustment": str(weekly_off_adj.get("absent_days_before_adjustment", counts["absent_days"])),
         "weekly_off_worked_days": str(weekly_off_adj.get("weekly_off_worked_days", ZERO)),

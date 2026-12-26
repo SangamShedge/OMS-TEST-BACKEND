@@ -711,6 +711,7 @@ def process_attendance_punch(
             raise ValueError("No open check-in to check out from. Check in first.")
         raise ValueError("Already checked in. Use check-out.")
 
+    was_marked_absent = False                                     # batch 63
     # If there is no active checkout, determine the correct shift date.
     if punch_type == "CHECK_IN":
         work_date = get_attendance_work_date(
@@ -730,6 +731,8 @@ def process_attendance_punch(
                 "Attendance already exists for this work date. "
                 "Use the attendance correction request if it is incorrect."
             )
+        # Batch 63: a day marked absent (register / bulk / auto) and the person turns up: the punch wins.
+        was_marked_absent = attendance.pk is not None and attendance.status == "ABSENT"
 
         if attendance.scheduled_end and now >= attendance.scheduled_end:
             raise ValueError(
@@ -783,9 +786,15 @@ def process_attendance_punch(
         punch.selfie.name = selfie_path
     punch.save()
 
+    marked_absent = punch_type == "CHECK_IN" and was_marked_absent
     if punch_type == "CHECK_IN":
         attendance.check_in = now
         attendance.created_by = recorded_by
+        if marked_absent:                                         # batch 63
+            old_source = attendance.entry_source
+            attendance.entry_source = "PUNCH"
+            attendance.manual_note = (f"Marked absent ({old_source.lower()}), then punched in at "
+                                      f"{timezone.localtime(now):%H:%M}.")[:255]
     else:
         attendance.check_out = now
 
@@ -793,8 +802,34 @@ def process_attendance_punch(
     attendance.save()
 
     calculate_attendance(attendance)
+    if marked_absent:
+        _tell_absent_then_punched(employee, organization, attendance, now)
 
     return attendance, punch
+
+
+def _tell_absent_then_punched(employee, organization, attendance, when):
+    """Batch 63: HR (attendance.correct holders + owner) and the reporting manager hear about it."""
+    try:
+        from app.approvals.engine import _users_with_code
+        from app.communications.notification_service import notify
+        users = {u.id: u for u in _users_with_code(organization, "attendance.correct")}
+        mgr = employee.reports_to if employee.reports_to_id else None
+        if mgr is not None and mgr.is_active and mgr.user_id:
+            users[mgr.user_id] = mgr.user
+        users.pop(employee.user_id, None)
+        if not users:
+            return
+        name = f"{employee.first_name} {employee.last_name or ''}".strip()
+        transaction.on_commit(lambda: notify(
+            users=list(users.values()), event_code="ATTENDANCE_ABSENT_THEN_PUNCHED",
+            title="Marked absent, then punched in",
+            body=f"{name} ({employee.employee_code}) was marked absent on {attendance.work_date:%d %b} and punched "
+                 f"in at {timezone.localtime(when):%H:%M}. The day now follows the punches.",
+            reference_type="attendance", reference_id=attendance.id))
+    except Exception:                                          # noqa: BLE001
+        import logging
+        logging.getLogger(__name__).exception("Absent-then-punch notice failed")
 
 
 # =========================================================

@@ -2683,3 +2683,22 @@ BATCH 58 — PAYSLIP MODE, LWF FIXED AMOUNTS, HALF-YEARLY / YEARLY PT
     (earlier payslips of the period + this month). PT line calculation_details: frequency, period_from,
     period_income, slab, explanation. Monthly states (Maharashtra) unchanged.
   Statutory report "lwf" shows the June / December amounts as before (from the payroll records).
+
+BATCH 63 — LATE RULE (replaces late_deduction_enabled + adjust_late_with_overtime)
+  payroll/settings/ NEW late_penalty_mode NONE | PER_MINUTE | COUNT_RULE (default NONE), late_free_count (3, 0-31),
+  late_penalty HALF_DAY | FULL_DAY, overtime_covers_late (false). late_deduction_multiplier stays (PER_MINUTE).
+    NONE        late minutes only recorded.
+    PER_MINUTE  late minutes x per-minute rate x multiplier (as the old late_deduction_enabled).
+    COUNT_RULE  per payroll period, in date order: every (late_free_count + 1)th late day counts as a half day
+                (HALF_DAY) or an absent day (FULL_DAY). 3 free and 10 late days -> the 4th and 8th are half days.
+                The count starts again each payroll period (left-over late days do not carry over). Days that
+                are already a half day / absent by the attendance rules are not counted. Records never change.
+    overtime_covers_late: NONE / PER_MINUTE -> late and overtime minutes offset for the period (as the old
+    adjust_late_with_overtime); COUNT_RULE -> a late day with at least as many overtime minutes that same day is
+    not counted.
+  The old keys late_deduction_enabled / adjust_late_with_overtime are still answered (worked out from the new
+  fields) and still accepted when sent (true = PER_MINUTE / overtime_covers_late). New screens use the new fields.
+  Payslip calculation NEW late_penalty_mode, late_rule {free, penalty, late_days, free_used, penalty_days [dates],
+  covered_by_overtime [dates]} (COUNT_RULE); notes list each penalty day. Simulator settings_used adds the new fields.
+  Moving existing companies (once, around the migration): python manage.py payroll_late_carry --save (before
+  migrate) and --apply (after).

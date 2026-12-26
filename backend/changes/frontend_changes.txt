@@ -1,92 +1,71 @@
-BATCH 62 — FRONTEND CHANGES (interviews, bulk, export, org chart, approval flows, legal documents, app versions,
-recurring expenses, work email, public pages)
-Additive. No URL removed. Two value changes: exit type DEATH -> DECEASED ("Deceased"); a recurring expense
-entry's amount can now be null (amount_needed true).
+BATCH 63 — FRONTEND CHANGES (late rule, absent-then-punch, attendance file import, device ID, face-only kiosk)
+Additive, except payroll settings: the two late switches are replaced by one "late rule" (the old keys are still
+answered and accepted, so old screens keep working until changed).
 
 ================================================================================
-1. EMPLOYEE APP (#E) — Flutter app; also the "self" parts of the admin website
+1. EMPLOYEE APP (#E)
 ================================================================================
-- EVERY REQUEST (mobile apps): send headers X-App-Platform (EMPLOYEE_ANDROID | EMPLOYEE_IOS; admin app:
-  ADMIN_ANDROID | ADMIN_IOS) and X-App-Version (pubspec version, e.g. 1.4.2).
-  On app start: accounts/app-version/check/ {platform, version} (no sign-in) -> update NONE | OPTIONAL | REQUIRED.
-  OPTIONAL: dialog "Update available" (Later / Update -> store_url). REQUIRED, or any API answering 426: blocking
-  screen with message + "Update" button only.
-- LEGAL: after sign-in read accounts/my-profile/ -> legal [rows]. blocking false: banner "Updated terms —
-  Review". blocking true, or any API answering 428 (reason LEGAL_ACCEPTANCE_REQUIRED): full-screen accept page
-  from subscriptions/legal/my/ (title, change_summary, content or url) + "I agree" -> subscriptions/legal/accept/
-  {kinds}. Then continue.
-- ORG CHART: new screen "Org chart" -> employees/org-chart/ (managers see their team below them; others see the
-  people above them). Card: photo / initials, name, designation, coloured dot from today (PRESENT green,
-  HALF_DAY amber, ON_LEAVE blue, NOT_IN grey, ABSENT red). "+N" opens employees/org-chart/children/
-  {employee_id}. Tap -> bottom sheet employees/org-chart/card/ {employee_id}. Profile: "My reporting line" from
-  employees/reporting-chain/ {}.
-- WHO APPROVES: on leave / request forms a small line "Goes to: <name>" from approvals/flows/preview/ {module}
-  (module LEAVE, ATTENDANCE_REQUEST, COMP_OFF, GATEPASS, EXIT, ...).
-- MY INTERVIEWS (interviewers): recruitment/interviews/my/ is now upcoming first; rows NEW when UPCOMING | NOW |
-  PAST, can_mark_result, meeting_link, location, instructions, duration_minutes. Tabs Upcoming / Past, "Join"
-  button for meeting_link. "Mark result": Pass / Fail / On hold / No-show + optional feedback ->
-  recruitment/interviews/result/ {interview_id, result, feedback?}.
+- Attendance screen: NEW card from attendance/my-late/ {reference?: "YYYY-MM"}. Show data.message as the main
+  line (ready-made words, e.g. "You were late 5 times this pay period (1 counted as half day). 2 more late days
+  allowed before the next one counts as a half day."). For COUNT_RULE also: counted_late_days, penalty_count,
+  free_left, next_late_is_penalty (warning style when true), penalty_days ("Half day (late): 21 Nov"),
+  covered_by_overtime ("late cancelled by overtime"). Rule: every (late_free_count + 1)th late day in a pay
+  period is the penalty (3 -> 4th, 8th ...); the count restarts each pay period.
+- Nothing else changes: if HR marked the day absent and the employee punches in before the shift ends, the punch
+  now counts (HR is told).
 
 ================================================================================
 2. ADMIN WEBSITE (#A)
 ================================================================================
-RECRUITMENT
-- Interview form (applicant/update/ interviews rows): NEW meeting_link, location, instructions, duration_minutes
-  (10-480, default 60). Body NEW send_email (tick "Email the candidate and interviewer", on) and allow_clash.
-  400 data.reason INTERVIEWER_CLASH -> "<name> already has an interview at <time> with <code>. Save anyway?" ->
-  resend with allow_clash: true. ROUND_ALREADY_SCHEDULED / APPLICANT_BUSY -> show message. Answer may carry
-  warnings [text] -> yellow note.
-- Applicant detail: rounds {rounds [{name, status, interview_id}], done, total, next_round} -> rounds strip.
-  Result buttons -> recruitment/interviews/result/; show data.next_step.message with ONE button by action:
-  SCHEDULE_NEXT (open schedule with round_name), SELECT (status-update SELECTED), REJECT (reject dialog),
-  RESCHEDULE. Nothing changes until that click.
-- Job opening form: NEW "Interview rounds" list -> rounds ["Screening", "Technical", "HR"] (max 10).
-- Applicant list: checkboxes + action bar -> recruitment/applicant/bulk/ {applicant_ids, action}:
-  Shortlist | Reject {reason, send_email} | Schedule {round_name, mode, scheduled_at OR start_at + gap_minutes,
-  interviewer_id?, meeting_link?, location?, instructions?, duration_minutes?, allow_clash?} | Email {subject,
-  message}. Show "X done, Y skipped" + skipped reasons. NEW columns: next_interview, rounds_done / rounds_total,
-  last_result. "Export" -> recruitment/applicant/export/ (same filters; file download .xlsx).
-- Reject (single, applicant/status-update/ REJECTED): NEW send_email tick (default on).
-  Recruitment settings: NEW switch "Always email rejected candidates" -> recruitment/settings/
-  {always_email_rejected}.
-- Onboarding: applicant detail NEW login_conflict (null or {email, mobile, message}). Show red box + options
-  "Use a work email for the login" (onboarding_data work_email + login_email_source "WORK", or send them with
-  applicant/convert/) / "Convert without a login". Convert can answer 400 data.reason LOGIN_CONFLICT.
-- Careers page card: NEW brand colour picker (brand_color #rrggbb) + tagline -> recruitment/careers/settings/.
+PAYROLL SETTINGS (payroll/settings/)
+- Replace the switches "Late mark deduction" (late_deduction_enabled) and "Adjust late with overtime"
+  (adjust_late_with_overtime) with:
+  late_penalty_mode: NONE "Record only" | PER_MINUTE "Deduct per late minute" (late_deduction_multiplier) |
+  COUNT_RULE "Every Nth late day counts as half / full day" with late_free_count (late days allowed before a
+  penalty, 0-31, default 3 = every 4th late day) and late_penalty HALF_DAY | FULL_DAY. overtime_covers_late switch ("Overtime the same day cancels the late mark"; for
+  PER_MINUTE: "Late and overtime minutes cancel out over the period").
+- Payslip / payroll record detail: calculation late_rule {penalty_days, covered_by_overtime, free_used} ->
+  "Half day (late rule): 21 Nov, 24 Nov".
+- Employee attendance page: optional late card from attendance/late-summary/ {employee_id, reference?}.
+ATTENDANCE IMPORT (NEW wizard, perm attendance.correct)
+- Step 1 upload -> attendance/import/inspect/ (multipart file .xlsx / .csv / .txt / .dat). Show the first rows,
+  a dropdown above each column (fields: person, name, datetime, date, time, in_time, out_time, direction,
+  status, or ignore) pre-filled from data.mapping; layout chip data.preset; date order (DMY / MDY / YMD); match
+  people by (AUTO / DEVICE_ID / EMPLOYEE_CODE); or pick a saved profile (data.profiles; data.matching_profile_id
+  pre-selected).
+- Step 2 preview -> attendance/import/preview/ (multipart: file again + profile_id, or shape + mapping (JSON
+  text) + date_order + match_by; optional save_profile_name; overwrite + reason to replace manual register days).
+  Show data.attendance.summary as counts, data.days as a table (action / reason_label chips), "Unknown IDs"
+  (data.attendance.unmatched) with an employee picker each -> attendance/import/link-ids/ {links: [{device_id,
+  employee_id}]}, then preview again. Warning when data.attendance.draft_payrolls is not empty ("regenerate
+  payroll after the import").
+- Step 3 "Import" -> imports/confirm/ {job_id} (same as other imports; notification when done). History:
+  imports/list/ {kind: "ATTENDANCE"}, detail imports/detail/, "Result file" imports/result-file/, "Undo"
+  attendance/import/undo/ {job_id} (confirm dialog).
+- Saved layouts: attendance/import/profiles/ {} list | {action: "save", ...} | {action: "delete", id}.
+- "Download register template" -> imports/templates/ {kind: "ATTENDANCE"}.
+- Attendance settings NEW device_import_merge: MERGE (default) | KEEP_APP | DEVICE_WINS ("When a file has days
+  with app punches").
+- Attendance list: entry_source can now be DEVICE ("Device import" badge).
 EMPLOYEES
-- Employee form: NEW Work email (work_email) + "Login uses: Personal / Work" (login_email_source PERSONAL | WORK).
-  400 work_email when WORK without a work email or the email belongs to another login.
-- NEW "Org chart" page: employees/org-chart/ {depth?} -> roots (tree), unassigned ("No manager set"), loops
-  ("Reporting loops", red, Fix -> employee edit). pending_requests badge on cards. Side panel from
-  employees/org-chart/card/ ("Open profile" when can_open_profile). Change managers with the existing bulk
-  transfer (employees/bulk-transfer/ reports_to_id).
-APPROVALS
-- Settings > Approvals: NEW read-only "How approvals work" from approvals/flows/ (steps, roles, reporting
-  manager, no_role_warning) + "Check for an employee" -> approvals/flows/preview/ {module, employee_id}.
-EXPENSES
-- Recurring expense form: NEW default_amount / amount_varies (Fixed / Changes every time), due_day,
-  remind_days_before (3), auto_create_entries (on), auto_debit + auto_debit_method (fixed amount only).
-  Frequency NEW bimonthly, half_yearly. Show next_due. Entries: amount can be null -> red "Enter amount"
-  (amount_needed); badge "Auto" (auto_created). Paying needs an amount.
-EXITS
-- Exit type option "Deceased" (DECEASED) replaces "Death" (DEATH still accepted when sent).
+- Employee form / list: NEW biometric_id ("Device ID", unique; 400 when taken). Employee import template has a
+  "Device ID" column.
+FACE-ONLY KIOSK (attendance/settings/)
+- NEW kiosk_face_identify (off), kiosk_match_scope BRANCH | COMPANY, kiosk_liveness_required (on),
+  kiosk_code_fallback (on), kiosk_identify_threshold (45), kiosk_identify_margin (6), kiosk_undo_seconds (30).
+  Warning text: "Employees should accept the biometric notice first" (legal document BIOMETRIC, batch 62).
+- NEW "Face index" page -> attendance/face-index/ {} (ready, no_photo, not_built, problems [{employee_code,
+  name, status, message}]) and "Build now" {action: "build"}.
 
 ================================================================================
 3. SUPER ADMIN (#SU)
 ================================================================================
-- NEW "App versions" page -> accounts/su/app-versions/ get {} / save {platform, latest_version,
-  min_supported_version, store_url, message, force_message, is_active}.
-- Legal page: publish form NEW audience (OWNER / ADMINS / ALL), requires_acceptance, effective_from, grace_days,
-  major_change ("Major change" switch; off = wording fix), change_summary. Kinds NEW BILLING, DPA, USER_TERMS,
-  BIOMETRIC. Per document "Acceptance" -> subscriptions/su/legal/report/ {document_id}.
-- Subscription settings: NEW switch enforce_legal_acceptance (default off) with warning "Turn on only after
-  the apps show the accept screen".
-- Plans: billing_cycle NEW QUARTERLY, HALF_YEARLY.
+- No change. (Publish a BIOMETRIC legal document before companies use the face-only kiosk.)
 
 ================================================================================
 4. PUBLIC / KIOSK (#PUB, #KIOSK)
 ================================================================================
-- Careers / job / offer / joining-details pages are server pages: redesigned in the backend (brand colour,
-  filters, 3-step form, drag-drop résumé, share buttons, Google job data, dark mode). No frontend work.
-- Kiosk app: send X-App-Platform KIOSK_ANDROID | KIOSK_IOS + X-App-Version; same update dialog / 426 screen.
-- Marketing site: accounts/app-version/check/ is public if a download page wants the latest version.
+- Kiosk app: see backend/changes/kiosk_app_api.md "Face-only kiosk (batch 63)":
+  kiosk/login/ data.config and NEW kiosk/config/; punch_type AUTO; employee_code optional when face-only is on;
+  liveness_passed (app-side blink / head-turn check); 422 NO_FACE | NO_MATCH | AMBIGUOUS | INDEX_EMPTY with
+  code fallback; undo_token + "Not you?" -> kiosk/undo/; refresh config when config_version changes.

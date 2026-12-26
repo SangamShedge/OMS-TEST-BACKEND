@@ -701,3 +701,7 @@ BATCH 62 — ORG CHART, LOGIN EMAIL
   team. Never salary, bank, PAN or documents. Outside the caller's scope -> 403.
   reporting-chain/ {employee_id? (me)} -> chain [nodes + level] nearest first, manager_inactive.
   Change managers with bulk-transfer/ (reports_to_id, loop-checked) or job-change/ — no new write API.
+
+BATCH 63
+  Employee NEW biometric_id (the person's number in the attendance device; unique in the company; blank allowed)
+  in create / update / list / detail and the employee import ("Device ID"). Used by attendance file imports.

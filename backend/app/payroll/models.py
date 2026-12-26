@@ -49,15 +49,22 @@ class PayrollSettings(models.Model):
     overtime_enabled = models.BooleanField(default=True)
     overtime_rate_multiplier = models.DecimalField(max_digits=4, decimal_places=2, default=Decimal("1.50"))
 
-    # Late mark deduction: attendance late_minutes (after grace, PRESENT days)
-    # x per-minute rate x multiplier. Per-minute rate = per-day rate /
-    # (standard_work_hours_per_day x 60), the same base as overtime.
-    late_deduction_enabled = models.BooleanField(default=False)
+    # Batch 63: late rule (replaces late_deduction_enabled + adjust_late_with_overtime).
+    #   NONE        late minutes are only recorded
+    #   PER_MINUTE  late minutes x per-minute rate x late_deduction_multiplier (per-minute rate = per-day rate /
+    #               (standard_work_hours_per_day x 60), the same base as overtime)
+    #   COUNT_RULE  the first late_free_count late days of each payroll period are free; every late day after
+    #               that counts as late_penalty (HALF_DAY or FULL_DAY absent)
+    # overtime_covers_late: NONE / PER_MINUTE -> late and overtime minutes offset each other for the period
+    # (as before); COUNT_RULE -> a late day with at least as many overtime minutes the same day is not counted.
+    LATE_MODE_CHOICES = [("NONE", "Record only"), ("PER_MINUTE", "Deduct per late minute"),
+                         ("COUNT_RULE", "Free late days, then half / full day")]
+    LATE_PENALTY_CHOICES = [("HALF_DAY", "Half day"), ("FULL_DAY", "Full day absent")]
+    late_penalty_mode = models.CharField(max_length=12, choices=LATE_MODE_CHOICES, default="NONE")
     late_deduction_multiplier = models.DecimalField(max_digits=4, decimal_places=2, default=Decimal("1.00"))
-
-    # Late minutes and recorded overtime minutes offset each other for the
-    # month BEFORE the late-deduction / overtime-payment switches apply.
-    adjust_late_with_overtime = models.BooleanField(default=False)
+    late_free_count = models.PositiveSmallIntegerField(default=3)
+    late_penalty = models.CharField(max_length=10, choices=LATE_PENALTY_CHOICES, default="HALF_DAY")
+    overtime_covers_late = models.BooleanField(default=False)
 
     # Work on a weekly off (PRESENT = 1, HALF_DAY = 0.5) offsets ABSENT days
     # of the same period. Attendance records are never changed.
@@ -102,6 +109,26 @@ class PayrollSettings(models.Model):
 
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
+
+    # ---- Batch 63: old names kept as properties (API and old scripts) ----
+    @property
+    def late_deduction_enabled(self):
+        return self.late_penalty_mode == "PER_MINUTE"
+
+    @late_deduction_enabled.setter
+    def late_deduction_enabled(self, value):
+        if value:
+            self.late_penalty_mode = "PER_MINUTE"
+        elif self.late_penalty_mode == "PER_MINUTE":
+            self.late_penalty_mode = "NONE"
+
+    @property
+    def adjust_late_with_overtime(self):
+        return bool(self.overtime_covers_late) and self.late_penalty_mode != "COUNT_RULE"
+
+    @adjust_late_with_overtime.setter
+    def adjust_late_with_overtime(self, value):
+        self.overtime_covers_late = bool(value)
 
     class Meta:
         db_table = "payroll_settings"

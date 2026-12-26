@@ -158,3 +158,66 @@ X-App-Version: 1.4.2
 ```
 
 On start, call `POST accounts/app-version/check/` `{platform, version}` (no sign-in). `update` is `NONE`, `OPTIONAL` (show "Update available") or `REQUIRED` (block with the message and an Update button to `store_url`). Any API answering **426** means the same as `REQUIRED`.
+
+## Face-only kiosk (batch 63)
+
+When the company switches on face-only punching, the person just looks at the kiosk; typing the employee code becomes optional.
+
+### Config
+
+`POST attendance/kiosk/config/` (Device token) — also returned as `data.config` by `kiosk/login/`.
+
+```json
+{
+  "punch_allowed": true,
+  "photo_required": false,
+  "location_required": false,
+  "face_identify": {
+    "enabled": true,
+    "employee_code_fallback": true,
+    "match_scope": "BRANCH",
+    "liveness_required": true,
+    "undo_seconds": 30,
+    "index_ready": true,
+    "ready": 182,
+    "missing": 3
+  },
+  "punch_types": ["AUTO", "CHECK_IN", "CHECK_OUT"],
+  "selfie": {"max_bytes": 8388608, "max_dimension": 1280, "one_face": true},
+  "server_time": "2026-12-26T09:00:00+05:30",
+  "config_version": "a1b2c3d4e5f6",
+  "app_update": null
+}
+```
+
+Every punch answer carries `config_version`. When it changes, call `kiosk/config/` again.
+
+### Punch with the face only
+
+`POST attendance/kiosk/punch/` multipart:
+
+| field | value |
+|---|---|
+| `punch_type` | `AUTO` (server decides in / out) or `CHECK_IN` / `CHECK_OUT` |
+| `selfie` | the camera photo (one face) |
+| `liveness_passed` | `true` after the app's own blink / head-turn check (required when `liveness_required`) |
+| `employee_code` | leave empty for face-only; send it for the code fallback |
+
+Success (201) adds `identified` `{by: "FACE", score, second_score}`, `undo_token`, `undo_seconds`.
+Show the person's name and photo with a big **"Not you?"** button for `undo_seconds`.
+
+Not recognised → **422** with `errors.reason`:
+- `NO_FACE`: no clear face in the photo
+- `NO_MATCH`: nobody matches
+- `AMBIGUOUS`: too close to two people
+- `INDEX_EMPTY`: HR has not built the face index yet
+
+`data.code_fallback` true → show the keypad for the employee code. 400 `LIVENESS_REQUIRED` → ask to blink / turn the head again. 400 `CODE_NOT_ALLOWED` → codes are switched off; use the camera.
+
+### Not you?
+
+`POST attendance/kiosk/undo/` `{undo_token}` within `undo_seconds` → the punch is taken back (200). 410 = too late or already undone; 409 = a later punch exists.
+
+### Liveness
+
+The server trusts the app's liveness result, so the check must run on the device (for example ML Kit face detection: ask for a blink or a head turn, take the photo right after). Never send a photo picked from the gallery.

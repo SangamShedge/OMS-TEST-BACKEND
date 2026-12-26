@@ -44,6 +44,7 @@ COLUMNS = {
         ("employment_type", "Employment type", False, "FULL_TIME / PART_TIME / CONTRACT / INTERN ... (Lists)",
          "FULL_TIME"),
         ("old_staff_number", "Old staff number", False, "Your earlier staff number (optional, unique)", "ST-045"),
+        ("biometric_id", "Device ID", False, "Number in the attendance device (optional, unique)", "1023"),  # b63
         ("pan_number", "PAN", False, "", "ABCDE1234F"),
         ("pf_uan", "PF UAN", False, "", ""),
         ("esi_ip_number", "ESI number", False, "", ""),
@@ -76,6 +77,16 @@ COLUMNS = {
     ],
 }
 PERMS = {"EMPLOYEES": ("employee.update",), "LEAVE_BALANCES": ("settings.manage",), "SALARY": ("salary.assign",)}
+# Batch 63: attendance files (device / register). Preview goes through attendance/import/preview/ (column matching);
+# this template is the simple register layout.
+COLUMNS["ATTENDANCE"] = [
+    ("employee", "Employee code", True, "Employee code or device ID", "QS001"),
+    ("date", "Date", True, "DD-MM-YYYY or YYYY-MM-DD", "01-12-2026"),
+    ("in_time", "In time", False, "HH:MM (24-hour) or 9:30 AM", "09:30"),
+    ("out_time", "Out time", False, "HH:MM", "18:15"),
+    ("status", "Status", False, "Only when there are no times: P / A / HD", ""),
+]
+PERMS["ATTENDANCE"] = ("attendance.correct",)
 
 
 class ImportError_(ValueError):
@@ -382,6 +393,8 @@ CHECK = {"EMPLOYEES": _employees, "LEAVE_BALANCES": _leave, "SALARY": _salary}
 def preview(organization, kind, upload, user, options=None):
     if kind not in COLUMNS:
         raise ImportError_("Validation failed.", {"kind": [" | ".join(COLUMNS)]})
+    if kind == "ATTENDANCE":
+        raise ImportError_("Attendance files go through attendance/import/inspect/ and attendance/import/preview/.")
     header, rows = read_file(upload)
     if not rows:
         raise ImportError_("The file has no rows under the header.")
@@ -487,6 +500,9 @@ def run(job):
                     if job.kind == "EMPLOYEES":
                         emp, ref = _run_employee(job, item, ctx, row_to_employee, user)
                         row_to_employee[item["row"]] = emp.id
+                    elif job.kind == "ATTENDANCE":                          # batch 63
+                        from app.attendance.device_import import run_item
+                        ref = run_item(job, item, user)
                     elif job.kind == "LEAVE_BALANCES":
                         ref = _run_leave(job, item, user)
                     else:
@@ -570,6 +586,8 @@ def _lists(organization, kind):
             "Employment type": [c[0] for c in Employee.EMPLOYMENT_TYPE_CHOICES],
             "Tax regime": ["NEW", "OLD"],
         }
+    if kind == "ATTENDANCE":
+        return {"Status": ["P", "A", "HD"]}
     if kind == "LEAVE_BALANCES":
         from app.leave.models import LeaveType
         return {"Leave type": list(LeaveType.objects.filter(organization=organization, is_active=True)
@@ -613,6 +631,12 @@ def job_row(job, full=False):
         row["sample"] = [{"row": r["row"], "label": r.get("label"), "data": r["data"]}
                          for r in job.rows if not r["errors"]][:20]
         row["results"] = job.results[:2000]
+        if job.kind == "ATTENDANCE":                             # batch 63
+            o = job.options or {}
+            row["attendance"] = {k: o.get(k) for k in ("shape", "mapping", "date_order", "match_by", "overwrite",
+                                                       "summary", "unmatched", "bad_rows", "file_rows",
+                                                       "draft_payrolls", "date_from", "date_to", "profile_id", "undo")}
+            row["days"] = [r["data"] for r in job.rows[:300]]
         if job.kind == "EMPLOYEES" and job.status == "PREVIEW":
             # Batch 54: how many more active employees the plan allows (None = no limit)
             from django.apps import apps as _apps

@@ -225,6 +225,10 @@ def simulate_payslip(
         "unpaid_leave_multiplier": str(settings.unpaid_leave_multiplier),
         "overtime_enabled": bool(settings.overtime_enabled),
         "overtime_rate_multiplier": str(settings.overtime_rate_multiplier),
+        "late_penalty_mode": getattr(settings, "late_penalty_mode", "NONE"),                   # batch 63
+        "late_free_count": getattr(settings, "late_free_count", 3),
+        "late_penalty": getattr(settings, "late_penalty", "HALF_DAY"),
+        "overtime_covers_late": bool(getattr(settings, "overtime_covers_late", False)),
         "late_deduction_enabled": bool(settings.late_deduction_enabled),
         "late_deduction_multiplier": str(settings.late_deduction_multiplier),
         "adjust_late_with_overtime": bool(getattr(settings, "adjust_late_with_overtime", False)),

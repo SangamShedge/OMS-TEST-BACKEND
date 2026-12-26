@@ -1,0 +1,7 @@
+[
+ {
+  "organization_id": 1,
+  "late_deduction_enabled": true,
+  "adjust_late_with_overtime": true
+ }
+]

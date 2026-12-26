@@ -97,6 +97,7 @@ def classify_period(
     today=None,
     fallback_day_info=None,
     weekly_off_credit=False,
+    late_rule=None,
 ):
     """
     day_info(date)          -> calendar dict for the employee's shift
@@ -111,6 +112,12 @@ def classify_period(
                                unless a finished record already exists
     weekly_off_credit       -> True: weekly-off work offsets ABSENT days
                                (see module notes)
+    late_rule               -> batch 63 COUNT_RULE: {"free": n, "penalty": "HALF_DAY" | "FULL_DAY",
+                               "ot_covers": bool}. PRESENT working days with late minutes are counted in
+                               date order; a day whose overtime >= late minutes is not counted when ot_covers;
+                               every (free + 1)th counted late day becomes a half day / absent day (3 free ->
+                               the 4th, 8th, 12th ...). The count starts again every payroll period.
+                               Attendance records are never changed.
     """
     counts = {
         "working_days": ZERO,
@@ -145,6 +152,10 @@ def classify_period(
     late_minutes = 0    # PRESENT days only (a late half day is already a half day)
     warnings = []   # anything here sets requires_review
     notes = []      # informational only
+
+    late_info = {"enabled": bool(late_rule), "free": int((late_rule or {}).get("free") or 0),
+                 "penalty": (late_rule or {}).get("penalty") or "HALF_DAY", "late_days": [], "covered_by_overtime": [],
+                 "free_days": [], "penalty_days": []}
 
     first_no_shift = None
     first_not_evaluated = None
@@ -267,9 +278,32 @@ def classify_period(
         status = rec.status
 
         if status == "PRESENT":
-            counts["present_days"] += ONE
+            day_late = getattr(rec, "late_minutes", 0) or 0
             overtime_minutes += rec.overtime_minutes or 0
-            late_minutes += getattr(rec, "late_minutes", 0) or 0
+            late_minutes += day_late
+            penalised = False
+            if late_rule and day_late > 0:
+                if late_rule.get("ot_covers") and (rec.overtime_minutes or 0) >= day_late:
+                    late_info["covered_by_overtime"].append(current)
+                else:
+                    late_info["late_days"].append(current)
+                    n = len(late_info["late_days"])
+                    # every (free + 1)th counted late day is a penalty: 3 free -> 4th, 8th, 12th ...
+                    if n % (late_info["free"] + 1) == 0:
+                        penalised = True
+                        late_info["penalty_days"].append(current)
+                    else:
+                        late_info["free_days"].append(current)
+            if not penalised:
+                counts["present_days"] += ONE
+            elif late_info["penalty"] == "FULL_DAY":
+                counts["absent_days"] += ONE
+                notes.append(f"{current}: late {day_late} min (late day {len(late_info['late_days'])}, "
+                             f"{late_info['free']} free) - counted as absent (late rule).")
+            else:
+                counts["half_days"] += ONE
+                notes.append(f"{current}: late {day_late} min (late day {len(late_info['late_days'])}, "
+                             f"{late_info['free']} free) - counted as half day (late rule).")
 
         elif status == "HALF_DAY":
             counts["half_days"] += ONE
@@ -368,6 +402,7 @@ def classify_period(
         "sources": sources,
         "weekly_off_adjustment": weekly_off_adjustment,
         "off_day_work": off_day_work,
+        "late_rule": late_info,                                   # batch 63
     }
 
 
@@ -467,4 +502,14 @@ def compute_attendance_counts(
         weekly_off_credit=bool(
             getattr(settings, "weekly_off_work_adjustment_enabled", False)
         ),
+        late_rule=late_rule_for(settings),                        # batch 63
     )
+
+
+def late_rule_for(settings):
+    """Batch 63: the COUNT_RULE settings for classify_period, or None."""
+    if getattr(settings, "late_penalty_mode", "NONE") != "COUNT_RULE":
+        return None
+    return {"free": int(getattr(settings, "late_free_count", 3) or 0),
+            "penalty": getattr(settings, "late_penalty", "HALF_DAY") or "HALF_DAY",
+            "ot_covers": bool(getattr(settings, "overtime_covers_late", False))}

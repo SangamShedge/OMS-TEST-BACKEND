@@ -28,6 +28,13 @@ from .views import (
 #   perm: <code>  enforced permission code (organization owner always passes;
 #                 others need an access role that has the code)
 # ---------------------------------------------------------------------------
+from .views import MyLateSummaryAPIView, LateSummaryAPIView  # batch 63
+from .views import KioskConfigAPIView, KioskUndoAPIView, FaceIndexAPIView  # batch 63
+from .views import (  # batch 63
+    AttendanceImportInspectAPIView, AttendanceImportPreviewAPIView, AttendanceImportUndoAPIView,
+    AttendanceImportProfilesAPIView, AttendanceImportLinkIdsAPIView,
+)
+
 urlpatterns = [
     # Settings
     path("settings/", AttendanceSettingsAPIView.as_view()),                                             #A  perm: settings.manage
@@ -51,6 +58,13 @@ urlpatterns = [
     # Attendance
     path("punch/", AttendancePunchAPIView.as_view()),                                                   #E
     path("list/", AttendanceListAPIView.as_view()),                                                     #A  scope: self|team|all (attendance.view_*)
+    path("my-late/", MyLateSummaryAPIView.as_view()),  #E  batch 63: my late days this payroll period (free used / left, penalty days)
+    path("import/inspect/", AttendanceImportInspectAPIView.as_view()),  #A  perm: attendance.correct  multipart {file} -> headers, sample, guessed matching, profiles
+    path("import/preview/", AttendanceImportPreviewAPIView.as_view()),  #A  perm: attendance.correct  multipart {file, profile_id? | shape + mapping, date_order?, match_by?, overwrite?, reason?, save_profile_name?}; confirm with imports/confirm/
+    path("import/undo/", AttendanceImportUndoAPIView.as_view()),  #A  perm: attendance.correct  {job_id}
+    path("import/profiles/", AttendanceImportProfilesAPIView.as_view()),  #A  perm: attendance.correct  list / save / delete
+    path("import/link-ids/", AttendanceImportLinkIdsAPIView.as_view()),  #A  perm: attendance.correct + employee.update  {links: [{device_id, employee_id}]}
+    path("late-summary/", LateSummaryAPIView.as_view()),  #A #RM  scope: attendance.view_team | view_all  {employee_id, reference?}
     path("my-attendance/", MyAttendanceListAPIView.as_view()),                                          #E
     path("my-shifts/", MyShiftAssignmentListAPIView.as_view()),                                         #E
     path("detail/", AttendanceDetailAPIView.as_view()),                                                 #E #A  own record, or in team/all scope
@@ -86,6 +100,9 @@ urlpatterns = [
     # Kiosk (device login, no user)
     path("kiosk/login/", KioskLoginAPIView.as_view()),                                                  #KIOSK  device_code + password -> device token
     path("kiosk/punch/", KioskPunchAPIView.as_view()),                                                  #KIOSK  Authorization: Device <token>
+    path("kiosk/config/", KioskConfigAPIView.as_view()),  #KIOSK  batch 63: what the kiosk should do (face-only, liveness, undo, config_version)
+    path("kiosk/undo/", KioskUndoAPIView.as_view()),  #KIOSK  batch 63: {undo_token} "Not you?" within undo_seconds
+    path("face-index/", FaceIndexAPIView.as_view()),  #A  perm: settings.manage | attendance.correct  {} state | {action: build, only_missing?}
 
     # Shift swap (batch 25) — one-date exchange of shifts between two employees
     path("shift-swaps/peers/", ShiftSwapPeerListAPIView.as_view()),                                     #E  colleagues I can swap with on a date

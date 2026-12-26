@@ -56,6 +56,9 @@ def _validate_effective_dates(effective_from, effective_to):
 
 class PayrollSettingsSerializer(serializers.ModelSerializer):
     comp_off_enabled = serializers.SerializerMethodField()
+    # Batch 63: the old switches are properties now (still accepted when sent)
+    late_deduction_enabled = serializers.BooleanField(required=False)
+    adjust_late_with_overtime = serializers.BooleanField(required=False)
 
     class Meta:
         model = PayrollSettings
@@ -71,7 +74,11 @@ class PayrollSettingsSerializer(serializers.ModelSerializer):
             "unpaid_leave_multiplier",
             "overtime_enabled",
             "overtime_rate_multiplier",
-            "late_deduction_enabled",
+            "late_penalty_mode",                 # batch 63
+            "late_free_count",
+            "late_penalty",
+            "overtime_covers_late",
+            "late_deduction_enabled",            # old names: read = from late_penalty_mode, write still works
             "late_deduction_multiplier",
             "adjust_late_with_overtime",
             "weekly_off_work_adjustment_enabled",
@@ -116,6 +123,14 @@ class PayrollSettingsSerializer(serializers.ModelSerializer):
             raise serializers.ValidationError({"off_day_extra_pay_enabled": [
                 "Offset absent days (weekly_off_work_adjustment_enabled) is on. Turn it off first: it cannot be "
                 "combined with extra pay."]})
+        # Batch 63: the late rule. Old switches map onto it (late_deduction_enabled true = PER_MINUTE).
+        if "late_penalty_mode" in attrs and ("late_deduction_enabled" in attrs):
+            attrs.pop("late_deduction_enabled")                 # the new field wins
+        if "overtime_covers_late" in attrs and "adjust_late_with_overtime" in attrs:
+            attrs.pop("adjust_late_with_overtime")
+        free = attrs.get("late_free_count")
+        if free is not None and not (0 <= free <= 31):
+            raise serializers.ValidationError({"late_free_count": ["0 to 31 late days."]})
         # Batch 44b: extra pay may be on together with comp-off (the employee chooses comp-off or pay per day).
         for f in ("off_day_weekly_off_multiplier", "off_day_holiday_multiplier"):
             if f in attrs and not (Decimal("0.5") <= attrs[f] <= Decimal("5")):

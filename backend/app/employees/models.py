@@ -93,6 +93,8 @@ class Employee(models.Model):
     work_email = models.EmailField(blank=True, null=True)
     LOGIN_EMAIL_CHOICES = [("PERSONAL", "Personal email"), ("WORK", "Work email")]
     login_email_source = models.CharField(max_length=8, choices=LOGIN_EMAIL_CHOICES, default="PERSONAL")
+    # Batch 63: the person's number in the attendance device (fingerprint / face / card); unique per company.
+    biometric_id = models.CharField(max_length=30, blank=True, null=True, db_index=True)
 
     # ---- Address ----
     address = models.TextField(blank=True, null=True)

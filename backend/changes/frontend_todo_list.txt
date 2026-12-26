@@ -451,3 +451,76 @@ BATCH 62 — FRONTEND CHANGES (interviews, bulk, export, org chart, approval flo
       filters, 3-step form, drag-drop résumé, share buttons, Google job data, dark mode). No frontend work.
     - Kiosk app: send X-App-Platform KIOSK_ANDROID | KIOSK_IOS + X-App-Version; same update dialog / 426 screen.
     - Marketing site: accounts/app-version/check/ is public if a download page wants the latest version.
+
+
+BATCH 63 — FRONTEND CHANGES (late rule, absent-then-punch, attendance file import, device ID, face-only kiosk)
+    Additive, except payroll settings: the two late switches are replaced by one "late rule" (the old keys are still
+    answered and accepted, so old screens keep working until changed).
+
+    ================================================================================
+    1. EMPLOYEE APP (#E)
+    ================================================================================
+    - Attendance screen: NEW card from attendance/my-late/ {reference?: "YYYY-MM"}. Show data.message as the main
+      line (ready-made words, e.g. "You were late 5 times this pay period (1 counted as half day). 2 more late days
+      allowed before the next one counts as a half day."). For COUNT_RULE also: counted_late_days, penalty_count,
+      free_left, next_late_is_penalty (warning style when true), penalty_days ("Half day (late): 21 Nov"),
+      covered_by_overtime ("late cancelled by overtime"). Rule: every (late_free_count + 1)th late day in a pay
+      period is the penalty (3 -> 4th, 8th ...); the count restarts each pay period.
+    - Nothing else changes: if HR marked the day absent and the employee punches in before the shift ends, the punch
+      now counts (HR is told).
+
+    ================================================================================
+    2. ADMIN WEBSITE (#A)
+    ================================================================================
+    PAYROLL SETTINGS (payroll/settings/)
+    - Replace the switches "Late mark deduction" (late_deduction_enabled) and "Adjust late with overtime"
+      (adjust_late_with_overtime) with:
+      late_penalty_mode: NONE "Record only" | PER_MINUTE "Deduct per late minute" (late_deduction_multiplier) |
+      COUNT_RULE "Every Nth late day counts as half / full day" with late_free_count (late days allowed before a
+      penalty, 0-31, default 3 = every 4th late day) and late_penalty HALF_DAY | FULL_DAY. overtime_covers_late switch ("Overtime the same day cancels the late mark"; for
+      PER_MINUTE: "Late and overtime minutes cancel out over the period").
+    - Payslip / payroll record detail: calculation late_rule {penalty_days, covered_by_overtime, free_used} ->
+      "Half day (late rule): 21 Nov, 24 Nov".
+    - Employee attendance page: optional late card from attendance/late-summary/ {employee_id, reference?}.
+    ATTENDANCE IMPORT (NEW wizard, perm attendance.correct)
+    - Step 1 upload -> attendance/import/inspect/ (multipart file .xlsx / .csv / .txt / .dat). Show the first rows,
+      a dropdown above each column (fields: person, name, datetime, date, time, in_time, out_time, direction,
+      status, or ignore) pre-filled from data.mapping; layout chip data.preset; date order (DMY / MDY / YMD); match
+      people by (AUTO / DEVICE_ID / EMPLOYEE_CODE); or pick a saved profile (data.profiles; data.matching_profile_id
+      pre-selected).
+    - Step 2 preview -> attendance/import/preview/ (multipart: file again + profile_id, or shape + mapping (JSON
+      text) + date_order + match_by; optional save_profile_name; overwrite + reason to replace manual register days).
+      Show data.attendance.summary as counts, data.days as a table (action / reason_label chips), "Unknown IDs"
+      (data.attendance.unmatched) with an employee picker each -> attendance/import/link-ids/ {links: [{device_id,
+      employee_id}]}, then preview again. Warning when data.attendance.draft_payrolls is not empty ("regenerate
+      payroll after the import").
+    - Step 3 "Import" -> imports/confirm/ {job_id} (same as other imports; notification when done). History:
+      imports/list/ {kind: "ATTENDANCE"}, detail imports/detail/, "Result file" imports/result-file/, "Undo"
+      attendance/import/undo/ {job_id} (confirm dialog).
+    - Saved layouts: attendance/import/profiles/ {} list | {action: "save", ...} | {action: "delete", id}.
+    - "Download register template" -> imports/templates/ {kind: "ATTENDANCE"}.
+    - Attendance settings NEW device_import_merge: MERGE (default) | KEEP_APP | DEVICE_WINS ("When a file has days
+      with app punches").
+    - Attendance list: entry_source can now be DEVICE ("Device import" badge).
+    EMPLOYEES
+    - Employee form / list: NEW biometric_id ("Device ID", unique; 400 when taken). Employee import template has a
+      "Device ID" column.
+    FACE-ONLY KIOSK (attendance/settings/)
+    - NEW kiosk_face_identify (off), kiosk_match_scope BRANCH | COMPANY, kiosk_liveness_required (on),
+      kiosk_code_fallback (on), kiosk_identify_threshold (45), kiosk_identify_margin (6), kiosk_undo_seconds (30).
+      Warning text: "Employees should accept the biometric notice first" (legal document BIOMETRIC, batch 62).
+    - NEW "Face index" page -> attendance/face-index/ {} (ready, no_photo, not_built, problems [{employee_code,
+      name, status, message}]) and "Build now" {action: "build"}.
+
+    ================================================================================
+    3. SUPER ADMIN (#SU)
+    ================================================================================
+    - No change. (Publish a BIOMETRIC legal document before companies use the face-only kiosk.)
+
+    ================================================================================
+    4. PUBLIC / KIOSK (#PUB, #KIOSK)
+    ================================================================================
+    - Kiosk app: see backend/changes/kiosk_app_api.md "Face-only kiosk (batch 63)":
+      kiosk/login/ data.config and NEW kiosk/config/; punch_type AUTO; employee_code optional when face-only is on;
+      liveness_passed (app-side blink / head-turn check); 422 NO_FACE | NO_MATCH | AMBIGUOUS | INDEX_EMPTY with
+  code fallback; undo_token + "Not you?" -> kiosk/undo/; refresh config when config_version changes.

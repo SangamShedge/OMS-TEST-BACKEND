@@ -131,3 +131,22 @@ BATCH 59
     - Undo: date range + employees -> preview -> confirm.
     - Show warnings (regenerate payroll) and skipped reasons.
   Attendance lists: show a "Manual" / "Bulk" tag from entry_source and the note.
+
+BATCH 63
+  EMPLOYEE APP: attendance screen card from my-late: show message as the main line (e.g. "You were late 5 times
+  this pay period (1 counted as half day). 2 more late days allowed before the next one counts as a half day.").
+  Small counter "Late <counted_late_days>"; red / amber style when next_late_is_penalty. List penalty_days
+  ("Half day (late): 21 Nov") and covered_by_overtime ("late cancelled by overtime").
+  ADMIN "Import attendance" wizard: 1 Upload (file) -> import/inspect/. 2 Match columns: table of the first rows,
+  a dropdown above each column (Person ID, Name, Date and time, Date, Time, In, Out, In/Out, Status, Ignore)
+  pre-filled from mapping; "Layout" chip from preset; date order; "Match people by" (Device ID / Employee code /
+  Both); "Save as profile" name. Or pick a saved profile. 3 Preview: counts (New, Merged, Absent, Skipped by
+  reason), table of days with action chips, "Unknown IDs" panel (ref, name from file, rows) with an employee
+  picker per ID -> import/link-ids/, then preview again. Warning when draft_payrolls. 4 Import -> imports/confirm/;
+  history from imports/list/ {kind ATTENDANCE} with "Undo" (import/undo/) and "Result file".
+  Attendance settings: "When a file has days with app punches": Merge / Keep app / File wins.
+  Employee form: "Device ID".
+  Face-only kiosk settings: switch + scope, liveness, code fallback, threshold, margin, undo seconds; "Face index"
+  page (face-index/): ready count, problem list (no face / several faces in photo -> "Change photo"), "Build now".
+  Show the warning: "Employees should accept the biometric notice first."
+  KIOSK APP: see backend/changes/kiosk_app_api.md (batch 63 section).
