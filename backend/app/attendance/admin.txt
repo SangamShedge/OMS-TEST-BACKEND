@@ -1065,3 +1065,10 @@ BATCH 63 — LATE SUMMARY, ABSENT-THEN-PUNCH, FILE IMPORT FROM ANY DEVICE, FACE-
   config_version. No match -> 422 errors.reason NO_FACE | NO_MATCH | AMBIGUOUS | INDEX_EMPTY + data
   {code_fallback}. 400 LIVENESS_REQUIRED, CODE_NOT_ALLOWED. kiosk/undo/ {undo_token} ("Not you?").
   Employees should accept the BIOMETRIC legal document (subscriptions) before the company turns this on.
+
+BATCH 63c
+  my-late/ and late-summary/ NEW late_ot_basis, overtime_minutes, overtime_used_for_late,
+  late_minutes_after_overtime, overtime_minutes_paid (when a late rule or the overtime switch is on). message adds
+  e.g. "2 late days cancelled by this pay period's overtime (40 minutes)." / "40 minutes cancelled by that day's
+  overtime. 80 late minutes will be deducted from your salary." With the whole-period basis the message also says
+  later overtime in the pay period can still cancel late days.

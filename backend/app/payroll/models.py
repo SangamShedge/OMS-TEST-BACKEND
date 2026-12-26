@@ -65,6 +65,12 @@ class PayrollSettings(models.Model):
     late_free_count = models.PositiveSmallIntegerField(default=3)
     late_penalty = models.CharField(max_length=10, choices=LATE_PENALTY_CHOICES, default="HALF_DAY")
     overtime_covers_late = models.BooleanField(default=False)
+    # Batch 63c: how overtime cancels late (any late rule; works whether overtime pay is on or off — when it is on,
+    # the overtime used is not paid again):
+    #   SAME_DAY  a day's overtime against that day's late minutes / late day
+    #   PERIOD    the pay period's overtime against the period's late minutes / late days (earliest first)
+    LATE_OT_BASIS_CHOICES = [("SAME_DAY", "Same day"), ("PERIOD", "Whole pay period")]
+    late_ot_basis = models.CharField(max_length=10, choices=LATE_OT_BASIS_CHOICES, default="PERIOD")
 
     # Work on a weekly off (PRESENT = 1, HALF_DAY = 0.5) offsets ABSENT days
     # of the same period. Attendance records are never changed.
@@ -124,11 +130,15 @@ class PayrollSettings(models.Model):
 
     @property
     def adjust_late_with_overtime(self):
-        return bool(self.overtime_covers_late) and self.late_penalty_mode != "COUNT_RULE"
+        """Old switch = whole-period offset of late minutes against overtime."""
+        return (bool(self.overtime_covers_late) and self.late_penalty_mode != "COUNT_RULE"
+                and self.late_ot_basis == "PERIOD")
 
     @adjust_late_with_overtime.setter
     def adjust_late_with_overtime(self, value):
         self.overtime_covers_late = bool(value)
+        if value:
+            self.late_ot_basis = "PERIOD"
 
     class Meta:
         db_table = "payroll_settings"

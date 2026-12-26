@@ -117,6 +117,8 @@ def classify_period(
                                date order; a day whose overtime >= late minutes is not counted when ot_covers;
                                every (free + 1)th counted late day becomes a half day / absent day (3 free ->
                                the 4th, 8th, 12th ...). The count starts again every payroll period.
+                               Batch 63c "ot_basis": SAME_DAY -> a day's overtime >= its late minutes cancels it;
+                               PERIOD -> the period's overtime is one pool, late days use it up earliest first.
                                Attendance records are never changed.
     """
     counts = {
@@ -156,6 +158,9 @@ def classify_period(
     late_info = {"enabled": bool(late_rule), "free": int((late_rule or {}).get("free") or 0),
                  "penalty": (late_rule or {}).get("penalty") or "HALF_DAY", "late_days": [], "covered_by_overtime": [],
                  "free_days": [], "penalty_days": []}
+
+    late_candidates = []          # batch 63c: (date, late minutes, overtime minutes) of PRESENT late days
+    same_day_cover = 0
 
     first_no_shift = None
     first_not_evaluated = None
@@ -279,31 +284,13 @@ def classify_period(
 
         if status == "PRESENT":
             day_late = getattr(rec, "late_minutes", 0) or 0
-            overtime_minutes += rec.overtime_minutes or 0
+            day_ot = rec.overtime_minutes or 0
+            overtime_minutes += day_ot
             late_minutes += day_late
-            penalised = False
-            if late_rule and day_late > 0:
-                if late_rule.get("ot_covers") and (rec.overtime_minutes or 0) >= day_late:
-                    late_info["covered_by_overtime"].append(current)
-                else:
-                    late_info["late_days"].append(current)
-                    n = len(late_info["late_days"])
-                    # every (free + 1)th counted late day is a penalty: 3 free -> 4th, 8th, 12th ...
-                    if n % (late_info["free"] + 1) == 0:
-                        penalised = True
-                        late_info["penalty_days"].append(current)
-                    else:
-                        late_info["free_days"].append(current)
-            if not penalised:
-                counts["present_days"] += ONE
-            elif late_info["penalty"] == "FULL_DAY":
-                counts["absent_days"] += ONE
-                notes.append(f"{current}: late {day_late} min (late day {len(late_info['late_days'])}, "
-                             f"{late_info['free']} free) - counted as absent (late rule).")
-            else:
-                counts["half_days"] += ONE
-                notes.append(f"{current}: late {day_late} min (late day {len(late_info['late_days'])}, "
-                             f"{late_info['free']} free) - counted as half day (late rule).")
+            counts["present_days"] += ONE
+            if day_late > 0:
+                same_day_cover += min(day_late, day_ot)          # batch 63c: "same day" offset for per-minute
+                late_candidates.append((current, day_late, day_ot))
 
         elif status == "HALF_DAY":
             counts["half_days"] += ONE
@@ -390,9 +377,45 @@ def classify_period(
             f"not evaluated. Generate again after the period ends."
         )
 
+    # ---- Batch 63c: late rule decided after the whole period is known (overtime pool needs every day) ----
+    late_info["ot_basis"] = (late_rule or {}).get("ot_basis") if (late_rule or {}).get("ot_covers") else None
+    late_info["ot_used_minutes"] = 0
+    if late_rule:
+        pool = overtime_minutes
+        block = late_info["free"] + 1
+        for day, day_late, day_ot in late_candidates:            # date order
+            covered = False
+            if late_rule.get("ot_covers"):
+                if late_info["ot_basis"] == "SAME_DAY":
+                    covered = day_ot >= day_late
+                elif pool >= day_late:                           # PERIOD: earliest late days first
+                    covered = True
+                    pool -= day_late
+            if covered:
+                late_info["covered_by_overtime"].append(day)
+                late_info["ot_used_minutes"] += day_late
+                continue
+            late_info["late_days"].append(day)
+            n = len(late_info["late_days"])
+            # every (free + 1)th counted late day is a penalty: 3 free -> 4th, 8th, 12th ...
+            if n % block:
+                late_info["free_days"].append(day)
+                continue
+            late_info["penalty_days"].append(day)
+            counts["present_days"] -= ONE
+            if late_info["penalty"] == "FULL_DAY":
+                counts["absent_days"] += ONE
+                word = "absent"
+            else:
+                counts["half_days"] += ONE
+                word = "half day"
+            notes.append(f"{day}: late {day_late} min (late day {n}; every {block}th counts) - counted as "
+                         f"{word} (late rule).")
+
     requires_review = bool(warnings)
 
     return {
+        "same_day_late_cover_minutes": same_day_cover,            # batch 63c
         "counts": counts,
         "overtime_minutes": overtime_minutes,
         "late_minutes": late_minutes,
@@ -512,4 +535,5 @@ def late_rule_for(settings):
         return None
     return {"free": int(getattr(settings, "late_free_count", 3) or 0),
             "penalty": getattr(settings, "late_penalty", "HALF_DAY") or "HALF_DAY",
-            "ot_covers": bool(getattr(settings, "overtime_covers_late", False))}
+            "ot_covers": bool(getattr(settings, "overtime_covers_late", False)),
+            "ot_basis": getattr(settings, "late_ot_basis", "PERIOD") or "PERIOD"}

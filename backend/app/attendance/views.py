@@ -3630,36 +3630,60 @@ def late_summary(employee, organization, reference=None):
     from app.payroll.models import PayrollSettings
     from app.payroll.services.attendance import compute_attendance_counts
     from app.payroll.services.common import compute_cycle_period
+    from app.payroll.services.computation import offset_late_with_overtime
     ps = PayrollSettings.objects.filter(organization=organization).first()
     mode = getattr(ps, "late_penalty_mode", "NONE") if ps else "NONE"
+    covers = bool(getattr(ps, "overtime_covers_late", False)) if ps else False
+    basis = (getattr(ps, "late_ot_basis", "PERIOD") or "PERIOD") if ps else "PERIOD"
     start, end = compute_cycle_period(ps.cycle_start_day if ps else 1, reference)
     out = {"period_start": start, "period_end": end, "mode": mode,
            "late_free_count": getattr(ps, "late_free_count", 3) if ps else 3,
            "late_penalty": getattr(ps, "late_penalty", "HALF_DAY") if ps else "HALF_DAY",
-           "overtime_covers_late": bool(getattr(ps, "overtime_covers_late", False)) if ps else False}
+           "overtime_covers_late": covers, "late_ot_basis": basis if covers else None}
     late_days = list(AttendanceRecord.objects.filter(organization=organization, employee=employee,
                                                      work_date__range=(start, min(end, timezone.localdate())),
                                                      late_minutes__gt=0)
                      .order_by("work_date").values("work_date", "late_minutes", "status", "overtime_minutes"))
     out["late_minutes"] = sum(r["late_minutes"] or 0 for r in late_days)
     out["days"] = late_days
-    if mode == "COUNT_RULE" and ps is not None:
-        info = compute_attendance_counts(employee, organization, start, end, ps).get("late_rule") or {}
-        free = int(info.get("free", out["late_free_count"]) or 0)
-        block = free + 1
-        counted = len(info.get("late_days", []))
-        penalties = info.get("penalty_days", [])
-        until_next = block - (counted % block)            # late days until the next penalty (that one included)
-        out.update({"counted_late_days": counted, "penalty_count": len(penalties), "penalty_days": penalties,
-                    "covered_by_overtime": info.get("covered_by_overtime", []),
-                    "block_size": block, "free_left": until_next - 1, "next_late_is_penalty": until_next == 1,
-                    "message": late_message(counted, len(penalties), until_next, free, out["late_penalty"])})
-    elif mode == "PER_MINUTE":
-        out["message"] = (f"You were late {len(late_days)} time(s) this pay period ({out['late_minutes']} minutes). "
-                          "Late minutes are deducted from your salary." if late_days else
-                          "No late marks this pay period.")
+    cover_note = ""
+    if ps is not None and (mode != "NONE" or covers):
+        att = compute_attendance_counts(employee, organization, start, end, ps)
+        lo = offset_late_with_overtime(ps, att.get("late_minutes", 0), att.get("overtime_minutes", 0), att)
+        out["overtime_minutes"] = lo["overtime_minutes"]
+        out["overtime_used_for_late"] = lo["adjusted_minutes"]
+        out["late_minutes_after_overtime"] = lo["late_minutes_after_adjustment"]
+        out["overtime_minutes_paid"] = lo["overtime_minutes_after_adjustment"]
+        where = "that day's" if basis == "SAME_DAY" else "this pay period's"
+        if mode == "COUNT_RULE":
+            info = att.get("late_rule") or {}
+            free = int(info.get("free", out["late_free_count"]) or 0)
+            block = free + 1
+            counted = len(info.get("late_days", []))
+            penalties = info.get("penalty_days", [])
+            covered = info.get("covered_by_overtime", [])
+            until_next = block - (counted % block)
+            out.update({"counted_late_days": counted, "penalty_count": len(penalties), "penalty_days": penalties,
+                        "covered_by_overtime": covered, "block_size": block, "free_left": until_next - 1,
+                        "next_late_is_penalty": until_next == 1})
+            if covered:
+                cover_note = (f" {_times(len(covered), 'late day')} cancelled by {where} overtime "
+                              f"({_times(lo['adjusted_minutes'], 'minute')}).")
+            out["message"] = late_message(counted, len(penalties), until_next, free, out["late_penalty"]) + cover_note
+            if covers and basis == "PERIOD":
+                out["message"] += " Overtime later in this pay period can still cancel late days."
+            return out
+        if covers and lo["adjusted_minutes"]:
+            cover_note = f" {_times(lo['adjusted_minutes'], 'minute')} cancelled by {where} overtime."
+    if mode == "PER_MINUTE":
+        if late_days:
+            left = out.get("late_minutes_after_overtime", out["late_minutes"])
+            out["message"] = (f"You were late {_times(len(late_days))} this pay period ({_times(out['late_minutes'], 'minute')})."
+                              + cover_note + f" {_times(left, 'late minute')} will be deducted from your salary.")
+        else:
+            out["message"] = "No late marks this pay period."
     else:
-        out["message"] = (f"You were late {len(late_days)} time(s) this pay period." if late_days
+        out["message"] = (f"You were late {_times(len(late_days))} this pay period." + cover_note if late_days
                           else "No late marks this pay period.")
     return out
 

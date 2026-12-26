@@ -2702,3 +2702,16 @@ BATCH 63 — LATE RULE (replaces late_deduction_enabled + adjust_late_with_overt
   covered_by_overtime [dates]} (COUNT_RULE); notes list each penalty day. Simulator settings_used adds the new fields.
   Moving existing companies (once, around the migration): python manage.py payroll_late_carry --save (before
   migrate) and --apply (after).
+
+BATCH 63c — OVERTIME CANCELS LATE: SAME DAY OR WHOLE PAY PERIOD (both late rules)
+  payroll/settings/ NEW late_ot_basis SAME_DAY | PERIOD (default PERIOD), used when overtime_covers_late is on.
+  Works whether overtime pay is on or off; when it is on, overtime used to cancel late is not paid again.
+    PER_MINUTE + PERIOD    period late minutes minus period overtime minutes; the rest is deducted (as before).
+    PER_MINUTE + SAME_DAY  each day: that day's overtime off that day's late minutes; the rest is deducted.
+    NONE (record only)     same two ways; only overtime pay is reduced (no late deduction).
+    COUNT_RULE + SAME_DAY  a late day with overtime >= its late minutes that day is not counted.
+    COUNT_RULE + PERIOD    the period's overtime is one pool; late days use it up earliest first (each uses its own
+                           late minutes); days the pool covers are not counted; the rest count (every Nth = penalty).
+  Old switch adjust_late_with_overtime = on + PERIOD (not COUNT_RULE); sending it true sets PERIOD.
+  Payslip breakdown NEW late_overtime_basis (PERIOD | SAME_DAY | COUNT_RULE_PERIOD | COUNT_RULE_SAME_DAY);
+  late_rule adds ot_basis, ot_used_minutes. late_overtime_adjusted_minutes = overtime used (not paid).

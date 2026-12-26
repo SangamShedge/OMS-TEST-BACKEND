@@ -684,3 +684,6 @@ BATCH 63
   penalty_count + penalty_days (half / absent days by the late rule), free_left (late days still allowed before
   the next penalty), next_late_is_penalty, covered_by_overtime.
   If HR marked me absent and I punch in before my shift ends, the punch counts (HR is told).
+
+BATCH 63c
+  my-late/ also shows overtime_used_for_late and the message says how many late days / minutes overtime cancelled.

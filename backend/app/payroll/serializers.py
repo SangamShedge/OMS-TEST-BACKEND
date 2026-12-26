@@ -78,6 +78,7 @@ class PayrollSettingsSerializer(serializers.ModelSerializer):
             "late_free_count",
             "late_penalty",
             "overtime_covers_late",
+            "late_ot_basis",                     # batch 63c
             "late_deduction_enabled",            # old names: read = from late_penalty_mode, write still works
             "late_deduction_multiplier",
             "adjust_late_with_overtime",

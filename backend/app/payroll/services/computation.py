@@ -404,7 +404,7 @@ def vpf_line_item(vpf_amount, employee, pf_result):
     }
 
 
-def offset_late_with_overtime(settings, late_minutes, overtime_minutes):
+def offset_late_with_overtime(settings, late_minutes, overtime_minutes, attendance=None):
     """
     PayrollSettings.adjust_late_with_overtime: recorded overtime minutes and
     late minutes cancel each other out for the month BEFORE the separate
@@ -418,9 +418,25 @@ def offset_late_with_overtime(settings, late_minutes, overtime_minutes):
     """
     late_minutes = max(int(late_minutes or 0), 0)
     overtime_minutes = max(int(overtime_minutes or 0), 0)
-    enabled = bool(getattr(settings, "adjust_late_with_overtime", False))
-    adjusted = min(late_minutes, overtime_minutes) if enabled else 0
+    # Batch 63c: on / off = overtime_covers_late; basis SAME_DAY | PERIOD; COUNT_RULE uses the minutes the late rule
+    # spent (attendance["late_rule"]["ot_used_minutes"]). Old objects without the new fields: the old switch.
+    if hasattr(settings, "overtime_covers_late"):
+        enabled = bool(getattr(settings, "overtime_covers_late", False))
+    else:
+        enabled = bool(getattr(settings, "adjust_late_with_overtime", False))
+    mode = getattr(settings, "late_penalty_mode", "NONE") or "NONE"
+    basis = getattr(settings, "late_ot_basis", "PERIOD") or "PERIOD"
+    if not enabled:
+        adjusted = 0
+    elif mode == "COUNT_RULE":
+        adjusted = int(((attendance or {}).get("late_rule") or {}).get("ot_used_minutes") or 0)
+    elif basis == "SAME_DAY" and attendance is not None and "same_day_late_cover_minutes" in attendance:
+        adjusted = int(attendance["same_day_late_cover_minutes"] or 0)
+    else:
+        adjusted = min(late_minutes, overtime_minutes)
+    adjusted = max(0, min(adjusted, late_minutes, overtime_minutes))
     return {
+        "basis": (("COUNT_RULE_" if mode == "COUNT_RULE" else "") + basis) if enabled else None,
         "enabled": enabled,
         "late_minutes": late_minutes,
         "overtime_minutes": overtime_minutes,
@@ -435,6 +451,7 @@ def late_ot_line_details(late_ot):
     if not late_ot["enabled"] or late_ot["adjusted_minutes"] <= 0:
         return {}
     return {
+        "late_overtime_basis": str(late_ot.get("basis") or ""),          # batch 63c
         "recorded_late_minutes": str(late_ot["late_minutes"]),
         "recorded_overtime_minutes": str(late_ot["overtime_minutes"]),
         "late_overtime_adjusted_minutes": str(late_ot["adjusted_minutes"]),
@@ -493,6 +510,7 @@ def _late_rule_out(info):
     if not info or not info.get("enabled"):
         return None
     return {"free": info["free"], "penalty": info["penalty"], "late_days": len(info["late_days"]),
+            "ot_basis": info.get("ot_basis"), "ot_used_minutes": info.get("ot_used_minutes", 0),
             "free_used": len(info["free_days"]), "penalty_days": [str(d) for d in info["penalty_days"]],
             "covered_by_overtime": [str(d) for d in info["covered_by_overtime"]]}
 
@@ -549,7 +567,7 @@ def compute_payslip_data(employee, organization, period_start, period_end, inclu
     weekly_off_adj = attendance.get("weekly_off_adjustment") or {}
 
     # ---- Late / overtime offset (PayrollSettings.adjust_late_with_overtime) ----
-    late_ot = offset_late_with_overtime(settings, late_minutes, overtime_minutes)
+    late_ot = offset_late_with_overtime(settings, late_minutes, overtime_minutes, attendance)
     late_ot_details = late_ot_line_details(late_ot)
 
     # An assignment that does not cover the whole period would price the
@@ -1014,6 +1032,7 @@ def compute_payslip_data(employee, organization, period_start, period_end, inclu
         "late_minutes": late_minutes,
         "late_deduction": str(late_amount),
         "adjust_late_with_overtime": late_ot["enabled"],
+        "late_overtime_basis": late_ot.get("basis"),                                         # batch 63c
         "late_overtime_adjusted_minutes": late_ot["adjusted_minutes"],
         "late_minutes_after_adjustment": late_ot["late_minutes_after_adjustment"],
         "overtime_minutes_after_adjustment": late_ot["overtime_minutes_after_adjustment"],

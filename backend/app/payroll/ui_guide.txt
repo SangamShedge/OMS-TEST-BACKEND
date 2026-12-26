@@ -137,3 +137,7 @@ BATCH 63
   late day in a pay period counts as ..."), "That late day counts as" Half day / Full day. Switch "Overtime on the same day cancels the late mark" (overtime_covers_late;
   for per-minute it reads "Late and overtime minutes cancel out over the period"). Replace the two old switches.
   Payslip detail: show late_rule.penalty_days as "Half day (late rule): 21 Nov, 24 Nov".
+
+BATCH 63c
+  Under "Overtime cancels late" (switch) add a choice "Same day / Whole pay period" (late_ot_basis), shown when the
+  switch is on, for every late rule. Help text: "Overtime used to cancel late is not paid as overtime."

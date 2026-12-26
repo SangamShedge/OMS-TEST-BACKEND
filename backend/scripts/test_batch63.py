@@ -156,6 +156,7 @@ def run():
         check("new cycle: count starts again, its 4th late day is the half day", rdec["penalty_days"] == [dec[3]],
               rdec)
         ps.overtime_covers_late = True
+        ps.late_ot_basis = "SAME_DAY"                                # batch 63c: same-day cancelling
         ps.save()
         r = compute_attendance_counts(A, org, week[0], week[-1], ps)
         check("overtime covers that day's late -> not counted; only day 5 is a half day",

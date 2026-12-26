@@ -524,3 +524,8 @@ BATCH 63 — FRONTEND CHANGES (late rule, absent-then-punch, attendance file imp
       kiosk/login/ data.config and NEW kiosk/config/; punch_type AUTO; employee_code optional when face-only is on;
       liveness_passed (app-side blink / head-turn check); 422 NO_FACE | NO_MATCH | AMBIGUOUS | INDEX_EMPTY with
   code fallback; undo_token + "Not you?" -> kiosk/undo/; refresh config when config_version changes.
+
+
+BATCH 63b — FRONTEND CHANGES
+    None. Server-side only: a safe Redis cache (common/cache.py). If Redis stops, sign-in and every API keep working
+    (rate limits become per server worker until Redis is back); background jobs wait.
