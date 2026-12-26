@@ -597,3 +597,88 @@ BATCH 63d — FRONTEND CHANGES (org chart: who sees whom, filters)
     4. PUBLIC / KIOSK
     ================================================================================
     - No change.
+
+
+BATCH 64 — FRONTEND CHANGES (forgot password app code, Self client, asset documents, project payment plan /
+    receive payment / automatic reminders, overtime next to late, register totals, public links from .env)
+    Additive only. One behaviour change: forgot-password/ needs totp_code or recovery_code for users who have an
+    authenticator app (verify-otp/ tells you first).
+
+    ================================================================================
+    1. EMPLOYEE APP (#E)
+    ================================================================================
+    Required:
+    - Forgot password: after accounts/verify-otp/ check data.second_step.required. If true show "Code from your
+      authenticator app" (6 digits) + "Use a recovery code instead", and send totp_code or recovery_code together
+      with the new password to accounts/forgot-password/. Wrong code -> show message (data.remaining_attempts); after
+      5 wrong codes start again from the email step.
+    Recommended:
+    - Dashboard today card: show overtime_minutes next to late_minutes. Month card: overtime_days / overtime_minutes.
+    - My late screen (attendance/my-late/): overtime_minutes is always there now -> show it next to late minutes.
+
+    ================================================================================
+    2. ADMIN WEBSITE (#A)
+    ================================================================================
+    - Forgot password: same as the employee app.
+    - Clients: is_self tag "Your company", no Deactivate button for it, keep it first in pickers.
+    - Project form: client optional ("Your company (in-house)" when empty).
+    - Project > Payments:
+      - "Set payment plan": advance amount + date, number of installments, first due date, every MONTHLY /
+        QUARTERLY / WEEKLY / DAYS (interval_days), rounding (1 default), or edit rows yourself ->
+        payments/project/payment-plan/ with preview true -> show kept / cancelled / new -> save (preview false).
+      - "Receive payment": amount + method fields (same as add transaction) -> payments/project/receive-payment/
+        preview true shows the split -> save -> show receipt number and new outstanding.
+      - "Automatic reminders" switch -> payments/project/reminders-switch/ {project, enabled} (hide for Self client).
+      - Reminder log table -> payments/reminder-log/ {project}.
+    - Settings > Payments (new): payments/reminder-settings/ auto_reminders, days_before, on_due_date,
+      overdue_every_days, include_transaction_history; show how_it_works under the form.
+    - Assets > asset detail: Documents section -> assets/asset/document/upload/ (multipart asset_id, file, title,
+      doc_type INVOICE | WARRANTY | INSURANCE | MANUAL | OTHER, expiry_date, notes), list from asset/detail/
+      documents[], delete asset/document/delete/ {document_id}. Badge EXPIRING_SOON / EXPIRED.
+      Assets dashboard: "Documents expiring" -> asset/document/list/ {}.
+    - Attendance register: after the status totals add Late (late_days / late_time) and OT (overtime_days /
+      overtime_time) columns from each row's totals; footer row from data.summary. Day cells unchanged.
+    - Dashboard: today counts NEW overtime; 30-day trend has a new "Overtime" line (comes in the series).
+    - Reports > attendance: the OT column is always present now (don't hide it when overtime pay is off).
+
+    ================================================================================
+    3. SUPER ADMIN (#SU)
+    ================================================================================
+    - Forgot password: same as the employee app.
+    - No other screen change (new companies get the Self client and payment reminder settings automatically).
+
+    ================================================================================
+    4. PUBLIC / KIOSK (#PUB / #KIOSK)
+    ================================================================================
+    - No API change. Public links in emails and share buttons (careers, job, referral, offer letter, pre-onboarding,
+      set password) now come from PUBLIC_BACKEND_URL in the server .env when it is set.
+
+
+BATCH 64b — FRONTEND CHANGES (forgot password app code becomes a company switch, off by default)
+    Additive. With the default (off) forgot password is email code + new password for everyone again, even with an
+    authenticator app connected.
+    
+    ================================================================================
+    1. EMPLOYEE APP (#E)
+    ================================================================================
+    - No change. Keep following accounts/verify-otp/ data.second_step.required (now false unless the company turned the
+      switch on and the person's sign-in uses the app).
+    
+    ================================================================================
+    2. ADMIN WEBSITE (#A)
+    ================================================================================
+    - Settings > Security: NEW toggle "Ask the authenticator code when someone resets a forgotten password"
+      -> accounts/security/settings/ {reset_requires_app_code} (default false). Help text: "Only people who sign in
+      with an authenticator app are asked. Off: email code only."
+    - Forgot password screen: no change (follows second_step.required).
+    
+    ================================================================================
+    3. SUPER ADMIN (#SU)
+    ================================================================================
+    - Platform security: NEW toggle "Ask the authenticator code on forgot password (super admins)"
+      -> accounts/su/security/settings/ {superadmin_reset_app_code} (default false).
+    
+    ================================================================================
+    4. PUBLIC / KIOSK (#PUB / #KIOSK)
+    ================================================================================
+    - No change.

@@ -996,3 +996,11 @@ BATCH 64
   Companies created by super admin get the Self client too. One time on live after the migration:
   python manage.py set_self_client (preview), then --apply. An existing client can be marked:
   --org <id> --client <client_code> --apply.
+
+BATCH 64b
+  Forgot password app code is now a switch, OFF by default. security/settings/ NEW reset_requires_app_code (false):
+  off = forgot password is email code + new password for everyone, even with an authenticator app connected.
+  On = also asks the authenticator / recovery code, but only from people whose sign-in uses the app (2-step applies
+  to them, company allows the app, app set up). verify-otp/ second_step.required tells the app which. Normal
+  sign-in is unchanged.
+  su/security/settings/ NEW superadmin_reset_app_code (false): the same switch for super admin accounts.

@@ -111,3 +111,7 @@ BATCH 62
 BATCH 64
   Forgot password screen: email -> email code -> if data.second_step.required show "Code from your authenticator
   app" (6 digits) with a link "Use a recovery code instead" -> new password. Send the code with the new password.
+
+BATCH 64b
+  Settings > Security: toggle "Ask the authenticator code when someone resets a forgotten password" (off by default)
+  -> reset_requires_app_code. Super admin > Platform security: same toggle -> superadmin_reset_app_code.

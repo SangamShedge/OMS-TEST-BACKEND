@@ -578,7 +578,7 @@ class ForgotPasswordAPIView(APIView):
                 if otp_record is None or user is None:
                     return not_verified
                 from . import security as _sec              # batch 57: password rules
-                if _sec.has_app(user):                      # batch 64: authenticator / recovery code too
+                if _sec.reset_needs_app(user):              # batch 64 / 64b: authenticator / recovery code too
                     totp = str(request.data.get("totp_code") or "").strip().replace(" ", "")
                     rcode = str(request.data.get("recovery_code") or "").strip()
                     if not totp and not rcode:
@@ -3629,7 +3629,8 @@ SEC_FIELDS = {"admin_2fa": "choice", "employee_2fa": "choice", "trust_device_day
               "password_min_length": (6, 64), "password_require_mix": "bool", "password_expiry_days": (0, 365),
               "lockout_attempts": (0, 20), "lockout_minutes": (1, 1440), "idle_timeout_minutes": (0, 1440),
               "max_devices": (0, 20),
-              "allow_email_2fa": "bool", "allow_app_2fa": "bool", "allow_google_login": "bool"}       # batch 61
+              "allow_email_2fa": "bool", "allow_app_2fa": "bool", "allow_google_login": "bool",       # batch 61
+              "reset_requires_app_code": "bool"}                                                    # batch 64b
 
 
 def _sec_row(s):
@@ -3646,7 +3647,8 @@ def _sec_row(s):
 class CompanySecuritySettingsAPIView(OrgAPIView):
     """#A perm settings.manage: get (empty body) / save {admin_2fa OFF|OPTIONAL|REQUIRED, employee_2fa, trust_device_days
     0-90 (0 = ask every time), password_min_length 6-64, password_require_mix, password_expiry_days 0-365 (0 = never),
-    lockout_attempts 0-20 (0 = never), lockout_minutes, idle_timeout_minutes 0-1440 (0 = off), max_devices 0-20}."""
+    lockout_attempts 0-20 (0 = never), lockout_minutes, idle_timeout_minutes 0-1440 (0 = off), max_devices 0-20,
+    reset_requires_app_code (batch 64b, default false: forgot password = email code only)}."""
 
     def post(self, request):
         from . import security as _sec
@@ -3782,7 +3784,7 @@ class SecurityUnlockAPIView(OrgAPIView):
 
 class SuSecuritySettingsAPIView(OrgAPIView):
     """#SU get / save {superadmin_2fa, superadmin_trust_device_days 0-90, force_admin_2fa, lockout_attempts 0-20,
-    lockout_minutes, password_min_length 6-64, google_login_enabled, google_signup_enabled (batch 61)}. Warning in the answer when super admin 2-step sign-in is off."""
+    lockout_minutes, password_min_length 6-64, google_login_enabled, google_signup_enabled (batch 61), superadmin_reset_app_code (batch 64b, default false)}. Warning in the answer when super admin 2-step sign-in is off."""
 
     def post(self, request):
         from .models import PlatformSecuritySettings
@@ -3791,7 +3793,8 @@ class SuSecuritySettingsAPIView(OrgAPIView):
             return denied
         p = PlatformSecuritySettings.get()
         d, errors, changed = request.data, {}, {}
-        for k in ("superadmin_2fa", "force_admin_2fa", "google_login_enabled", "google_signup_enabled"):  # b61
+        for k in ("superadmin_2fa", "force_admin_2fa", "google_login_enabled", "google_signup_enabled",  # b61
+                  "superadmin_reset_app_code"):                                                         # b64b
             if k in d:
                 changed[k] = str(d.get(k)).lower() in ("1", "true", "yes")
         for k, lo, hi in (("superadmin_trust_device_days", 0, 90), ("lockout_attempts", 0, 20),
@@ -3812,7 +3815,8 @@ class SuSecuritySettingsAPIView(OrgAPIView):
                          object_id=p.id, description="Platform security settings changed.", new_data=changed)
         row = {k: getattr(p, k) for k in ("superadmin_2fa", "superadmin_trust_device_days", "force_admin_2fa",
                                           "lockout_attempts", "lockout_minutes", "password_min_length",
-                                          "google_login_enabled", "google_signup_enabled")}
+                                          "google_login_enabled", "google_signup_enabled",
+                                          "superadmin_reset_app_code")}
         from . import google_auth
         row["google_configured"] = google_auth.configured()          # batch 61: GOOGLE_CLIENT_IDS in .env
         row["warnings"] = [] if p.superadmin_2fa else [

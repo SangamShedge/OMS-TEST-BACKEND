@@ -46,7 +46,7 @@ urlpatterns = [
     path("app-version/check/", AppVersionCheckAPIView.as_view()),                    #PUB batch 62 {platform, version} -> NONE|OPTIONAL|REQUIRED
     path("su/app-versions/", SuAppVersionsAPIView.as_view()),                        #SU batch 62 get / save {platform, latest_version?, min_supported_version?, ...}
     path("login/google/", LoginGoogleAPIView.as_view()),                            #PUB batch 61 {id_token, trusted_device_token?} -> tokens | 2-step challenge
-    path("security/settings/", CompanySecuritySettingsAPIView.as_view()),           #A   batch 57 perm: settings.manage
+    path("security/settings/", CompanySecuritySettingsAPIView.as_view()),           #A   batch 57 perm: settings.manage (64b: reset_requires_app_code)
     path("security/my/", MySecurityAPIView.as_view()),                              #E #A #SU batch 57
     path("security/my/two-factor/", MyTwoFactorAPIView.as_view()),                  #E #A #SU batch 57 {enable, password}
     path("security/my/devices/revoke/", MyDevicesRevokeAPIView.as_view()),          #E #A #SU batch 57 {device_id | all}
@@ -57,7 +57,7 @@ urlpatterns = [
     path("security/my/app-2fa/disable/", MyAppTwoFactorDisableAPIView.as_view()),   #E #A #SU batch 61 {password, code}
     path("security/my/recovery-codes/", MyRecoveryCodesAPIView.as_view()),          #E #A #SU batch 61 {password} new 10 codes
     path("security/my/google/unlink/", MyGoogleUnlinkAPIView.as_view()),            #E #A #SU batch 61 {password}
-    path("su/security/settings/", SuSecuritySettingsAPIView.as_view()),             #SU  batch 57
+    path("su/security/settings/", SuSecuritySettingsAPIView.as_view()),             #SU  batch 57 (64b: superadmin_reset_app_code)
 
     # Health (batch 58)
     path("health/", HealthPingAPIView.as_view()),                                    #PUB GET / POST: 200 ok | 503 (database), no data

@@ -724,3 +724,7 @@ BATCH 62
 BATCH 64
   Forgot password: after the email code, verify-otp/ answers data.second_step {required, methods, message}.
   When required (authenticator app on) send totp_code or recovery_code with forgot-password/.
+
+BATCH 64b
+  Forgot password asks the authenticator code only when the company turned that on (default off). Keep following
+  verify-otp/ data.second_step.required.

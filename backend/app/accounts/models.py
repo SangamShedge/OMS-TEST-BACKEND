@@ -422,6 +422,9 @@ class CompanySecuritySettings(models.Model):
     allow_email_2fa = models.BooleanField(default=True)       # code by email (also the fallback for app users)
     allow_app_2fa = models.BooleanField(default=True)         # authenticator app (Google Authenticator etc.)
     allow_google_login = models.BooleanField(default=True)
+    # Batch 64b: forgot password also asks the authenticator code (only people whose sign-in uses the app). Off =
+    # email code only for everyone.
+    reset_requires_app_code = models.BooleanField(default=False)
     updated_by = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, blank=True,
                                    related_name="+")
     updated_at = models.DateTimeField(auto_now=True)
@@ -440,6 +443,7 @@ class PlatformSecuritySettings(models.Model):
     password_min_length = models.PositiveIntegerField(default=8)
     google_login_enabled = models.BooleanField(default=True)      # batch 61: platform switch for "Continue with Google"
     google_signup_enabled = models.BooleanField(default=True)     # batch 61: company sign-up with Google
+    superadmin_reset_app_code = models.BooleanField(default=False)   # batch 64b: same as the company switch, for SU
     updated_by = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, blank=True,
                                    related_name="+")
     updated_at = models.DateTimeField(auto_now=True)

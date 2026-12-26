@@ -530,14 +530,32 @@ def recovery_left(user):
 
 # ---------------------------------------------------------------- batch 61: admin "reset 2-step"
 def has_app(user):
-    """Batch 64: the user has a confirmed authenticator app (forgot password then asks for it)."""
+    """Batch 64: the user has a confirmed authenticator app."""
     sec = UserSecurity.objects.filter(user=user).first()
     return bool(sec and sec.totp_secret and sec.totp_confirmed_at)
 
 
+def reset_switch_on(user):
+    """Batch 64b: the company (or, for super admins, the platform) asks the app code on forgot password.
+    Off by default."""
+    if user.is_superuser:
+        return bool(PlatformSecuritySettings.get().superadmin_reset_app_code)
+    s = company_settings(user_org(user))
+    return bool(s is not None and getattr(s, "reset_requires_app_code", False))
+
+
+def reset_needs_app(user):
+    """Batch 64b: forgot password asks the authenticator code only when the switch is on AND this person's sign-in
+    uses the app (2-step applies to them, app allowed and set up). Otherwise email code only."""
+    if user is None or not reset_switch_on(user) or not has_app(user):
+        return False
+    pol = policy(user)
+    return needs_two_factor(user, pol) and method_for(user, pol) == "APP"
+
+
 def reset_second_step(user):
     """Batch 64: what forgot-password needs after the email code."""
-    if user is not None and has_app(user):
+    if reset_needs_app(user):
         return {"required": True, "methods": ["APP", "RECOVERY"],
                 "message": "Enter the 6-digit code from your authenticator app, or one of your recovery codes."}
     return {"required": False, "methods": []}

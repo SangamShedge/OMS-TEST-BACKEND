@@ -107,6 +107,9 @@ def run():
 
         appu = User.objects.create(username=f"b64_a_{tag}", email=f"b64_a_{tag}@x.test", mobile=f"72{dg}00003",
                                    role=role)
+        OrganizationMembership.objects.create(organization=org, user=appu, is_active=True)   # 64b: company switch on
+        from app.accounts.models import CompanySecuritySettings
+        CompanySecuritySettings.objects.update_or_create(organization=org, defaults={"reset_requires_app_code": True})
         secret = pyotp.random_base32()
         UserSecurity.objects.update_or_create(user=appu, defaults={
             "totp_secret": secret, "totp_confirmed_at": timezone.now(), "two_factor_method": "APP"})
