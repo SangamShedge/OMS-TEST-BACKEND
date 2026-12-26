@@ -96,3 +96,4 @@ sync_to_live.py
 *.sqlcls
 *.dump
 celerybeat-schedule*
+backend/late_settings_carry.json
