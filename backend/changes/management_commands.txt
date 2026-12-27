@@ -1,0 +1,160 @@
+MANAGEMENT COMMANDS — every command in the project (kept up to date with each batch; last: batch 65)
+
+Run from backend/ with the virtual env active:  python manage.py <command> [options]
+On live (EC2): cd ~/My-Office-HRMs/backend && source ../.venv/bin/activate
+Before any command that changes data on live: back up the database first (see RESTORE / UNDO at the end).
+
+Columns:  AGAIN = safe to run again (a second run creates nothing / changes nothing new)
+          LIVE  = safe on the live server
+Checked in batch 65: test_batch65 runs every "AGAIN yes" command twice and compares the row count of every table
+after the second run (no table may change).
+
+================================================================================
+1. AFTER A DEPLOY (one time, when a batch says so)
+================================================================================
+seed_org_access                                               AGAIN yes   LIVE yes
+  Sync the permission list; create the default access roles where a company has none; create departments /
+  designations from old free-text fields and link employees. Company edits are never overwritten.
+    python manage.py seed_org_access --dry-run
+    python manage.py seed_org_access
+    python manage.py seed_org_access --update-defaults        (also adds new default codes to the default roles)
+
+seed_tax_rules                                                AGAIN yes   LIVE yes
+  Add income tax rules and slab bands of a tax year when missing. Existing slabs never changed.
+    python manage.py seed_tax_rules                           (current tax year)
+    python manage.py seed_tax_rules --year 2027
+    python manage.py seed_tax_rules --year 2026 --update      (overwrite the year's rules with the built-in values)
+
+ensure_memberships                                            AGAIN yes   LIVE yes
+  Every active employee with a login gets an active membership of their company.
+    python manage.py ensure_memberships --dry-run
+    python manage.py ensure_memberships
+
+assign_company_codes                                          AGAIN yes   LIVE yes
+  Give companies without letters their unique initials / company code.
+    python manage.py assign_company_codes --dry-run
+    python manage.py assign_company_codes
+
+set_self_client  (batch 64)                                   AGAIN yes   LIVE yes
+  Each company gets its "Self" client (in-house projects). Marks an existing client named "self", else creates one.
+    python manage.py set_self_client                          (preview)
+    python manage.py set_self_client --apply
+    python manage.py set_self_client --org 1 --client CLT260001 --apply    (mark a specific client)
+
+encrypt_sensitive_fields  (batch 57)                          AGAIN yes   LIVE yes
+  Encrypt plain PAN / bank account numbers. Needs FIELD_ENCRYPTION_KEY in .env (never change that key).
+  Already encrypted values are skipped.
+    python manage.py encrypt_sensitive_fields --dry-run
+    python manage.py encrypt_sensitive_fields
+
+backfill_salary_packages  (batch 17)                          AGAIN yes   LIVE yes
+  Fill annual CTC / monthly gross on salary assignments without one.
+    python manage.py backfill_salary_packages --dry-run
+    python manage.py backfill_salary_packages [--organization 3]
+
+backfill_audit_organization  (batch 41)                       AGAIN yes   LIVE yes
+  Give old audit entries their company.
+    python manage.py backfill_audit_organization --dry-run
+    python manage.py backfill_audit_organization
+
+social_set_organization  (batch 58b)                          AGAIN yes   LIVE yes
+  Give old social media accounts / posts their company.
+    python manage.py social_set_organization --dry-run
+    python manage.py social_set_organization
+
+payroll_late_carry  (batch 63, done on live 26 Dec)           AGAIN yes   LIVE yes (only around that migration)
+  Carry the old late switches to the late rule. --save BEFORE migrate (writes late_settings_carry.json),
+  --apply AFTER migrate. Running --apply again writes the same values. Delete the json afterwards.
+    python manage.py payroll_late_carry --save
+    python manage.py migrate
+    python manage.py payroll_late_carry --apply
+
+fix_scheduled_times                                           AGAIN yes   LIVE yes (only if told)
+  Old repair for attendance rows made while TIME_ZONE was UTC. Dry run unless --apply.
+    python manage.py fix_scheduled_times [--from-date 2026-01-01 --to-date 2026-01-31]
+    python manage.py fix_scheduled_times --apply [...]
+
+================================================================================
+2. MODULES
+================================================================================
+remove_module_access  (batch 65)                              AGAIN yes   LIVE yes
+  Take a module away from every company: its permission codes from all access roles, the module from all plans,
+  active "module added" company grants; for social_media also deactivates connected accounts and moves scheduled
+  posts back to draft. Nothing of the module's own data is deleted. The module must be switched off first
+  (super admin > platform settings > modules, disabled_modules), unless --force.
+    python manage.py remove_module_access --module social_media              (preview, changes nothing)
+    python manage.py remove_module_access --module social_media --apply      (removes + saves a restore record)
+    python manage.py remove_module_access --module social_media --restore    (puts back what --apply removed)
+  A second --apply finds nothing and saves no record; a second --restore does nothing. The restore record is an
+  activity log entry (object_type ModuleAccessRemoval) that purge_audit_logs never deletes.
+  Module codes: attendance, leave, payroll, payroll_extras, expenses, assets, helpdesk, gatepass, visitors,
+  worklog, recruitment, performance, engagement, exits, projects, social_media.
+
+  To bring social media back later:
+    1. super admin > platform settings > modules: switch social_media on (remove it from disabled_modules)
+    2. only if you ran --apply:  python manage.py remove_module_access --module social_media --restore
+
+================================================================================
+3. DAILY JOBS (Celery beat runs them; the command is the same job by hand)
+================================================================================
+All AGAIN yes, LIVE yes. Reminders go once per date (running again does not remind twice).
+  document_expiry_reminders [--days 30] [--dry-run]           employee documents expiring
+  employment_end_reminders [--days 30] [--dry-run]            internships / contracts ending
+  probation_reminders                                         probations ending within 7 days
+  expire_comp_offs                                            expire unused comp-off days
+  referral_rewards_check                                      referral rewards WAITING -> DUE / CANCELLED
+  close_stale_support_tickets                                 close platform tickets with no activity
+  subscription_daily [--dry-run]                              trial reminders, ended trials / subscriptions
+  purge_audit_logs [--days 365] [--dry-run]                   delete audit entries older than N days (min 30)
+  reconcile_disbursements [--now] [--organization 3]          direct payouts without Celery
+  reconcile_disbursements --loop 120                          keep running (systemd service), Ctrl+C to stop
+  Batch 64 beat-only jobs (no command): app.payments.tasks.payment_daily_task, app.assets.tasks.asset_document_expiry_task
+
+================================================================================
+4. ON REQUEST
+================================================================================
+recalculate_attendance_status  (batch 44)                     AGAIN yes   LIVE yes
+  Work out PRESENT / HALF_DAY / ABSENT again for finished days with the current attendance settings.
+    python manage.py recalculate_attendance_status --org 3 --from 2026-12-01 --to 2026-12-14 --dry-run
+    python manage.py recalculate_attendance_status --org 3 --from 2026-12-01 --to 2026-12-14 [--employee EMP-0007]
+
+tds_check                                                     AGAIN yes   LIVE yes (read only)
+    python manage.py tds_check [--year 2026] [--org 3] [--all]
+
+storage_manage                                                AGAIN yes   LIVE yes
+    python manage.py storage_manage usage                     (scan the bucket, read only)
+    python manage.py storage_manage orphans                   (list files no record points to, read only)
+    python manage.py storage_manage cleanup --dry-run         (what the switched-on policies would delete)
+    python manage.py storage_manage cleanup [--category WORKLOG_FILES --days 365]   (DELETES files)
+
+export_location_master                                        AGAIN yes   LIVE yes (read only)
+    python manage.py export_location_master [--format csv] [--out loc.xlsx]
+
+================================================================================
+5. NEVER ON LIVE (PC / setup only)
+================================================================================
+import_pincodes                    REPLACES all pincode rows each run (by design). PC only.
+    python manage.py import_pincodes --offices <file> [--talukas <file>] --dry-run
+rebuild_location_master            DELETES and recreates talukas / districts / pincodes. Needs --confirm. PC only.
+    python manage.py rebuild_location_master --offices <file> --talukas <file> --dry-run
+renumber_location_master           Renumbers ids (MySQL). PC only, before exporting to live. Dry run unless --apply.
+Test scripts (scripts/test_batch*.py, run_all_tests.py, payslip_samples.py): PC only, never on live.
+
+================================================================================
+6. SAMPLES (PC only)
+================================================================================
+payslip_samples.py  (batch 65)     sample payslip + salary statement PDFs from real payroll runs, all rolled back.
+    python manage.py shell -c "exec(open('scripts/payslip_samples.py', encoding='utf-8').read())"
+    -> PDFs in the system temp folder (path printed), e.g. C:\Users\<you>\AppData\Local\Temp\payslip_samples
+
+================================================================================
+RESTORE / UNDO
+================================================================================
+Module access:    python manage.py remove_module_access --module <code> --restore
+Self client:      a wrong one can be fixed with set_self_client --org <id> --client <code> --apply (moves the mark)
+Database backup (live, before migrations or data commands; it asks for the password, never paste it in chat):
+    mysqldump -u <db_user> -p <db_name> > ~/backup_$(date +%F_%H%M).sql
+Database restore (live; stop the app first, this REPLACES the database):
+    sudo systemctl stop myoffice myoffice-celery myoffice-celery-beat
+    mysql -u <db_user> -p <db_name> < ~/backup_YYYY-MM-DD_HHMM.sql
+    sudo systemctl start myoffice myoffice-celery myoffice-celery-beat

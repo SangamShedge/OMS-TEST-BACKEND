@@ -186,3 +186,13 @@ BATCH 62 — LEGAL DOCUMENTS, PLAN CYCLES
   after the apps show the accept screen.
   Plans: billing_cycle NEW QUARTERLY and HALF_YEARLY (MONTHLY, YEARLY kept). Periods, prices and MRR (price /
   months) follow the cycle.
+
+BATCH 65
+  Modules switched off for the whole platform (subscriptions/su/settings/ disabled_modules; social_media is off by
+  default) are now hidden everywhere: their permission codes are left out of accounts/permission/list/, access
+  role lists, my-permissions / my-profile permissions (owner too), and role saving neither adds nor removes them
+  (kept on roles, so switching the module back on brings them back). Storage policy list hides their categories
+  (SOCIAL_MEDIA_FILES). Scheduled social posts are not published while it is off (moved back to draft).
+  Command remove_module_access --module <code> [--apply | --restore] (see changes/management_commands.txt).
+  Bring a module back: switch it on in platform settings; if remove_module_access --apply was run, also run
+  remove_module_access --module <code> --restore.

@@ -63,3 +63,11 @@ BATCH 62
   effective_from, required_from, blocking}], blocking}. legal/accept/ {kinds?} answers legal too.
   accounts/my-profile/ NEW legal (same rows, no content). Owner, admins or every login, by the document's
   audience. 428 LEGAL_ACCEPTANCE_REQUIRED from any API -> show the accept screen.
+
+BATCH 65
+  Modules switched off for the whole platform (subscriptions/su/settings/ disabled_modules; social_media is off by
+  default) are now hidden everywhere: their permission codes are left out of accounts/permission/list/, access
+  role lists, my-permissions / my-profile permissions (owner too), and role saving neither adds nor removes them
+  (kept on roles, so switching the module back on brings them back). Storage policy list hides their categories
+  (SOCIAL_MEDIA_FILES). Scheduled social posts are not published while it is off (moved back to draft).
+  Command remove_module_access --module <code> [--apply | --restore] (see changes/management_commands.txt).

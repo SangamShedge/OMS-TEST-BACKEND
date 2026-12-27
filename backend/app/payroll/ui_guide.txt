@@ -141,3 +141,8 @@ BATCH 63
 BATCH 63c
   Under "Overtime cancels late" (switch) add a choice "Same day / Whole pay period" (late_ot_basis), shown when the
   switch is on, for every late rule. Help text: "Overtime used to cancel late is not paid as overtime."
+
+BATCH 65
+  Payslips screen: year picker (financial year Apr - Mar) -> my/payslips/ {financial_year}; button "Download yearly
+  statement" -> my/salary-statement/ format pdf (or zip for all payslips). Admin: employee payroll tab gets the same
+  per employee (salary-statement/), payroll > reports: "Yearly statements (ZIP)" -> salary-statement/bulk/.

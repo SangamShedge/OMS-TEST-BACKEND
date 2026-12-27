@@ -179,9 +179,9 @@ def run():
     check("FULL payslip PDF: components, OT, PF, VPF, TDS, LOP, late, late time",
           pdf[:4] == b"%PDF" and all(t in html for t in (
               "Basic", "Overtime", "Provident Fund (Employee)", "Voluntary PF (Employee)", "TDS",
-              "Loss of Pay", "Late Deduction", "Late Time", "1 h 20 min", "PF Employer Contribution")),
+              "Loss of Pay", "Late Deduction", "Late", "1 h 20 min", "PF employer")),       # batch 65 layout
           [t for t in ("Basic", "Overtime", "Provident Fund (Employee)", "Voluntary PF (Employee)", "TDS",
-                       "Loss of Pay", "Late Deduction", "Late Time", "1 h 20 min") if t not in html])
+                       "Loss of Pay", "Late Deduction", "Late", "1 h 20 min", "PF employer") if t not in html])
 
     # ---- SIMPLE mode payslip PDF
     ps.payslip_mode = "SIMPLE"
@@ -196,10 +196,10 @@ def run():
     html = captured.get("html", "")
     check("SIMPLE payslip PDF lists Gross Salary, Overtime, Loss of Pay, Late Deduction (not only totals)",
           all(t in html for t in ("Gross Salary", "Overtime", "Loss of Pay", "Late Deduction", "45 min",
-                                  "Total Deductions")),
+                                  "Deductions")),                                          # batch 65 layout
           [t for t in ("Gross Salary", "Overtime", "Loss of Pay", "Late Deduction", "45 min") if t not in html])
     check("SIMPLE payslip PDF has no statutory / employer section",
-          "Provident Fund" not in html and "PF Employer Contribution" not in html)
+          "Provident Fund" not in html and "PF employer" not in html and "Paid by company" not in html)
 
 
 def main():

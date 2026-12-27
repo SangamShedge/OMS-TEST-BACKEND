@@ -2701,8 +2701,9 @@ class PermissionListAPIView(OrgAPIView):
         denied = require_perm(request, organization, "access.manage")
         if denied:
             return denied
+        from common.permissions import hidden_codes          # batch 65: platform-off modules left out
         return self.ok("Permissions fetched successfully.",
-                       PermissionSerializer(Permission.objects.all(), many=True).data)
+                       PermissionSerializer(Permission.objects.exclude(code__in=hidden_codes()), many=True).data)
 
 
 # =========================================================
@@ -2717,9 +2718,15 @@ def _access_role_queryset(organization):
 
 
 def _set_role_permissions(role, codes):
-    AccessRolePermission.objects.filter(access_role=role).exclude(permission__code__in=codes).delete()
+    # Batch 65: codes of modules switched off for the platform are neither added nor removed here (they stay as
+    # they were, so switching the module back on restores them).
+    from common.permissions import hidden_codes
+    hide = hidden_codes()
+    codes = set(codes) - hide
+    AccessRolePermission.objects.filter(access_role=role).exclude(permission__code__in=codes).exclude(
+        permission__code__in=hide).delete()
     existing = set(AccessRolePermission.objects.filter(access_role=role).values_list("permission__code", flat=True))
-    to_add = Permission.objects.filter(code__in=set(codes) - existing)
+    to_add = Permission.objects.filter(code__in=codes - existing)
     AccessRolePermission.objects.bulk_create(
         [AccessRolePermission(access_role=role, permission=p) for p in to_add]
     )

@@ -1,0 +1,63 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8">
+<title>Salary statement {{ label }}</title>
+<style>
+  @page { size: A4 landscape; margin: 11mm 10mm 10mm 10mm; }
+  body { font-family: Helvetica, sans-serif; font-size: 7.4pt; color: #1d1d1d; }
+  table { width: 100%; }
+  td { vertical-align: top; }
+  .muted { color: #6b6b6b; }
+  .rule { border-bottom: 1.6pt solid {{ brand }}; }
+  .cname { font-size: 13pt; font-weight: bold; }
+  .title { font-size: 11.5pt; font-weight: bold; color: {{ brand }}; text-align: right; }
+  .grid td { padding: 2.2pt 2pt; border-bottom: 0.4pt solid #e3e3e3; text-align: right; }
+  .grid td.l { text-align: left; width: 15%; }
+  .grid .hd td { color: {{ brand }}; font-weight: bold; border-bottom: 1pt solid {{ brand }}; }
+  .grid .head td { font-weight: bold; color: {{ brand }}; padding-top: 5pt; }
+  .grid .sum td { font-weight: bold; background-color: #f3f4f6; }
+  .grid .net td { font-weight: bold; background-color: #e8eef6; color: {{ brand }}; }
+  .grid td.t { font-weight: bold; }
+  .foot { text-align: center; color: #8a8a8a; font-size: 7pt; border-top: 0.4pt solid #d6d6d6; padding-top: 4pt; }
+</style>
+</head>
+<body>
+<table class="rule" cellpadding="0" cellspacing="0">
+  <tr>
+    {% if logo_data_uri %}<td style="width: 52pt; padding-bottom: 6pt; vertical-align: middle;"><img src="{{ logo_data_uri }}" style="height: 36pt;"></td>{% endif %}
+    <td style="padding-bottom: 6pt; vertical-align: middle;">
+      <div class="cname">{{ company_name }}</div>
+      {% if company_line %}<div class="muted">{{ company_line }}</div>{% endif %}
+    </td>
+    <td style="width: 200pt; padding-bottom: 6pt; vertical-align: middle;">
+      <div class="title">Salary statement</div>
+      <div class="muted" style="text-align: right;">Financial year {{ label }} (April – March)</div>
+    </td>
+  </tr>
+</table>
+
+<table cellpadding="0" cellspacing="0" style="margin-top: 5pt;">
+  <tr>{% for k, v in info %}<td><span class="muted">{{ k }}</span> {{ v }}</td>{% endfor %}</tr>
+</table>
+
+<table class="grid" cellpadding="0" cellspacing="0" style="margin-top: 7pt;">
+  <tr class="hd"><td class="l">{{ currency }}</td>{% for m in months %}<td>{{ m }}</td>{% endfor %}<td>Total</td></tr>
+  {% for r in rows %}
+    {% if r.kind == "head" %}
+    <tr class="head"><td class="l" colspan="14">{{ r.label }}</td></tr>
+    {% else %}
+    <tr class="{{ r.kind }}"><td class="l">{{ r.label }}</td>{% for c in r.cells %}<td>{{ c }}</td>{% endfor %}<td class="t">{{ r.total }}</td></tr>
+    {% endif %}
+  {% endfor %}
+</table>
+<div class="muted" style="margin-top: 3pt;">Net pay for the year: {{ net_words }}</div>
+
+{% if company_paid %}
+<div style="margin-top: 6pt;"><span style="font-weight: bold; color: {{ brand }};">Paid by company (not deducted):</span>
+  {% for k, v in company_paid %}{{ k }} {{ v }}{% if not forloop.last %} · {% endif %}{% endfor %}</div>
+{% endif %}
+
+<div class="foot" style="margin-top: 10pt;">Computer-generated statement from {{ payslips }} finalized payslip{{ payslips|pluralize }}. Months without a payslip show –. No signature needed.</div>
+</body>
+</html>

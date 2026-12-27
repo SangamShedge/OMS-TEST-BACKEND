@@ -38,13 +38,32 @@ def get_user_employee(user, organization):
     )
 
 
+def hidden_codes():
+    """Batch 65: permission codes of modules switched off for the whole platform (e.g. social media)."""
+    try:
+        from app.subscriptions.modules import module_of_code
+        from app.subscriptions.services import disabled_modules
+        off = set(disabled_modules())
+    except Exception:
+        return set()
+    if not off:
+        return set()
+    return {c for c in ALL_CODES if module_of_code(c) in off}
+
+
+def visible_codes(codes):
+    hide = hidden_codes()
+    return sorted(c for c in codes if c not in hide) if hide else sorted(codes)
+
+
 def get_permission_codes(user, organization):
-    """Sorted list of permission codes the user has in the organization."""
+    """Sorted list of permission codes the user has in the organization (batch 65: without codes of modules
+    switched off for the platform)."""
     if not organization or not user or not user.is_authenticated:
         return []
 
     if is_org_owner(user, organization):
-        return sorted(ALL_CODES)
+        return visible_codes(ALL_CODES)
 
     codes = set()
     employee = get_user_employee(user, organization)
@@ -53,7 +72,7 @@ def get_permission_codes(user, organization):
         role = employee.access_role
         if role and role.is_active and role.organization_id == organization.id:
             codes.update(role.permissions.values_list("code", flat=True))
-    return sorted(codes)
+    return visible_codes(codes)
 
 
 def _role_codes(request, organization):

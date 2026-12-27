@@ -234,7 +234,8 @@ def purge_old_entries(days=None, dry_run=False):
 
     days = int(days or getattr(settings, "AUDIT_RETENTION_DAYS", 365) or 365)
     days = max(days, 30)
-    qs = ActivityLog.objects.filter(created_at__lt=timezone.now() - timedelta(days=days))
+    qs = ActivityLog.objects.filter(created_at__lt=timezone.now() - timedelta(days=days)).exclude(
+        object_type__in=("ModuleAccessRemoval", "ModuleAccessRestore"))          # batch 65: restore records kept
     n = qs.count()
     if not dry_run and n:
         qs.delete()

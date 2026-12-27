@@ -1,6 +1,7 @@
 from django.urls import path
 
 from .views import (
+    MySalaryStatementAPIView, SalaryStatementAPIView, SalaryStatementBulkAPIView,  # batch 65
     ArrearCalculateAPIView, ArrearListAPIView, ArrearCancelAPIView,
     AdjustmentCreateAPIView, AdjustmentListAPIView, AdjustmentCancelAPIView,
     StatutoryEffectiveAPIView, PfEcrReportAPIView, EsiReportAPIView, PtReportAPIView, LwfReportAPIView,
@@ -174,10 +175,13 @@ urlpatterns = [
     # =========================================================
     # EMPLOYEE
     # =========================================================
-    path("my/payslips/", MyPayslipListAPIView.as_view()),                                  #E
+    path("my/payslips/", MyPayslipListAPIView.as_view()),                                  #E  (batch 65: financial_year? filter)
     path("my/payslips/detail/", MyPayslipDetailAPIView.as_view()),                         #E
     path("my/salary/", MySalaryAssignmentAPIView.as_view()),                               #E
     path("my/payslips/download/", MyPayslipDownloadAPIView.as_view()),                     #E
+    path("my/salary-statement/", MySalaryStatementAPIView.as_view()),                      #E  batch 65 {financial_year?, format json | pdf | zip}
+    path("salary-statement/", SalaryStatementAPIView.as_view()),                           #A  batch 65 perm: payroll.view_all, payroll.generate, payroll.finalize (any) {employee_id, financial_year?, format}
+    path("salary-statement/bulk/", SalaryStatementBulkAPIView.as_view()),                  #A  batch 65 perm: same {financial_year?, employee_ids? max 500} -> ZIP
 
     # Arrears (batch 29)
     path("arrears/calculate/", ArrearCalculateAPIView.as_view()),                          #A  perm: payroll.generate  {employee_id, from_date, dry_run}

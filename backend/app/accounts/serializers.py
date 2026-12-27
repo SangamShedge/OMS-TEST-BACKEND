@@ -513,7 +513,8 @@ class AccessRoleSerializer(serializers.ModelSerializer):
         ]
 
     def get_permission_codes(self, obj):
-        return sorted(p.code for p in obj.permissions.all())
+        from common.permissions import visible_codes      # batch 65: platform-off modules left out
+        return visible_codes(p.code for p in obj.permissions.all())
 
 
 class AccessRoleWriteSerializer(_OrgUniqueNameMixin, serializers.ModelSerializer):

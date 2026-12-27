@@ -682,3 +682,43 @@ BATCH 64b — FRONTEND CHANGES (forgot password app code becomes a company switc
     4. PUBLIC / KIOSK (#PUB / #KIOSK)
     ================================================================================
     - No change.
+
+
+BATCH 65 — FRONTEND CHANGES (new payslip PDF, annual salary statement, platform-off modules hidden, commands list)
+    Additive. Payslip download endpoints are unchanged (new PDF layout only).
+    
+    ================================================================================
+    1. EMPLOYEE APP (#E)
+    ================================================================================
+    Required: none.
+    Recommended:
+    - Payslips screen: financial year picker (April - March; 2026 = Apr 2026 - Mar 2027)
+      -> payroll/my/payslips/ {financial_year} (optional filter; without it: all, newest first as before).
+    - "Download yearly statement" -> payroll/my/salary-statement/ {financial_year, format "pdf"} (PDF file);
+      "Download all payslips (ZIP)" -> same with format "zip". 404 + message when that year has no payslip.
+    - Optional in-app yearly view: format "json" -> months[12] (payroll_record_id null = no payslip that month),
+      components[], totals.
+    - Payslip PDF: no change in the call; the file looks new (one page).
+    - Social menu: my-permissions no longer contains social.manage while the module is switched off.
+    
+    ================================================================================
+    2. ADMIN WEBSITE (#A)
+    ================================================================================
+    - Employee > payroll tab: "Yearly statement" (year picker) -> payroll/salary-statement/
+      {employee_id, financial_year, format pdf | zip | json}.
+    - Payroll > reports (or payslips page): "Yearly statements (ZIP)" -> payroll/salary-statement/bulk/
+      {financial_year, employee_ids?}; max 500 per call; header X-Statement-Count = statements inside.
+    - Roles: accounts/permission/list/ and access role lists no longer show codes of modules switched off for the
+      platform (social.manage today). Nothing to change if the screen builds groups from the list.
+    
+    ================================================================================
+    3. SUPER ADMIN (#SU)
+    ================================================================================
+    - No API change. Platform settings > modules (disabled_modules) is the one switch: while a module is off its
+      permissions, menus and storage category are hidden for every company; switching it on brings them back.
+    - Storage > policies: the social media files policy is not listed while social media is off.
+    
+    ================================================================================
+    4. PUBLIC / KIOSK (#PUB / #KIOSK)
+    ================================================================================
+    - No change.

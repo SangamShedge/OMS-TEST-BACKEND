@@ -6,3 +6,7 @@ BATCH 59
 BATCH 60
   DB_BACKUPS now: keep the last N AUTOMATIC backups (keep_last) + delete MANUAL backups older than
   accounts BackupSettings.keep_manual_days (30). Set both from accounts/database/backup/settings/.
+
+BATCH 65
+  policies list hides categories of modules switched off for the platform (SOCIAL_MEDIA_FILES while social media is
+  off); cleanup of such a category is refused. Usage snapshots still count their files.

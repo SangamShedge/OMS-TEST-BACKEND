@@ -41,6 +41,18 @@ def publish_scheduled_social_post(self, post_id, platforms):
                     "post_id": post_id,
                 }
 
+            try:                                            # batch 65: module switched off -> not published
+                from app.subscriptions.services import disabled_modules
+                module_off = "social_media" in disabled_modules()
+            except Exception:
+                module_off = False
+            if module_off:
+                post.status = "DRAFT"                       # back to draft: can be scheduled again later
+                post.save(update_fields=["status", "updated_at"])
+                return {"success": False, "message": "Social media is switched off for the platform; post moved "
+                                                     "back to draft.",
+                        "post_id": post_id}
+
             post.status = "PUBLISHING"
 
             post.save(

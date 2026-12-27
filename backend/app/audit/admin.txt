@@ -37,3 +37,7 @@ HOUSEKEEPING
       company of their user (users in exactly one company); the rest stay platform level
   python manage.py purge_audit_logs [--days N] [--dry-run]   delete entries older than AUDIT_RETENTION_DAYS
       (settings, default 365, minimum 30); daily task app.audit.tasks.purge_audit_logs_task
+
+BATCH 65
+  purge_audit_logs never deletes restore records of remove_module_access (object_type ModuleAccessRemoval /
+  ModuleAccessRestore).

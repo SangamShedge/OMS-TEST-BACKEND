@@ -237,3 +237,6 @@ BATCH 58 — STATUTORY SLABS: NEW FIELDS
   Half-yearly / yearly PT: income_from / income_to are the 6 / 12-month income bands.
   Platform setup item "lwf" now adds the Maharashtra LWF slab (25 / 75, June + December, from 18 Mar 2024;
     Maharashtra Labour Welfare Fund (Amendment) Act 2024). Other states: add slabs here when a company needs them.
+
+BATCH 65
+  Payslip PDF redesigned and annual salary statement added (see admin.txt). No super admin change.

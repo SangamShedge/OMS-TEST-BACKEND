@@ -2715,3 +2715,20 @@ BATCH 63c — OVERTIME CANCELS LATE: SAME DAY OR WHOLE PAY PERIOD (both late rul
   Old switch adjust_late_with_overtime = on + PERIOD (not COUNT_RULE); sending it true sets PERIOD.
   Payslip breakdown NEW late_overtime_basis (PERIOD | SAME_DAY | COUNT_RULE_PERIOD | COUNT_RULE_SAME_DAY);
   late_rule adds ot_basis, ot_used_minutes. late_overtime_adjusted_minutes = overtime used (not paid).
+
+BATCH 65
+  Payslip PDF redesigned (same endpoints: payslips/download/, my/payslips/download/). One A4 page:
+  header (logo or larger company name without logo; address, GSTIN, CIN), employee details in two columns (empty
+  ones left out; UAN / ESI no. only when PF / ESI is on the payslip; bank account masked ••••1234), summary
+  (gross / deductions / net pay highlighted + amount in words), earnings | deductions side by side with a short
+  note per line (Overtime · 6 h 30 min; Late Deduction · 45 min, after offsetting overtime; Loss of Pay · 2.5 days
+  (1 absent, 1 half day, 2 late days); PF · 12% of 15,000), days row (month / working days, paid days, present and
+  only the non-zero others, late, overtime, joined), paid by company (FULL mode only), payment, footer.
+  SIMPLE mode: no statutory rows, no UAN / ESI, no paid-by-company block. Amounts are the saved payroll figures.
+  Annual salary statement (financial year April - March; 2026 = Apr 2026 - Mar 2027, default current):
+  salary-statement/ (#A, payroll.view_all | payroll.generate | payroll.finalize) {employee_id, financial_year?,
+  format json | pdf | zip}; salary-statement/bulk/ {financial_year?, employee_ids? max 500} -> ZIP of statement PDFs
+  (header X-Statement-Count). JSON: months[12] {month, payroll_record_id (null = no payslip), gross, deductions,
+  net, paid, lop_days, payment_status}, components[{type, name, months[12], total}], totals. PDF: one landscape
+  page, months as columns. ZIP: statement + every monthly payslip. Only finalized payslips count; year without
+  payslips -> 404 for pdf / zip. Samples: scripts/payslip_samples.py (PC only).

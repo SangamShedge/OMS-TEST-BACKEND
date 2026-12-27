@@ -165,10 +165,25 @@ def _key(value):
 
 
 # ---------------------------------------------------------------- policies
+CATEGORY_MODULE = {"SOCIAL_MEDIA_FILES": "social_media"}     # batch 65: hidden while the module is off
+
+
+def hidden_categories():
+    try:
+        from app.subscriptions.services import disabled_modules
+        off = set(disabled_modules())
+    except Exception:
+        return set()
+    return {c for c, m in CATEGORY_MODULE.items() if m in off}
+
+
 def get_policies():
     have = {p.category: p for p in StoragePolicy.objects.all()}
     out = []
+    hide = hidden_categories()
     for cat in DELETABLE:
+        if cat in hide:
+            continue
         p = have.get(cat)
         if p is None:
             s = SPEC[cat]
@@ -350,6 +365,8 @@ def check_args(category, older_than_days, keep_last, organization_id, policy=Non
         raise StorageError("Validation failed.", {"category": ["Unknown category."]})
     if category not in DELETABLE:
         raise StorageError("This category is protected and is never deleted.", {"category": [category]})
+    if policy is None and category in hidden_categories():                     # batch 65
+        raise StorageError("This category's module is switched off for the platform.", {"category": [category]})
     policy = policy or next(p for p in get_policies() if p.category == category)
     days = keep = None
     try:

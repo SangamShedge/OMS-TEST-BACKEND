@@ -456,3 +456,9 @@ BATCH 30
   - With automatic TDS, the TDS line on your payslip explains how it was worked out; see the Tax module.
 
 BATCH 44: approved extra pay for work on a weekly off / paid holiday shows on the payslip as "Off-day work pay".
+
+BATCH 65
+  my/payslips/download/: new one-page payslip layout (same request / response).
+  my/payslips/ NEW financial_year? filter (2026 = Apr 2026 - Mar 2027).
+  my/salary-statement/ {financial_year?, format json | pdf | zip}: yearly statement; zip = statement + monthly
+  payslips. 404 when that year has no finalized payslip (pdf / zip).

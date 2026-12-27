@@ -2171,6 +2171,13 @@ class MyPayslipListAPIView(PayrollBaseAPIView):
         ).prefetch_related(
             "line_items", "payments",
         ).order_by("-payroll_run__period_start")
+        if request.data.get("financial_year") not in (None, ""):        # batch 65: April - March
+            from .services.salary_statement import StatementError, fy_range, parse_fy
+            try:
+                _fy = parse_fy(request.data.get("financial_year"))
+            except StatementError as exc:
+                return self.failure(str(exc))
+            queryset = queryset.filter(payroll_run__period_start__range=fy_range(_fy))
 
         _rows, _pagination = page_or_cap(request, queryset)  # batch 52: page / safety cap
         serializer = PayrollRecordSerializer(_rows, many=True)
@@ -3188,3 +3195,105 @@ class PayrollAccountingSettingsAPIView(PayrollBaseAPIView):
                          object_id=st.id, description="Accounting export ledgers saved.")
             return self.success("Accounting settings saved.", accounting.settings_row(st, organization))
         return self.success("Accounting settings fetched successfully.", accounting.settings_row(st, organization))
+
+
+
+# =========================================================
+# BATCH 65: ANNUAL SALARY STATEMENT (financial year April - March)
+# =========================================================
+import logging as _logging
+logger = _logging.getLogger(__name__)
+
+def _b65_statement_response(view, organization, employee, request):
+    from django.http import HttpResponse
+    from .services import salary_statement as ss
+    try:
+        fy = ss.parse_fy(request.data.get("financial_year"))
+    except ss.StatementError as exc:
+        return view.failure(str(exc), errors={"financial_year": [str(exc)]})
+    fmt = str(request.data.get("format") or "json").lower()
+    if fmt not in ("json", "pdf", "zip"):
+        return view.failure("format must be json, pdf or zip.", errors={"format": ["json, pdf or zip"]})
+    data = ss.build(organization, employee, fy)
+    if fmt == "json":
+        return view.success(f"Salary statement {data['label']}.", ss.public(data))
+    if not data["payslips"]:
+        return view.failure(f"No finalized payslip in financial year {data['label']}.", status.HTTP_404_NOT_FOUND)
+    try:
+        if fmt == "pdf":
+            body, ctype, name = ss.pdf(organization, employee, data), "application/pdf", ss.filename(data, "pdf")
+        else:
+            body, ctype, name = ss.zip_bytes(organization, employee, data), "application/zip", ss.filename(data, "zip")
+    except Exception:
+        logger.exception("Salary statement failed for employee %s, year %s.", employee.id, fy)
+        return view.failure("Unable to generate the salary statement.", status.HTTP_500_INTERNAL_SERVER_ERROR)
+    resp = HttpResponse(body, content_type=ctype)
+    resp["Content-Disposition"] = f'attachment; filename="{name}"'
+    return resp
+
+
+class MySalaryStatementAPIView(PayrollBaseAPIView):
+    """#E {financial_year? (2026 = Apr 2026 - Mar 2027, default current), format json | pdf | zip}"""
+
+    def post(self, request):
+        organization, err = self.get_organization(request)
+        if err:
+            return err
+        employee = self.get_employee(request, organization)
+        if not employee:
+            return self.failure("No active employee profile is linked to this user.", status.HTTP_404_NOT_FOUND)
+        return _b65_statement_response(self, organization, employee, request)
+
+
+class SalaryStatementAPIView(PayrollBaseAPIView):
+    """#A {employee_id, financial_year?, format json | pdf | zip}"""
+    required_perms = ("payroll.view_all", "payroll.generate", "payroll.finalize")
+
+    def post(self, request):
+        from app.employees.models import Employee
+        organization, err = self.get_organization(request)
+        if err:
+            return err
+        employee = Employee.objects.filter(pk=request.data.get("employee_id") or 0, organization=organization).first()
+        if employee is None:
+            return self.failure("Employee not found.", status.HTTP_404_NOT_FOUND, errors={"employee_id": ["Not found."]})
+        return _b65_statement_response(self, organization, employee, request)
+
+
+class SalaryStatementBulkAPIView(PayrollBaseAPIView):
+    """#A {financial_year?, employee_ids? (max 500)} -> ZIP, one statement PDF per employee with a payslip that year."""
+    required_perms = ("payroll.view_all", "payroll.generate", "payroll.finalize")
+
+    def post(self, request):
+        from django.http import HttpResponse
+        from app.employees.models import Employee
+        from .services import salary_statement as ss
+        organization, err = self.get_organization(request)
+        if err:
+            return err
+        try:
+            fy = ss.parse_fy(request.data.get("financial_year"))
+        except ss.StatementError as exc:
+            return self.failure(str(exc), errors={"financial_year": [str(exc)]})
+        ids = request.data.get("employee_ids")
+        start, end = ss.fy_range(fy)
+        qs = Employee.objects.filter(organization=organization, payroll_records__payroll_run__status="FINALIZED",
+                                     payroll_records__payroll_run__period_start__range=(start, end)).distinct()
+        if ids not in (None, ""):
+            if not isinstance(ids, list) or not ids:
+                return self.failure("employee_ids must be a non-empty list.")
+            qs = qs.filter(id__in=ids)
+        employees = list(qs.order_by("employee_code")[:501])
+        if len(employees) > 500:
+            return self.failure("More than 500 employees. Send employee_ids in smaller groups.")
+        if not employees:
+            return self.failure(f"No finalized payslip in financial year {ss.fy_label(fy)}.", status.HTTP_404_NOT_FOUND)
+        try:
+            body, n = ss.bulk_zip(organization, employees, fy)
+        except Exception:
+            logger.exception("Bulk salary statements failed, org %s year %s.", organization.id, fy)
+            return self.failure("Unable to generate the salary statements.", status.HTTP_500_INTERNAL_SERVER_ERROR)
+        resp = HttpResponse(body, content_type="application/zip")
+        resp["Content-Disposition"] = f'attachment; filename="salary_statements_{ss.fy_label(fy)}.zip"'
+        resp["X-Statement-Count"] = str(n)
+        return resp

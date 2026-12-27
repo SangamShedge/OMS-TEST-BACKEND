@@ -95,3 +95,22 @@ def read_allowed(route):
         words & {"create", "update", "delete", "save", "run", "apply", "approve", "reject", "send", "cancel",
                  "deactivate", "reactivate", "generate", "finalize", "reopen", "record", "void", "bulk",
                  "upload", "assign", "review", "set", "add", "remove", "mark", "submit", "close", "pay"})
+
+
+# Batch 65: which module each permission code belongs to (by the part before the dot). Codes of a module switched
+# off for the whole platform are hidden from permission lists, my-permissions and role editing (kept on roles, so
+# switching the module back on brings them back). Core codes (employee, org, access, settings, ...) are never hidden.
+PERM_PREFIX_MODULE = {
+    "attendance": "attendance", "leave": "leave", "payroll": "payroll", "salary": "payroll",
+    "tax": "payroll_extras", "loan": "payroll_extras", "bonus": "payroll_extras", "disbursement": "payroll_extras",
+    "reimbursement": "expenses", "expense": "expenses", "asset": "assets", "ticket": "helpdesk",
+    "gatepass": "gatepass", "visitor": "visitors", "worklog": "worklog",
+    "applicant": "recruitment", "verification": "recruitment", "onboarding": "recruitment",
+    "performance": "performance", "engagement": "engagement", "exit": "exits", "fnf": "exits",
+    "client": "projects", "vendor": "projects", "project": "projects", "payment": "projects",
+    "social": "social_media",
+}
+
+
+def module_of_code(code):
+    return PERM_PREFIX_MODULE.get(str(code).split(".", 1)[0])

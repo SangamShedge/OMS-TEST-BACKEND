@@ -20,6 +20,7 @@ from rest_framework.test import APIClient
 
 from app.accounts.models import AccessRole, Branch, Organization, OrganizationMembership, Permission, Role, User
 from app.accounts.permission_catalog import ALL_CODES, DEFAULT_ACCESS_ROLES, SELF_SERVICE_CODES
+from common.permissions import visible_codes  # batch 65
 from app.accounts.services import seed_organization_defaults
 from app.employees.models import Department, Designation, Employee
 from common.services import get_team_employee_ids
@@ -98,7 +99,7 @@ def run():
     # ---------------- my-profile
     s, b = post(C_owner, "accounts/my-profile/")
     check("my-profile owner: 200 + all permissions",
-          s == 200 and b["data"]["permissions"] == sorted(ALL_CODES) and b["data"]["is_org_owner"], b)
+          s == 200 and b["data"]["permissions"] == visible_codes(ALL_CODES) and b["data"]["is_org_owner"], b)   # b65
     check("my-profile keeps old fields", "role_details" in b["data"] and "username" in b["data"], list(b.get("data", {})))
     s, b = post(C_hr, "accounts/my-profile/")
     expected = sorted(set(DEFAULT_ACCESS_ROLES["HR Manager"]["codes"]) | set(SELF_SERVICE_CODES))
@@ -151,7 +152,8 @@ def run():
     check("access-role list owner: 4 roles with codes",
           s == 200 and len(b["data"]) == 4 and all(r["permission_codes"] for r in b["data"]), (s, b))
     s, b = post(C_owner, "accounts/permission/list/")
-    check("permission list: full catalog", s == 200 and len(b["data"]) == len(ALL_CODES), (s, len(b.get("data", []))))
+    check("permission list: full catalog (batch 65: without platform-off modules)",
+          s == 200 and len(b["data"]) == len(visible_codes(ALL_CODES)), (s, len(b.get("data", []))))
     s, b = post(C_owner, "accounts/access-role/create/", {"name": "Team Lead", "permission_codes": ["nope.code"]})
     check("access-role create with unknown code: 400", s == 400, (s, b))
     s, b = post(C_owner, "accounts/access-role/create/",
