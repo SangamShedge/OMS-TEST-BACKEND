@@ -161,7 +161,8 @@ def run():
     check("job page shows form + required question", r.status_code == 200 and b"Can you join in 30 days?" in r.content
           and b'name="website"' in r.content, r.status_code)
     good = {"first_name": "Asha", "last_name": "Rao", "email": f"asha{tag}@mail.test", "mobile": f"98{dg}11111"[:10],
-            "total_experience_years": "2.5", "expected_ctc": "800000", "answer_q1": "YES", "answer_q2": "x.dev"}
+            "total_experience_years": "2.5", "expected_ctc": "800000", "answer_q1": "YES", "answer_q2": "x.dev",
+            "consent": "1"}                                                   # batch 66: consent required
     oc = mock.patch("django.db.transaction.on_commit", side_effect=lambda f, *a, **k: f())
     s3 = mock.patch("common.s3_utils.upload_to_s3", side_effect=lambda file, folder: f"{folder}/{file.name}")
     with oc, s3:
@@ -171,7 +172,7 @@ def run():
         r = web.post(f"/recruitment/jobs/{o.token}/", {**good, "answer_q1": "", "mobile": "12345"})
         check("missing required answer / bad mobile / no résumé: 400 with errors",
               r.status_code == 400 and b"required" in r.content and b"10-digit" in r.content
-              and "résumé".encode() in r.content, r.status_code)
+              and b"resume" in r.content, r.status_code)                         # batch 66: "Resume" spelling
         r = web.post(f"/recruitment/jobs/{o.token}/", {**good, "resume": SimpleUploadedFile("cv.exe", b"MZ")})
         check("résumé type checked", r.status_code == 400 and b"PDF, DOC or DOCX" in r.content, r.status_code)
         r = web.post(f"/recruitment/jobs/{o.token}/", {**good, "resume": pdf()})

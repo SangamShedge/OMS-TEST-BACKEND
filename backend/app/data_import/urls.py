@@ -1,6 +1,6 @@
 from django.urls import path
 
-from .views import (
+from .views import (UndoAPIView, 
     CancelAPIView, ConfirmAPIView, DetailAPIView, ListAPIView, PreviewAPIView, ResultFileAPIView, TemplateAPIView,
 )
 
@@ -16,4 +16,5 @@ urlpatterns = [
     path("list/", ListAPIView.as_view()),                 #A  perm: any import code  {kind?, status?, page?}
     path("detail/", DetailAPIView.as_view()),             #A  perm: by kind  {job_id}
     path("result-file/", ResultFileAPIView.as_view()),    #A  perm: by kind  {job_id} -> xlsx
+    path("undo/", UndoAPIView.as_view()),                 #A  perm: expense.manage  batch 66 {job_id} (kind EXPENSES)
 ]

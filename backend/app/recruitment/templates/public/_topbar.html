@@ -1,5 +1,17 @@
-<header class="topbar"><div class="in">
-  {% if logo_data %}<img src="data:{{ logo_mime }};base64,{{ logo_data }}" alt="{{ company_name }}">{% endif %}
-  <span class="name">{{ company_name }}</span><span class="spacer"></span>
-  {% if careers_link %}<a class="btn ghost small" href="{{ careers_link }}">All jobs</a>{% endif %}
+{% comment %}Batch 66: top bar. Dark theme uses the dark-background logo when there is one; otherwise the logo sits on a white badge (logo_on_badge).{% endcomment %}
+{% if preview %}<div class="preview">Preview — this page is switched off and only people with this link can see it.</div>{% endif %}
+<header class="topbar"><div class="wrap">
+  {% if theme_mode == "DARK" and dark_logo_data %}
+    <span class="logo"><img src="data:{{ dark_logo_mime }};base64,{{ dark_logo_data }}" alt="{{ company_name }}"></span>
+  {% elif logo_data %}
+    <span class="logo{% if logo_on_badge %} badge{% endif %}">
+      {% if theme_mode == "AUTO" and dark_logo_data %}<picture><source media="(prefers-color-scheme: dark)" srcset="data:{{ dark_logo_mime }};base64,{{ dark_logo_data }}">{% endif %}
+      <img src="data:{{ logo_mime }};base64,{{ logo_data }}" alt="{{ company_name }}">
+      {% if theme_mode == "AUTO" and dark_logo_data %}</picture>{% endif %}
+    </span>
+  {% endif %}
+  <span class="cname">{{ company_name }}</span>
+  <span class="spacer"></span>
+  {% if careers_link %}<a class="btn ghost small" href="{{ careers_link }}"><svg class="i"><use href="#i-back"/></svg>All jobs</a>
+  {% elif website_url %}<a class="btn ghost small" href="{{ website_url }}" target="_blank" rel="noopener"><svg class="i"><use href="#i-web"/></svg>Visit website</a>{% endif %}
 </div></header>

@@ -87,6 +87,11 @@ COLUMNS["ATTENDANCE"] = [
     ("status", "Status", False, "Only when there are no times: P / A / HD", ""),
 ]
 PERMS["ATTENDANCE"] = ("attendance.correct",)
+# Batch 66: company expenses (app/expenses/importer.py)
+from app.expenses import importer as _exp_import     # noqa: E402
+COLUMNS["EXPENSES"] = _exp_import.COLUMNS
+PERMS["EXPENSES"] = ("expense.manage",)
+ROW_LIMITS = {"EXPENSES": _exp_import.MAX_ROWS}
 
 
 class ImportError_(ValueError):
@@ -387,7 +392,8 @@ def _salary(ctx, index, rows):
     return out
 
 
-CHECK = {"EMPLOYEES": _employees, "LEAVE_BALANCES": _leave, "SALARY": _salary}
+CHECK = {"EMPLOYEES": _employees, "LEAVE_BALANCES": _leave, "SALARY": _salary,
+         "EXPENSES": lambda ctx, index, rows: _exp_import.check(ctx, index, rows)}              # batch 66
 
 
 def preview(organization, kind, upload, user, options=None):
@@ -398,8 +404,9 @@ def preview(organization, kind, upload, user, options=None):
     header, rows = read_file(upload)
     if not rows:
         raise ImportError_("The file has no rows under the header.")
-    if len(rows) > MAX_ROWS:
-        raise ImportError_(f"At most {MAX_ROWS} rows per file; split it.")
+    limit = ROW_LIMITS.get(kind, MAX_ROWS)
+    if len(rows) > limit:
+        raise ImportError_(f"At most {limit} rows per file; split it.")
     index, unknown = map_headers(kind, header)
     checked = CHECK[kind](Ctx(organization, options), index, rows)
     bad = sum(1 for r in checked if r["errors"])
@@ -505,6 +512,8 @@ def run(job):
                         ref = run_item(job, item, user)
                     elif job.kind == "LEAVE_BALANCES":
                         ref = _run_leave(job, item, user)
+                    elif job.kind == "EXPENSES":                            # batch 66
+                        ref = _exp_import.run_item(job, item, user)
                     else:
                         ref = _run_salary(job, item, user)
                 results.append({"row": item["row"], "status": "DONE", "label": item.get("label"), "ref": ref})
@@ -588,6 +597,8 @@ def _lists(organization, kind):
         }
     if kind == "ATTENDANCE":
         return {"Status": ["P", "A", "HD"]}
+    if kind == "EXPENSES":                                        # batch 66
+        return _exp_import.lists(organization)
     if kind == "LEAVE_BALANCES":
         from app.leave.models import LeaveType
         return {"Leave type": list(LeaveType.objects.filter(organization=organization, is_active=True)
@@ -602,7 +613,7 @@ def result_report(job):
     for r in job.results or []:
         ref = r.get("ref") or {}
         rows.append({"row": r["row"], "status": r["status"], "name": r.get("label") or "",
-                     "code": ref.get("employee_code") or "", "login": ref.get("login") or "",
+                     "code": ref.get("employee_code") or ref.get("expense_number") or "", "login": ref.get("login") or "",
                      "message": r.get("message") or ""})
     if not job.results:
         for r in job.rows:
@@ -610,7 +621,8 @@ def result_report(job):
                          "code": "", "login": "",
                          "message": "; ".join(f"{k}: {' '.join(v)}" for k, v in r["errors"].items())})
     cols = [("row", "Row", "number"), ("status", "Status", "text"), ("name", "Name / employee", "text"),
-            ("code", "Employee code", "text"), ("login", "Login", "text"), ("message", "Message", "text")]
+            ("code", "Expense number" if job.kind == "EXPENSES" else "Employee code", "text"),
+            ("login", "Login", "text"), ("message", "Message", "text")]
     return {"report": f"import_{job.id}", "title": f"{job.get_kind_display()} import #{job.id}",
             "filters": {"file": job.file_name, "status": job.status},
             "columns": [{"key": k, "label": l, "type": t} for k, l, t in cols], "rows": rows}

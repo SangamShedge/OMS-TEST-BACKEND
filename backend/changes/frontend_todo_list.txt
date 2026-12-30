@@ -722,3 +722,51 @@ BATCH 65 — FRONTEND CHANGES (new payslip PDF, annual salary statement, platfor
     4. PUBLIC / KIOSK (#PUB / #KIOSK)
     ================================================================================
     - No change.
+
+
+BATCH 66 — FRONTEND CHANGES (careers page + job page redesign, careers settings, application validation,
+    LinkedIn on applicants, company expense Excel import)
+    The public careers / job pages are server pages: their new look needs no app work.
+    ONE behaviour change for anyone calling recruitment/public/apply/ from their own website or app: consent=1 is now
+    required, and every field is validated more strictly (see admin website section).
+    
+    ================================================================================
+    1. EMPLOYEE APP (#E)
+    ================================================================================
+    - No change. Referral links open the new careers / job pages.
+    
+    ================================================================================
+    2. ADMIN WEBSITE (#A)
+    ================================================================================
+    Careers settings (recruitment/careers/settings/, read applicant.view, change applicant.update):
+    - New fields: theme_mode LIGHT | DARK | AUTO (choices in data.choices), header_style BRAND | LIGHT, logo_on_badge,
+      headline, perks [{title, text}] max 6, contact_email, website_url, linkedin_url, instagram_url, show_filters,
+      show_posted_date. Dark-background logo: send multipart dark_logo (png / jpg / webp / svg, 1 MB); remove with
+      remove_dark_logo=true; current file in data.dark_logo.
+    - "Preview" button -> open data.preview_link in a new tab (works while the page is off, 24 h).
+    - Errors come per field (errors.website_url etc.).
+    Job opening form (recruitment/openings/save/ questions):
+    - New question type CHOICE with options (2-10); NUMBER can have min / max; TEXT can have max_length.
+    Applicant add / edit form:
+    - New optional field linkedin_url ("LinkedIn or portfolio link"); "https://" is added by the server.
+    - Applicant detail shows linkedin_url and consent_at (when the person applied through the public form).
+    Company expenses: "Import from Excel" (same screens as employee import):
+    - imports/templates/ {kind: "EXPENSES"} -> Excel template.
+    - imports/preview/ multipart {kind: "EXPENSES", file} -> preview with errors per row (max 1000 rows).
+    - imports/confirm/ {job_id}; imports/detail/; imports/result-file/ (column "Expense number").
+    - NEW imports/undo/ {job_id}: show "Undo" on a finished (DONE) expense import; the answer lists skipped rows.
+    Own website / app calling recruitment/public/apply/: send consent=1; mobile must be an Indian mobile; numbers digits
+    only; resume must be a real PDF / DOC / DOCX.
+    
+    ================================================================================
+    3. SUPER ADMIN (#SU)
+    ================================================================================
+    - No change.
+    
+    ================================================================================
+    4. PUBLIC / KIOSK (#PUB / #KIOSK)
+    ================================================================================
+    - Careers page and job page redesigned (server pages): Light theme by default, logo on a white badge or a dark
+      logo, header style, headline, About us, Why join us, footer links, "Visit website" / "All jobs", share icons,
+      3-step application form + review, inline errors, digits-only number boxes, consent, sticky "Apply now" on phones.
+    - Offer letter and joining-details pages follow the company's theme (Light by default).

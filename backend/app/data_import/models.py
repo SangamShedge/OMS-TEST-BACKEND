@@ -8,7 +8,8 @@ from django.db import models
 
 class ImportJob(models.Model):
     KIND_CHOICES = [("EMPLOYEES", "Employees"), ("LEAVE_BALANCES", "Opening leave balances"),
-                    ("SALARY", "Salary assignments"), ("ATTENDANCE", "Attendance (device / register)")]
+                    ("SALARY", "Salary assignments"), ("ATTENDANCE", "Attendance (device / register)"),
+                    ("EXPENSES", "Company expenses")]                                       # batch 66
     STATUS_CHOICES = [("PREVIEW", "Checked, waiting for confirm"), ("QUEUED", "Queued"), ("RUNNING", "Running"),
                       ("DONE", "Done"), ("FAILED", "Failed"), ("CANCELLED", "Cancelled"),
                       ("UNDONE", "Undone")]                                                  # batch 63

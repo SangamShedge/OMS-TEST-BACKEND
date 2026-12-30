@@ -10,3 +10,6 @@ DATA IMPORT — UI (batch 51), admin website
       "Download result" (result-file/).
   A bell notification (IMPORT_FINISHED) also arrives; reference_type "import_job", reference_id = job id.
   Hide each entry point when the user lacks that kind's permission.
+
+BATCH 66
+  Kind EXPENSES in the import screens; show an Undo button on DONE expense imports (imports/undo/).

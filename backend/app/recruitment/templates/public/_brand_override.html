@@ -1,13 +1,16 @@
-{% comment %}Batch 62: brand colour + dark mode for the offer and joining-details pages (loaded after their own styles).{% endcomment %}
+{% comment %}Batch 62: brand colour + dark mode for the offer and joining-details pages (loaded after their own styles). Batch 66: theme_mode LIGHT -> dark rules never apply (@media not all), DARK -> always (@supports), AUTO -> device.{% endcomment %}
 <style>
-  :root { --brand: {{ brand|default:"#173b67" }}; --brand-rgb: {{ brand_rgb|default:"23,59,103" }}; --brand-text: {{ brand_text|default:"#ffffff" }}; color-scheme: light dark; }
+  :root { --brand: {{ brand|default:"#173b67" }}; --brand-rgb: {{ brand_rgb|default:"23,59,103" }}; --brand-text: {{ brand_text|default:"#ffffff" }}; color-scheme: {% if theme_mode == "DARK" %}dark{% elif theme_mode == "AUTO" %}light dark{% else %}light{% endif %}; }
   body { font-family: system-ui, -apple-system, "Segoe UI", Roboto, Helvetica, Arial, sans-serif; }
   .wrap, .card { border-radius: 14px; }
   .head { border-bottom-color: var(--brand) !important; border-top: 5px solid var(--brand); }
   h1, h2 { color: var(--brand); }
   .btn { background: var(--brand) !important; color: var(--brand-text) !important; border-radius: 10px !important; }
   input:focus, select:focus, textarea:focus { outline: 2px solid rgba(var(--brand-rgb), .45); border-color: var(--brand); }
-  @media (prefers-color-scheme: dark) {
+  {% if theme_mode == "DARK" %}@supports (color: red) {
+  {% elif theme_mode == "AUTO" %}@media (prefers-color-scheme: dark) {
+  {% else %}@media not all {
+  {% endif %}
     body { background: #0b0f17 !important; color: #e5e7eb !important; }
     .wrap:not(:has(.card)), .card { background: #141a24 !important; box-shadow: none !important; border: 1px solid #263041; }
     h1, h2 { color: #e5e7eb; } .muted, label, table.terms td.l { color: #9ca3af !important; }

@@ -346,7 +346,7 @@ def run():
         r = APIClient().get(f"/recruitment/jobs/{op.token}/")
         html = r.content.decode()
         check("job page: JobPosting data, steps, drop zone, share", r.status_code == 200
-              and '"@type": "JobPosting"' in html and 'data-step="3"' in html and 'id="drop"' in html
+              and '"@type": "JobPosting"' in html and 'class="step' in html and 'id="drop"' in html       # batch 66
               and "wa.me" in html, r.status_code)
         s, b = post(CO, "recruitment/careers/settings/", {"brand_color": "orange"})
         check("brand colour must be #rrggbb", s == 400, (s, b))

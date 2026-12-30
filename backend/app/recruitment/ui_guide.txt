@@ -112,3 +112,10 @@ BATCH 62
   tagline.
   EMPLOYEE APP "My interviews": Upcoming / Past tabs from when; card with Join (meeting_link), place, note;
   "Mark result" buttons when can_mark_result.
+
+BATCH 66
+  Careers settings screen: theme (Light / Dark / Follow device), header (Brand colour / Light), "Show logo on a white
+  badge", dark-background logo upload + remove, headline, tagline, about, Why join us (up to 6 rows: title + one
+  line), contact email, website, LinkedIn, Instagram, switches (filters, posted date), "Preview" button opens
+  preview_link in a new tab. Job opening form: question type Choice with options; Number min / max; Text max length.
+  Applicant form: LinkedIn / portfolio link field (optional).

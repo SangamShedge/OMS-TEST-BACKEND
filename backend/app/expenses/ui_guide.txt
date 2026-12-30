@@ -32,3 +32,7 @@ BATCH 62
   fixed amount) + method. Frequency adds Every 2 months and Half-yearly. Show next_due under the title.
   Entries list: badge "Auto" (auto_created) and red "Enter amount" (amount_needed) that opens the entry to type
   the bill amount.
+
+BATCH 66
+  Company expenses list: "Import from Excel" -> same import screens as employees (template download, upload, preview
+  table with row errors, confirm, results, Undo button on a finished expense import).

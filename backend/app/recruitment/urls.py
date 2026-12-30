@@ -71,7 +71,7 @@ urlpatterns = [
     path("openings/save/", JobOpeningSaveAPIView.as_view(), name="opening-save"),  #A  perm: applicant.update  create / update {opening_id?}
     path("openings/status/", JobOpeningStatusAPIView.as_view(), name="opening-status"),  #A  perm: applicant.update  {opening_id, status DRAFT|OPEN|CLOSED}
     path("openings/link/", JobOpeningLinkAPIView.as_view(), name="opening-link"),  #A  perm: applicant.update  {opening_id, regenerate?, link_enabled?}
-    path("careers/settings/", CareersPageSettingsAPIView.as_view(), name="careers-settings"),  #A  read: applicant.view; change: applicant.update {enabled?, intro?, slug?}
+    path("careers/settings/", CareersPageSettingsAPIView.as_view(), name="careers-settings"),  #A  read: applicant.view; change: applicant.update {enabled?, intro?, slug?, batch 66: theme_mode, header_style, logo_on_badge, headline, perks, contact_email, website_url, linkedin_url, instagram_url, show_filters, show_posted_date, dark_logo (file), remove_dark_logo}
     path("referrals/my-link/", MyReferralLinkAPIView.as_view(), name="referrals-my-link"),  #E  my referral code + links
     path("careers/<str:slug>/", CareersPublicView.as_view(), name="careers-public"),  #PUB  GET careers page (HTML)
     path("jobs/<str:token>/", JobApplyPublicView.as_view(), name="job-apply-public"),  #PUB  GET job + form / POST multipart application (?ref=code)

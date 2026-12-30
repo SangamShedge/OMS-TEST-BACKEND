@@ -373,3 +373,20 @@ BATCH 62 — INTERVIEWS, BULK ACTIONS, EXPORT, LOGIN EMAIL, PUBLIC PAGES
 BATCH 64
   Public links (job / careers / referral links, offer letter, pre-onboarding, OG and JSON-LD) use PUBLIC_BACKEND_URL
   from .env when set; empty = the request host as before.
+
+BATCH 66
+  careers/settings/ NEW (perm applicant.update to change): theme_mode LIGHT (default) | DARK | AUTO (follow device),
+  header_style BRAND | LIGHT, logo_on_badge (true: logo on a white badge so dark logos show), dark_logo (multipart
+  file png / jpg / webp / svg max 1 MB; shown on dark backgrounds instead of the badge), remove_dark_logo, headline
+  (empty = "Careers at <company>"), perks [{title (60), text (140)}] up to 6, contact_email, website_url,
+  linkedin_url, instagram_url (links get https:// added), show_filters, show_posted_date. Answer also has
+  dark_logo (URL), preview_link (works 24 h, shows the page even while switched off, not indexed), choices.
+  Existing companies move to the Light theme (migration default).
+  Job questions NEW type CHOICE {options: 2-10}; NUMBER {min?, max?}; TEXT {max_length? 10-3000, default 1000}.
+  Public application (page and public/apply/) is checked on the server: first / last name letters only 2-50, email,
+  Indian mobile 10 digits starting 6-9 (+91 / 0 allowed), city letters, linkedin_url link, experience 0-60 one
+  decimal, notice 0-365 whole days, CTC digits only (commas ok), no minus anywhere, skills up to 20 (comma list,
+  duplicates removed), consent required (consent=1; saved as consent_at), resume real PDF / DOC / DOCX (first bytes
+  checked) max 5 MB, question answers by type. Errors come per field.
+  Applicant NEW linkedin_url (also on applicant/create and update; https:// added) and consent_at (public form only).
+  Spelling: "Resume" everywhere.

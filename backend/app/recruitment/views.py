@@ -1265,14 +1265,41 @@ class JobOpeningLinkAPIView(_OpeningBase):
 
 
 class CareersPageSettingsAPIView(ApplicantBaseAPIView):
-    """#A get {} (perm applicant.view) / set {enabled?, intro?, slug?} perm applicant.update."""
+    """#A get {} (perm applicant.view) / set (perm applicant.update) {enabled?, slug?, intro?, tagline?,
+    brand_color?, batch 66: theme_mode? LIGHT | DARK | AUTO, header_style? BRAND | LIGHT, logo_on_badge?, headline?,
+    perks? [{title, text}] up to 6, contact_email?, website_url?, linkedin_url?, instagram_url?, show_filters?,
+    show_posted_date?, dark_logo? (file: png / jpg / webp / svg, max 1 MB), remove_dark_logo?}"""
+    TEXT = {"intro": 5000, "tagline": 150, "headline": 120}
+    URLS = ("website_url", "linkedin_url", "instagram_url")
+    BOOLS = ("logo_on_badge", "show_filters", "show_posted_date")
+    KEYS = {"enabled", "intro", "slug", "brand_color", "tagline", "theme_mode", "header_style", "logo_on_badge",
+            "headline", "perks", "contact_email", "website_url", "linkedin_url", "instagram_url", "show_filters",
+            "show_posted_date", "remove_dark_logo"}
+
+    def data(self, request, page, organization):
+        from common.s3_utils import get_s3_file_url
+        return {"enabled": page.enabled, "slug": page.slug, "intro": page.intro, "brand_color": page.brand_color,
+                "tagline": page.tagline, "theme_mode": page.theme_mode, "header_style": page.header_style,
+                "logo_on_badge": page.logo_on_badge, "headline": page.headline, "perks": page.perks or [],
+                "contact_email": page.contact_email, "website_url": page.website_url,
+                "linkedin_url": page.linkedin_url, "instagram_url": page.instagram_url,
+                "show_filters": page.show_filters, "show_posted_date": page.show_posted_date,
+                "dark_logo": get_s3_file_url(page.dark_logo.name) if page.dark_logo else None,
+                "link": _op.careers_url(request, page),
+                "preview_link": _op.careers_url(request, page) + "?preview=" + _op.preview_token(page),
+                "open_jobs": len(_op.open_openings(organization)),
+                "choices": {"theme_mode": [{"value": v, "label": l} for v, l in CareersPage.THEME_CHOICES],
+                            "header_style": [{"value": v, "label": l} for v, l in CareersPage.HEADER_CHOICES]}}
 
     def post(self, request):
         import re as _re
         organization, err = get_user_organization(request)
         if err:
             return err
-        keys = {"enabled", "intro", "slug", "brand_color", "tagline"} & set(request.data.keys())   # batch 62
+        keys = self.KEYS & set(request.data.keys())
+        logo = request.FILES.get("dark_logo")
+        if logo:
+            keys.add("dark_logo")
         if not has_any_perm(request, organization, ("applicant.update",) if keys else ("applicant.view",
                                                                                        "applicant.update")):
             return self.fail("You do not have permission.", http_status=403)
@@ -1281,16 +1308,64 @@ class CareersPageSettingsAPIView(ApplicantBaseAPIView):
             errors = {}
             if "enabled" in keys:
                 page.enabled = bool(self.parse_bool(request.data.get("enabled")))
-            if "intro" in keys:
-                page.intro = str(request.data.get("intro") or "").strip()[:5000]
-            if "tagline" in keys:
-                page.tagline = str(request.data.get("tagline") or "").strip()[:150]
+            for k, n in self.TEXT.items():
+                if k in keys:
+                    setattr(page, k, str(request.data.get(k) or "").strip()[:n])
+            for k in self.BOOLS:
+                if k in keys:
+                    setattr(page, k, bool(self.parse_bool(request.data.get(k))))
+            if "theme_mode" in keys:
+                v = str(request.data.get("theme_mode") or "").upper()
+                if v not in dict(CareersPage.THEME_CHOICES):
+                    errors["theme_mode"] = ["LIGHT, DARK or AUTO."]
+                else:
+                    page.theme_mode = v
+            if "header_style" in keys:
+                v = str(request.data.get("header_style") or "").upper()
+                if v not in dict(CareersPage.HEADER_CHOICES):
+                    errors["header_style"] = ["BRAND or LIGHT."]
+                else:
+                    page.header_style = v
             if "brand_color" in keys:
                 c = str(request.data.get("brand_color") or "").strip()
                 if not _re.match(r"^#[0-9a-fA-F]{6}$", c):
                     errors["brand_color"] = ["A colour like #173b67."]
                 else:
                     page.brand_color = c.lower()
+            for k in self.URLS:
+                if k in keys:
+                    raw = str(request.data.get(k) or "").strip()
+                    v = _op.clean_url(raw) if raw else ""
+                    if raw and not v:
+                        errors[k] = ["A web link like https://example.com."]
+                    else:
+                        setattr(page, k, v)
+            if "contact_email" in keys:
+                v = str(request.data.get("contact_email") or "").strip().lower()
+                if v and not _re.match(r"^[^@\s]+@[^@\s]+\.[a-z]{2,}$", v):
+                    errors["contact_email"] = ["A valid email."]
+                else:
+                    page.contact_email = v
+            if "perks" in keys:
+                raw = request.data.get("perks")
+                if isinstance(raw, str):
+                    import json as _json
+                    try:
+                        raw = _json.loads(raw or "[]")
+                    except ValueError:
+                        raw = None
+                if not isinstance(raw, list) or len(raw) > 6:
+                    errors["perks"] = ["Up to 6 items: [{title, text}]."]
+                else:
+                    perks = []
+                    for i, x in enumerate(raw, start=1):
+                        t = str((x or {}).get("title") or "").strip()[:60] if isinstance(x, dict) else ""
+                        if not t:
+                            errors["perks"] = [f"Item {i}: title is required."]
+                            break
+                        perks.append({"title": t, "text": str(x.get("text") or "").strip()[:140]})
+                    else:
+                        page.perks = perks
             if "slug" in keys:
                 slug = str(request.data.get("slug") or "").strip().lower()
                 if not _re.match(r"^[a-z0-9][a-z0-9-]{2,58}$", slug) or slug in _op.RESERVED_SLUGS:
@@ -1299,18 +1374,30 @@ class CareersPageSettingsAPIView(ApplicantBaseAPIView):
                     errors["slug"] = ["This address is taken."]
                 else:
                     page.slug = slug
+            old_logo = page.dark_logo.name if page.dark_logo else None
+            if logo:
+                ext = (logo.name or "").lower().rsplit(".", 1)[-1]
+                if ext not in ("png", "jpg", "jpeg", "webp", "svg") or logo.size > 1024 * 1024:
+                    errors["dark_logo"] = ["PNG, JPG, WEBP or SVG up to 1 MB."]
             if errors:
                 return self.fail("Validation failed.", errors)
+            if logo:
+                from common.s3_utils import upload_to_s3
+                page.dark_logo = upload_to_s3(file=logo, folder=f"careers/logos/{organization.id}")
+            elif self.parse_bool(request.data.get("remove_dark_logo")):
+                page.dark_logo = None
             page.updated_by = request.user
             page.save()
+            if old_logo and (logo or not page.dark_logo):
+                try:
+                    from common.s3_utils import delete_from_s3
+                    _tx.on_commit(lambda: delete_from_s3(old_logo))
+                except Exception:
+                    pass
             log_activity(request=request, organization=organization, action="UPDATE", module="RECRUITMENT",
                          object_type="CareersPage", object_id=page.id,
-                         description=f"Careers page {'on' if page.enabled else 'off'} ({page.slug}).")
-        return self.ok("Careers page saved." if keys else "Careers page fetched.",
-                       {"enabled": page.enabled, "slug": page.slug, "intro": page.intro,
-                        "brand_color": page.brand_color, "tagline": page.tagline,
-                        "link": _op.careers_url(request, page),
-                        "open_jobs": len(_op.open_openings(organization))})
+                         description=f"Careers page settings saved ({', '.join(sorted(keys))}).")
+        return self.ok("Careers page saved." if keys else "Careers page fetched.", self.data(request, page, organization))
 
 
 class MyReferralLinkAPIView(ApplicantBaseAPIView):
@@ -1344,7 +1431,8 @@ class CareersPublicView(View):
 
     def get(self, request, slug):
         page = CareersPage.objects.select_related("organization").filter(slug=slug).first()
-        if page is None or not page.enabled or not page.organization.is_active:
+        preview = bool(page) and _op.preview_ok(page, request.GET.get("preview"))       # batch 66: settings preview
+        if page is None or not page.organization.is_active or not (page.enabled or preview):
             return render(request, "careers_page.html", {"state": "CLOSED"}, status=404)
         ref = request.GET.get("ref") or None
         jobs = [_op.public_job(o, request, ref) for o in _op.open_openings(page.organization)]
@@ -1354,7 +1442,7 @@ class CareersPublicView(View):
         return render(request, "careers_page.html", _op.page_context(
             page.organization, jobs=jobs, intro=page.intro, departments=opts("department"),
             locations=opts("location"), work_modes=opts("work_mode"), job_types=opts("job_type"),
-            page_url=_op.careers_url(request, page, ref), ref=ref))
+            page_url=_op.careers_url(request, page, ref), ref=ref, preview=preview and not page.enabled))
 
 
 class JobApplyPublicView(View):
@@ -1370,7 +1458,9 @@ class JobApplyPublicView(View):
         ref = request.GET.get("ref") or request.POST.get("ref") or None
         who = _op.referrer(o.organization, ref)
         values = extra.pop("values", {}) or {}
-        qs = [{**q, "value": values.get(f"answer_{q['id']}", "")} for q in o.questions or []]
+        errs = extra.get("errors") or {}
+        qs = [{**q, "value": values.get(f"answer_{q['id']}", ""),
+               "error": (errs.get(f"answer_{q['id']}") or [""])[0]} for q in o.questions or []]   # batch 66
         return _op.page_context(o.organization, job=_op.public_job(o, request, ref), questions=qs, values=values,
                                 careers_link=_op.careers_url(request, page, ref) if page else None,
                                 referrer_name=f"{who.first_name} {who.last_name or ''}".strip() if who else None,

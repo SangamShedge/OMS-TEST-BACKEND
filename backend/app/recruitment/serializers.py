@@ -56,6 +56,7 @@ class ApplicantWriteSerializer(serializers.ModelSerializer):
     )
     education = EducationRowSerializer(many=True, required=False)
     experience = ExperienceRowSerializer(many=True, required=False)
+    linkedin_url = serializers.CharField(required=False, allow_null=True, allow_blank=True, max_length=300)  # b66
 
     class Meta:
         model = Applicant
@@ -66,8 +67,18 @@ class ApplicantWriteSerializer(serializers.ModelSerializer):
             "total_experience_years", "current_company", "current_designation",
             "current_ctc", "expected_ctc", "notice_period_days", "skills",
             "education", "experience", "remarks",
+            "linkedin_url",                                               # batch 66
         ]
         extra_kwargs = {"applied_on": {"required": False}}
+
+    def validate_linkedin_url(self, value):                               # batch 66
+        if value in (None, ""):
+            return None
+        from .openings import clean_url
+        v = clean_url(value)
+        if not v:
+            raise serializers.ValidationError("Enter a link like https://linkedin.com/in/your-name.")
+        return v
 
     def validate_email(self, value):
         return value.strip().lower()
@@ -261,6 +272,7 @@ class ApplicantDetailSerializer(ApplicantListSerializer):
             # Batch 53: pre-joining link status
             "preboarding_sent_at", "preboarding_submitted_at", "preboarding_status",
             "answers",                                                     # batch 60: application form answers
+            "linkedin_url", "consent_at",                                  # batch 66
         ]
 
     preboarding_status = serializers.SerializerMethodField()

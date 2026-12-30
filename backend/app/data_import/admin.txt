@@ -51,3 +51,7 @@ BATCH 63
   cancel, list, detail, result-file here as for other kinds. templates/ {kind ATTENDANCE} = hand register layout.
   detail NEW attendance {...summary, unmatched...} and days for ATTENDANCE jobs. Status NEW UNDONE.
   EMPLOYEES template NEW column "Device ID" (biometric_id).
+
+BATCH 66
+  New kind EXPENSES (company expenses, perm expense.manage, max 1000 rows). New undo/ {job_id} for finished EXPENSES
+  imports (attendance keeps attendance/import/undo/). Result file column "Expense number" for this kind.

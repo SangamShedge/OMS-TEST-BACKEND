@@ -79,6 +79,8 @@ class Applicant(models.Model):
     expected_ctc = models.DecimalField(max_digits=14, decimal_places=2, null=True, blank=True)
     notice_period_days = models.PositiveIntegerField(null=True, blank=True)
     skills = models.TextField(blank=True, null=True)
+    linkedin_url = models.URLField(max_length=300, blank=True, null=True)      # batch 66: LinkedIn / portfolio
+    consent_at = models.DateTimeField(null=True, blank=True)                   # batch 66: public form consent
     # [{"degree", "institution", "year", "score"}]
     education = models.JSONField(default=list, blank=True)
     # [{"company", "designation", "from", "to", "ctc", "reason_for_leaving"}]
@@ -437,6 +439,21 @@ class CareersPage(models.Model):
     # Batch 62: look of the public pages (careers, job, offer, joining details)
     brand_color = models.CharField(max_length=7, default="#173b67")
     tagline = models.CharField(max_length=150, blank=True, default="")
+    # Batch 66: look and sections of the careers page (kept small on purpose: text only, no galleries)
+    THEME_CHOICES = [("LIGHT", "Light"), ("DARK", "Dark"), ("AUTO", "Follow device")]
+    HEADER_CHOICES = [("BRAND", "Brand colour"), ("LIGHT", "Light")]
+    theme_mode = models.CharField(max_length=5, choices=THEME_CHOICES, default="LIGHT")
+    header_style = models.CharField(max_length=5, choices=HEADER_CHOICES, default="BRAND")
+    logo_on_badge = models.BooleanField(default=True)          # logo on a white rounded badge (dark logos stay visible)
+    dark_logo = models.FileField(upload_to="careers/logos/", max_length=500, blank=True, null=True)
+    headline = models.CharField(max_length=120, blank=True, default="")     # empty = "Careers at <company>"
+    perks = models.JSONField(default=list, blank=True)        # [{"title": "...", "text": "..."}] up to 6
+    contact_email = models.EmailField(blank=True, default="")
+    website_url = models.URLField(max_length=300, blank=True, default="")
+    linkedin_url = models.URLField(max_length=300, blank=True, default="")
+    instagram_url = models.URLField(max_length=300, blank=True, default="")
+    show_filters = models.BooleanField(default=True)
+    show_posted_date = models.BooleanField(default=True)
     updated_by = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, blank=True,
                                    related_name="+")
     updated_at = models.DateTimeField(auto_now=True)

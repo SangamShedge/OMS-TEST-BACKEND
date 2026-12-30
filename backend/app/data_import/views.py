@@ -9,6 +9,7 @@ Data import (batch 51). All POST, envelope {status, message, data, errors?}. Adm
   detail/      {job_id}                                   -> job + errors + sample + results
   result-file/ {job_id}                                   -> Excel of every row's result
 kind: EMPLOYEES (perm employee.update; logins also need employee.create_user), LEAVE_BALANCES (settings.manage),
+      EXPENSES (expense.manage, batch 66: max 1000 rows, undo/),
 SALARY (salary.assign).
 """
 import logging
@@ -185,3 +186,33 @@ class ResultFileAPIView(ImportBase):
             return err
         from common.exports import xlsx_response
         return xlsx_response(svc.result_report(job), organization)
+
+
+
+class UndoAPIView(ImportBase):
+    """Batch 66: {job_id} undo a finished company expense import (expenses nobody changed afterwards).
+    Attendance imports have their own attendance/import/undo/."""
+
+    def post(self, request):
+        organization, err = self.org(request)
+        if err:
+            return err
+        job, err = self.job(request, organization)
+        if err:
+            return err
+        if job.kind != "EXPENSES":
+            return self.fail("Undo here is for expense imports (attendance: attendance/import/undo/).")
+        from app.expenses import importer
+        try:
+            out = importer.undo(job, request.user)
+        except svc.ImportError_ as exc:
+            return self.fail(str(exc))
+        try:
+            from app.audit.services import log_activity
+            log_activity(request=request, action="DELETE", module="IMPORT", object_type="ImportJob", object_id=job.id,
+                         description=f"Expense import #{job.id} undone: {out['undone']} removed, "
+                                     f"{len(out['skipped'])} kept.")
+        except Exception:
+            pass
+        return self.ok(f"{out['undone']} expense(s) removed, {len(out['skipped'])} kept (changed or with documents).",
+                       {**svc.job_row(job), "undo": out})

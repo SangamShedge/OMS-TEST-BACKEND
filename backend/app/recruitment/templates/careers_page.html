@@ -2,8 +2,8 @@
 <html lang="en">
 <head>
 <meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-<title>{% if state == "CLOSED" %}Careers{% else %}Careers at {{ company_name }}{% endif %}</title>
-{% if state != "CLOSED" %}
+<title>{% if state == "CLOSED" %}Careers{% else %}{{ headline|default:"Careers" }} — {{ company_name }}{% endif %}</title>
+{% if state != "CLOSED" and not preview %}
 <meta name="description" content="{{ tagline|default:intro|truncatechars:160 }}">
 <meta property="og:type" content="website"><meta property="og:title" content="Careers at {{ company_name }}">
 <meta property="og:description" content="{% if jobs %}{{ jobs|length }} open position{{ jobs|length|pluralize }}{% endif %}{% if tagline %} · {{ tagline }}{% endif %}">
@@ -12,81 +12,107 @@
 {% else %}<meta name="robots" content="noindex">{% endif %}
 {% include "public/_theme.html" %}
 <style>
-  .hero { background: linear-gradient(135deg, var(--brand), rgba(var(--brand-rgb), .78)); color: var(--brand-text); }
-  .hero .in { max-width: 1120px; margin: 0 auto; padding: 44px 20px 70px; }
-  .hero h1 { font-size: 34px; } .hero p { opacity: .92; max-width: 720px; margin: 6px 0 0; }
-  .hero .count { display: inline-block; margin-top: 16px; background: rgba(255,255,255,.18); padding: 4px 12px; border-radius: 999px; font-size: 13px; }
-  .filters { margin-top: -44px; padding: 14px; display: grid; grid-template-columns: 2fr repeat(4, 1fr); gap: 10px; }
-  @media (max-width: 860px) { .filters { grid-template-columns: 1fr 1fr; } .filters .search { grid-column: 1 / -1; } }
-  .jobs { display: grid; grid-template-columns: repeat(auto-fill, minmax(320px, 1fr)); gap: 16px; margin-top: 18px; }
-  .job { display: flex; flex-direction: column; padding: 18px 20px; text-decoration: none; color: var(--text); transition: transform .12s, box-shadow .12s; }
-  .job:hover { transform: translateY(-2px); box-shadow: 0 8px 24px rgba(var(--brand-rgb), .16); border-color: rgba(var(--brand-rgb), .4); }
-  .job .t { font-size: 17px; font-weight: 700; margin-bottom: 4px; }
-  .job .s { color: var(--muted); font-size: 13.5px; margin: 8px 0 12px; flex: 1; }
-  .job .go { font-weight: 600; color: var(--brand); font-size: 14px; }
-  @media (prefers-color-scheme: dark) { .job .go { filter: brightness(1.6); } }
-  .empty { text-align: center; padding: 40px 20px; }
-  .intro { margin-top: 22px; }
+  .hero { padding: 48px 0 76px; }
+  .hero.brand { background: var(--brand); color: var(--brand-text); }
+  .hero.light { background: var(--card); border-bottom: 4px solid var(--brand); padding-bottom: 72px; }
+  .hero.light h1 { color: var(--ink); }
+  .hero.brand h1 { color: var(--brand-text); }
+  .hero p { margin: 8px 0 0; max-width: 680px; font-size: 16px; opacity: .92; }
+  .count { display: inline-block; margin-top: 18px; padding: 4px 12px; border-radius: 999px; font-size: 13px; font-weight: 600; }
+  .hero.brand .count { background: rgba(255,255,255,.18); }
+  .hero.light .count { background: rgba(var(--brand-rgb), .10); color: var(--ink); }
+  .filters { margin-top: -40px; padding: 12px; display: grid; grid-template-columns: 2fr repeat(4, minmax(0, 1fr)); gap: 10px; position: relative; }
+  .filters .s { position: relative; } .filters .s svg { position: absolute; left: 12px; top: 13px; color: var(--muted); }
+  .filters input, .filters select { width: 100%; min-height: 44px; padding: 10px 12px; border: 1px solid var(--line);
+      border-radius: 10px; font: inherit; background: var(--card); color: var(--text); }
+  .filters .s input { padding-left: 38px; }
+  .bar { display: flex; align-items: center; justify-content: space-between; margin: 22px 2px 10px; }
+  .jobs { display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); gap: 16px; }
+  .job { display: flex; flex-direction: column; padding: 18px 20px; text-decoration: none; color: var(--text);
+         transition: transform .12s, box-shadow .12s, border-color .12s; }
+  .job:hover { transform: translateY(-2px); border-color: rgba(var(--brand-rgb), .45); box-shadow: 0 10px 26px rgba(16,24,40,.10); }
+  .job .t { font-size: 17px; font-weight: 600; margin-bottom: 6px; }
+  .job .s { color: var(--muted); font-size: 14px; margin: 10px 0 14px; flex: 1; }
+  .job .meta { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+  .job .go { font-weight: 600; color: var(--ink); font-size: 14px; display: inline-flex; gap: 4px; align-items: center; }
+  .empty { text-align: center; padding: 44px 20px; }
+  .section { margin-top: 28px; }
+  .perks { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 12px; }
+  .perk { background: var(--soft); border-radius: 10px; padding: 14px 16px; border-left: 3px solid var(--brand); }
+  .perk b { display: block; margin-bottom: 2px; }
+  @media (max-width: 860px) {
+    .filters { grid-template-columns: 1fr 1fr; } .filters .s { grid-column: 1 / -1; }
+    .hero { padding: 34px 0 66px; }
+  }
 </style>
 </head>
 <body>
 {% if state == "CLOSED" %}
-  <div class="container"><div class="card pad empty"><h1>This page is not available</h1>
-  <p class="muted">The careers page is switched off.</p></div></div>
+  <main class="wrap" style="padding-top:48px;"><div class="card pad empty"><h1>This page is not available</h1>
+  <p class="muted">The careers page is switched off.</p></div></main>
 {% else %}
 {% include "public/_topbar.html" %}
-<section class="hero"><div class="in">
-  <h1>Careers at {{ company_name }}</h1>
+<section class="hero {% if header_style == 'LIGHT' %}light{% else %}brand{% endif %}"><div class="wrap">
+  <h1>{{ headline|default:"Careers at" }}{% if not headline %} {{ company_name }}{% endif %}</h1>
   {% if tagline %}<p>{{ tagline }}</p>{% endif %}
   <span class="count">{{ jobs|length }} open position{{ jobs|length|pluralize }}</span>
 </div></section>
-<main class="container">
+<main class="wrap">
   {% if jobs %}
-  <div class="card filters" role="search">
-    <input class="search" id="q" type="search" placeholder="Search jobs, skills, locations" aria-label="Search jobs">
-    <select id="f-dept" aria-label="Department"><option value="">All departments</option>{% for d in departments %}<option>{{ d }}</option>{% endfor %}</select>
-    <select id="f-loc" aria-label="Location"><option value="">All locations</option>{% for d in locations %}<option>{{ d }}</option>{% endfor %}</select>
-    <select id="f-mode" aria-label="Work mode"><option value="">Any work mode</option>{% for d in work_modes %}<option>{{ d }}</option>{% endfor %}</select>
-    <select id="f-type" aria-label="Job type"><option value="">Any job type</option>{% for d in job_types %}<option>{{ d }}</option>{% endfor %}</select>
-  </div>
-  <div class="jobs" id="jobs">
-    {% for j in jobs %}
-    <a class="card job" href="{{ j.link }}" data-dept="{{ j.department|default:'' }}" data-loc="{{ j.location|default:'' }}"
-       data-mode="{{ j.work_mode }}" data-type="{{ j.job_type }}"
-       data-text="{{ j.title|lower }} {{ j.department|default:''|lower }} {{ j.location|default:''|lower }} {{ j.summary|lower }}">
-      <div class="t">{{ j.title }}</div>
-      <div>
-        {% if j.department %}<span class="chip brand">{{ j.department }}</span>{% endif %}
-        {% if j.location %}<span class="chip">📍 {{ j.location }}</span>{% endif %}
-        <span class="chip">{{ j.work_mode }}</span><span class="chip">{{ j.job_type }}</span>
-        {% if j.experience_min is not None or j.experience_max is not None %}<span class="chip">{{ j.experience_min|default:"0" }}{% if j.experience_max is not None %}–{{ j.experience_max }}{% else %}+{% endif %} yrs</span>{% endif %}
-      </div>
-      <div class="s">{{ j.summary|truncatechars:150 }}</div>
-      <div class="muted">{% if j.closes_on %}Apply by {{ j.closes_on|date:"d M Y" }} · {% endif %}{% if j.posted_on %}Posted {{ j.posted_on|timesince }} ago{% endif %}</div>
-      <div class="go" style="margin-top:10px;">View &amp; apply →</div>
-    </a>
-    {% endfor %}
-  </div>
-  <div class="card pad empty" id="none" hidden><p>No jobs match your search.</p><button class="btn ghost small" type="button" id="clear">Clear filters</button></div>
+    {% if show_filters %}
+    <div class="card filters" role="search">
+      <div class="s"><svg class="i"><use href="#i-search"/></svg><input id="q" type="search" placeholder="Search jobs, skills, locations" aria-label="Search jobs"></div>
+      <select id="f-dept" aria-label="Department"><option value="">All departments</option>{% for d in departments %}<option>{{ d }}</option>{% endfor %}</select>
+      <select id="f-loc" aria-label="Location"><option value="">All locations</option>{% for d in locations %}<option>{{ d }}</option>{% endfor %}</select>
+      <select id="f-mode" aria-label="Work mode"><option value="">Any work mode</option>{% for d in work_modes %}<option>{{ d }}</option>{% endfor %}</select>
+      <select id="f-type" aria-label="Job type"><option value="">Any job type</option>{% for d in job_types %}<option>{{ d }}</option>{% endfor %}</select>
+    </div>
+    {% endif %}
+    <div class="bar"{% if not show_filters %} style="margin-top:-40px;"{% endif %}><h2 style="margin:0;">Open positions</h2><span class="muted" id="shown" aria-live="polite"></span></div>
+    <div class="jobs" id="jobs">
+      {% for j in jobs %}
+      <a class="card job" href="{{ j.link }}" data-dept="{{ j.department|default:'' }}" data-loc="{{ j.location|default:'' }}"
+         data-mode="{{ j.work_mode }}" data-type="{{ j.job_type }}"
+         data-text="{{ j.title|lower }} {{ j.department|default:''|lower }} {{ j.location|default:''|lower }} {{ j.summary|lower }}">
+        <div class="t">{{ j.title }}</div>
+        <div>
+          {% if j.department %}<span class="chip brand">{{ j.department }}</span>{% endif %}
+          {% if j.location %}<span class="chip"><svg class="i"><use href="#i-pin"/></svg>{{ j.location }}</span>{% endif %}
+          <span class="chip">{{ j.work_mode }}</span><span class="chip">{{ j.job_type }}</span>
+          {% if j.experience_min is not None or j.experience_max is not None %}<span class="chip">{{ j.experience_min|default:"0"|floatformat:"-1" }}{% if j.experience_max is not None %}–{{ j.experience_max|floatformat:"-1" }}{% else %}+{% endif %} yrs</span>{% endif %}
+        </div>
+        <div class="s">{{ j.summary|truncatechars:150 }}</div>
+        <div class="meta">
+          <span class="muted">{% if j.closes_on %}Apply by {{ j.closes_on|date:"d M Y" }}{% elif show_posted_date and j.posted_on %}Posted {{ j.posted_on|timesince }} ago{% endif %}</span>
+          <span class="go">View and apply<svg class="i"><use href="#i-arrow"/></svg></span>
+        </div>
+      </a>
+      {% endfor %}
+    </div>
+    <div class="card pad empty" id="none" hidden><p>No jobs match your search.</p><button class="btn ghost small" type="button" id="clear">Clear filters</button></div>
   {% else %}
-  <div class="card pad empty" style="margin-top:-44px;"><h2>No open positions right now</h2><p class="muted">Please check again later.</p></div>
+    <div class="card pad empty" style="margin-top:-40px;"><h2>No open positions right now</h2><p class="muted">Please check again later{% if contact_email %} or write to <a href="mailto:{{ contact_email }}">{{ contact_email }}</a>{% endif %}.</p></div>
   {% endif %}
-  {% if intro %}<div class="card pad intro"><h2 style="margin-top:0;">About {{ company_name }}</h2><div class="desc">{{ intro }}</div></div>{% endif %}
+  {% if intro %}<section class="card pad section"><h2>About {{ company_name }}</h2><div class="desc">{{ intro }}</div></section>{% endif %}
+  {% if perks %}<section class="card pad section"><h2>Why join us</h2><div class="perks">{% for p in perks %}<div class="perk"><b>{{ p.title }}</b>{% if p.text %}<span class="muted" style="font-size:14px;">{{ p.text }}</span>{% endif %}</div>{% endfor %}</div></section>{% endif %}
 </main>
 {% include "public/_footer.html" %}
 <script>
 (function () {
-  var q = document.getElementById("q"); if (!q) return;
+  var cards = [].slice.call(document.querySelectorAll("#jobs .job")), shown = document.getElementById("shown");
+  var q = document.getElementById("q");
+  function count(n) { if (shown) shown.textContent = n + " of " + cards.length; }
+  count(cards.length);
+  if (!q) return;
   var sel = { dept: "f-dept", loc: "f-loc", mode: "f-mode", type: "f-type" };
-  var cards = [].slice.call(document.querySelectorAll("#jobs .job"));
   function run() {
-    var text = q.value.trim().toLowerCase(), shown = 0;
+    var text = q.value.trim().toLowerCase(), n = 0;
     cards.forEach(function (c) {
       var ok = !text || c.dataset.text.indexOf(text) !== -1;
       Object.keys(sel).forEach(function (k) { var v = document.getElementById(sel[k]).value; if (v && c.dataset[k] !== v) ok = false; });
-      c.hidden = !ok; if (ok) shown++;
+      c.hidden = !ok; if (ok) n++;
     });
-    document.getElementById("none").hidden = shown !== 0;
+    document.getElementById("none").hidden = n !== 0; count(n);
   }
   q.addEventListener("input", run);
   Object.keys(sel).forEach(function (k) { document.getElementById(sel[k]).addEventListener("change", run); });

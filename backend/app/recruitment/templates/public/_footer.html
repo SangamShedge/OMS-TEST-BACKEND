@@ -1,1 +1,8 @@
-<div class="foot">{% if company_email %}Questions? <a href="mailto:{{ company_email }}">{{ company_email }}</a> · {% endif %}Powered by My Office HRMS</div>
+<footer class="foot"><div class="wrap">
+  <span>© {% now "Y" %} {{ company_name }}</span>
+  {% if contact_email %}<a href="mailto:{{ contact_email }}"><svg class="i"><use href="#i-mail"/></svg>{{ contact_email }}</a>{% endif %}
+  <span class="spacer"></span>
+  {% if website_url %}<a href="{{ website_url }}" target="_blank" rel="noopener" aria-label="Website"><svg class="i"><use href="#i-web"/></svg></a>{% endif %}
+  {% if linkedin_url %}<a href="{{ linkedin_url }}" target="_blank" rel="noopener" aria-label="LinkedIn"><svg class="i"><use href="#i-in"/></svg></a>{% endif %}
+  {% if instagram_url %}<a href="{{ instagram_url }}" target="_blank" rel="noopener" aria-label="Instagram"><svg class="i"><use href="#i-ig"/></svg></a>{% endif %}
+</div></footer>

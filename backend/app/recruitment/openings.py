@@ -8,7 +8,9 @@ Public URLs (no login)
   JSON for own websites / apps: public/careers/ {slug}, public/job/ {token}, public/apply/ (multipart)
 
 An application creates an Applicant (stage APPLICANT, status PENDING, source WEBSITE or REFERRAL,
-applied_via_link, job_opening, answers) and saves the résumé as an applicant document (RESUME).
+applied_via_link, job_opening, answers) and saves the resume as an applicant document (RESUME).
+Batch 66: every field is checked on the server too (names, Indian mobile, digits-only numbers, LinkedIn link, skills,
+resume real file type, consent); question types TEXT (max_length), YESNO, NUMBER (min / max), CHOICE (options).
 Spam: hidden field "website" must stay empty, 10 submissions per IP per hour, one application per opening per
 email / mobile, no new application while the person is an open applicant or active employee, file type / size checked.
 An opening accepts applications while: status OPEN, link on, closing date not passed, the company is active and
@@ -30,8 +32,66 @@ from common.links import public_base, public_url  # batch 64
 MAX_RESUME = 5 * 1024 * 1024
 RESUME_EXT = (".pdf", ".doc", ".docx")
 PER_IP_PER_HOUR = 10
-QUESTION_TYPES = ("TEXT", "YESNO", "NUMBER")
+QUESTION_TYPES = ("TEXT", "YESNO", "NUMBER", "CHOICE")
 MOBILE_RE = re.compile(r"^[6-9]\d{9}$")
+NAME_RE = re.compile(r"^[^\W\d_](?:[^\W\d_]|[ .'-])*$")                 # letters (any language), space . ' -
+CITY_RE = re.compile(r"^[^\W\d_](?:[^\W\d_]|[ .'()-])*$")
+MAX_SKILLS = 20
+
+
+def clean_url(value):
+    """'linkedin.com/in/x' -> 'https://linkedin.com/in/x'; None when it is not a web link."""
+    v = str(value or "").strip()
+    if not v:
+        return None
+    if not re.match(r"^https?://", v, re.I):
+        v = "https://" + v
+    if len(v) > 300 or not re.match(r"^https?://([a-z0-9-]+\.)+[a-z]{2,}(:\d+)?(/[^\s]*)?$", v, re.I):
+        return None
+    return v
+
+
+def clean_mobile(value):
+    """'+91 98765 43210' / '098765-43210' -> '9876543210'; letters anywhere -> None."""
+    v = str(value or "").strip()
+    if not v or re.search(r"[^\d+\s()-]", v):
+        return None
+    d = re.sub(r"\D", "", v)
+    if len(d) == 12 and d.startswith("91"):
+        d = d[2:]
+    elif len(d) == 11 and d.startswith("0"):
+        d = d[1:]
+    return d if MOBILE_RE.match(d) else None
+
+
+def clean_number(value, lo, hi, decimals=0):
+    """Digits only (commas allowed for money); no minus, no letters. Returns Decimal / int or raises ValueError."""
+    v = str(value or "").replace(",", "").replace(" ", "").strip()
+    pattern = r"^\d+$" if decimals == 0 else r"^\d+(\.\d{1,%d})?$" % decimals
+    if not re.match(pattern, v):
+        raise ValueError
+    d = Decimal(v)
+    if not lo <= d <= hi:
+        raise ValueError
+    return int(d) if decimals == 0 else d
+
+
+def resume_type_ok(upload):
+    """The file really is a PDF / DOCX / DOC (looks at the first bytes, not only the name)."""
+    try:
+        pos = upload.tell() if hasattr(upload, "tell") else 0
+        head = upload.read(8)
+        upload.seek(pos)
+    except Exception:
+        return False
+    name = (upload.name or "").lower()
+    if name.endswith(".pdf"):
+        return head.startswith(b"%PDF-")
+    if name.endswith(".docx"):
+        return head.startswith(b"PK\x03\x04")
+    if name.endswith(".doc"):
+        return head.startswith(b"\xd0\xcf\x11\xe0\xa1\xb1\x1a\xe1")
+    return False
 RESERVED_SLUGS = {"settings", "public", "list", "my"}
 
 
@@ -115,10 +175,38 @@ def _questions(value, errors):
             return []
         t = str(q.get("type") or "TEXT").upper()
         if t not in QUESTION_TYPES:
-            errors["questions"] = [f"Question {i + 1}: type TEXT, YESNO or NUMBER."]
+            errors["questions"] = [f"Question {i + 1}: type TEXT, YESNO, NUMBER or CHOICE."]
             return []
-        out.append({"id": f"q{i + 1}", "label": str(q["label"]).strip()[:200], "type": t,
-                    "required": bool(q.get("required"))})
+        row = {"id": f"q{i + 1}", "label": str(q["label"]).strip()[:200], "type": t,
+               "required": bool(q.get("required"))}
+        if t == "CHOICE":                                                         # batch 66
+            opts = q.get("options")
+            if isinstance(opts, str):
+                opts = [x for x in opts.split(",")]
+            opts = [str(x).strip()[:80] for x in (opts or []) if str(x).strip()]
+            opts = list(dict.fromkeys(opts))
+            if not 2 <= len(opts) <= 10:
+                errors["questions"] = [f"Question {i + 1}: a choice needs 2 to 10 options."]
+                return []
+            row["options"] = opts
+        elif t == "NUMBER":
+            for k in ("min", "max"):
+                if q.get(k) not in (None, ""):
+                    try:
+                        row[k] = float(Decimal(str(q[k])))
+                    except (InvalidOperation, ValueError):
+                        errors["questions"] = [f"Question {i + 1}: {k} must be a number."]
+                        return []
+            if "min" in row and "max" in row and row["min"] > row["max"]:
+                errors["questions"] = [f"Question {i + 1}: min is more than max."]
+                return []
+        elif t == "TEXT":
+            try:
+                ml = int(q.get("max_length") or 1000)
+            except (TypeError, ValueError):
+                ml = 1000
+            row["max_length"] = max(10, min(ml, 3000))
+        out.append(row)
     return out
 
 
@@ -296,51 +384,88 @@ def apply(o, data, files, ref_code=None, ip=None):
         raise OpeningError("Your application could not be sent.", http_status=400)
     _limit(ip)
     errors = {}
-    first, last = _val(data, "first_name"), _val(data, "last_name")
-    email, mobile = _val(data, "email").lower(), re.sub(r"\D", "", _val(data, "mobile"))[-10:]
-    if not first:
-        errors["first_name"] = ["Required."]
-    if not last:
-        errors["last_name"] = ["Required."]
-    if not re.match(r"^[^@\s]+@[^@\s]+\.[^@\s]+$", email):
-        errors["email"] = ["Enter a valid email."]
-    if not MOBILE_RE.match(mobile):
-        errors["mobile"] = ["Enter a 10-digit mobile number."]
+    first, last = " ".join(_val(data, "first_name").split()), " ".join(_val(data, "last_name").split())
+    email = _val(data, "email").lower()
+    for key, v, label in (("first_name", first, "First name"), ("last_name", last, "Last name")):
+        if not v:
+            errors[key] = [f"{label} is required."]
+        elif not 2 <= len(v) <= 50 or not NAME_RE.match(v):
+            errors[key] = [f"{label}: letters only (2 to 50)."]
+    if not email:
+        errors["email"] = ["Email is required."]
+    elif len(email) > 254 or not re.match(r"^[^@\s]+@[^@\s]+\.[a-z]{2,}$", email):
+        errors["email"] = ["Enter a valid email, e.g. name@mail.com."]
+    mobile = clean_mobile(_val(data, "mobile"))
+    if not _val(data, "mobile"):
+        errors["mobile"] = ["Mobile number is required."]
+    elif not mobile:
+        errors["mobile"] = ["Enter a 10-digit mobile number starting 6-9."]
+    city = " ".join(_val(data, "city").split())
+    if city and (len(city) > 100 or not CITY_RE.match(city)):
+        errors["city"] = ["City: letters only."]
+    linkedin = None
+    if _val(data, "linkedin_url"):
+        linkedin = clean_url(_val(data, "linkedin_url"))
+        if not linkedin:
+            errors["linkedin_url"] = ["Enter a link like linkedin.com/in/your-name."]
     nums = {}
-    for k, lo, hi in (("total_experience_years", 0, 60), ("current_ctc", 0, 10 ** 9), ("expected_ctc", 0, 10 ** 9),
-                      ("notice_period_days", 0, 365)):
+    for k, lo, hi, dec, msg in (
+            ("total_experience_years", 0, 60, 1, "Years from 0 to 60, e.g. 2 or 2.5."),
+            ("notice_period_days", 0, 365, 0, "Whole days from 0 to 365."),
+            ("current_ctc", 0, 10 ** 10, 2, "Numbers only, e.g. 600000."),
+            ("expected_ctc", 0, 10 ** 10, 2, "Numbers only, e.g. 800000.")):
         v = _val(data, k)
         if v:
             try:
-                d = Decimal(v)
-                if not lo <= d <= hi:
-                    raise InvalidOperation
-                nums[k] = int(d) if k == "notice_period_days" else d
-            except (InvalidOperation, ValueError):
-                errors[k] = [f"A number from {lo} to {hi}."]
+                nums[k] = clean_number(v, lo, hi, dec)
+            except (ValueError, InvalidOperation):
+                errors[k] = [("Can't be negative." if v.lstrip().startswith("-") else msg)]
+    skills = [x.strip() for x in re.split(r"[,\n]", _val(data, "skills")) if x.strip()]
+    seen_sk, uniq = set(), []
+    for x in skills:                                  # same skill once (any case), first spelling kept
+        if x[:60].lower() not in seen_sk:
+            seen_sk.add(x[:60].lower())
+            uniq.append(x[:60])
+    skills = uniq
+    if len(skills) > MAX_SKILLS:
+        errors["skills"] = [f"At most {MAX_SKILLS} skills."]
+    if str(data.get("consent") or "").lower() not in ("1", "true", "on", "yes"):
+        errors["consent"] = ["Please agree so we can use your details for hiring."]
     answers = {}
     for q in o.questions or []:
-        v = _val(data, f"answer_{q['id']}")
-        if q["required"] and not v:
-            errors[f"answer_{q['id']}"] = [f"{q['label']}: required."]
+        key = f"answer_{q['id']}"
+        v = _val(data, key)
+        if q.get("required") and not v:
+            errors[key] = ["This question is required."]
             continue
-        if v and q["type"] == "YESNO" and v.upper() not in ("YES", "NO"):
-            errors[f"answer_{q['id']}"] = ["Yes or No."]
-        elif v and q["type"] == "NUMBER":
-            try:
-                Decimal(v)
-            except InvalidOperation:
-                errors[f"answer_{q['id']}"] = ["A number."]
-        if v:
-            answers[q["id"]] = {"question": q["label"], "answer": v[:1000]}
+        if not v:
+            continue
+        t = q.get("type")
+        if t == "YESNO" and v.upper() not in ("YES", "NO"):
+            errors[key] = ["Choose Yes or No."]
+        elif t == "CHOICE" and v not in (q.get("options") or []):
+            errors[key] = ["Choose one of the options."]
+        elif t == "NUMBER":
+            lo, hi = q.get("min"), q.get("max")
+            if not re.match(r"^\d+(\.\d+)?$", v.replace(",", "")):
+                errors[key] = ["Numbers only."]
+            else:
+                n = float(v.replace(",", ""))
+                if lo is not None and n < lo or hi is not None and n > hi:
+                    errors[key] = [f"Between {lo if lo is not None else 0:g} and {hi:g}." if hi is not None
+                                   else f"At least {lo:g}."]
+        elif t == "TEXT" and len(v) > int(q.get("max_length") or 1000):
+            errors[key] = [f"At most {int(q.get('max_length') or 1000)} characters."]
+        if key not in errors:
+            answers[q["id"]] = {"question": q["label"], "answer": (v.upper() if t == "YESNO" else v)[:3000]}
     resume = files.get("resume") if files else None
     if resume:
         if resume.size > MAX_RESUME:
-            errors["resume"] = ["At most 5 MB."]
-        elif not resume.name.lower().endswith(RESUME_EXT):
-            errors["resume"] = ["PDF, DOC or DOCX."]
+            errors["resume"] = ["The resume is over 5 MB."]
+        elif not resume.name.lower().endswith(RESUME_EXT) or not resume_type_ok(resume):
+            errors["resume"] = ["Upload a real PDF, DOC or DOCX file."]
     elif o.resume_required:
-        errors["resume"] = ["Attach your résumé."]
+        errors["resume"] = ["Please attach your resume."]
     if errors:
         raise OpeningError("Please correct the highlighted details.", errors)
     org = o.organization
@@ -356,7 +481,8 @@ def apply(o, data, files, ref_code=None, ip=None):
         "first_name": first[:100], "last_name": last[:100], "email": email, "mobile": mobile,
         "current_company": _val(data, "current_company")[:150] or None,
         "current_designation": _val(data, "current_designation")[:150] or None,
-        "city": _val(data, "city")[:100] or None, "skills": _val(data, "skills")[:3000] or None,
+        "city": city[:100] or None, "skills": ", ".join(skills)[:3000] or None,
+        "linkedin_url": linkedin, "consent_at": timezone.now(),                                  # batch 66
         "remarks": (_val(data, "cover_note")[:3000] or None),
         "position_title": o.title[:150], "source": "REFERRAL" if ref else "WEBSITE", "referred_by": ref,
         "applied_on": timezone.localdate(), "job_opening": o, "applied_via_link": True, "answers": answers,
@@ -399,24 +525,82 @@ def _tell_hr(applicant, o, ref):
         logging.getLogger(__name__).exception("Application notice failed")
 
 
-def theme(org):
-    """Batch 62: brand colour (careers page setting) for every public page of the company."""
-    page = CareersPage.objects.filter(organization=org).only("brand_color", "tagline").first() if org else None
-    color = (page.brand_color if page and page.brand_color else "#173b67").lower()
+def _rgb(color):
     try:
-        r, g, b = (int(color[i:i + 2], 16) for i in (1, 3, 5))
-    except ValueError:
-        color, (r, g, b) = "#173b67", (0x17, 0x3b, 0x67)
-    light = (0.299 * r + 0.587 * g + 0.114 * b) > 170
-    return {"brand": color, "brand_rgb": f"{r},{g},{b}", "brand_text": "#111827" if light else "#ffffff",
-            "tagline": page.tagline if page else ""}
+        return tuple(int(color[i:i + 2], 16) for i in (1, 3, 5))
+    except (ValueError, TypeError, IndexError):
+        return None
+
+
+def _luma(rgb):
+    return 0.299 * rgb[0] + 0.587 * rgb[1] + 0.114 * rgb[2]
+
+
+def theme(org):
+    """Batch 62 / 66: look of every public page of the company (careers page settings)."""
+    page = CareersPage.objects.filter(organization=org).first() if org else None
+    color = (page.brand_color if page and page.brand_color else "#173b67").lower()
+    rgb = _rgb(color)
+    if rgb is None:
+        color, rgb = "#173b67", (0x17, 0x3b, 0x67)
+    light = _luma(rgb) > 170
+    # a readable brand colour for links / text on white: very light brand colours are darkened
+    k = 1.0 if _luma(rgb) <= 150 else 150 / max(_luma(rgb), 1)
+    ink = "#%02x%02x%02x" % tuple(int(c * k) for c in rgb)
+    # and a readable one on dark backgrounds: dark brand colours are lightened towards white
+    t = 0.0 if _luma(rgb) >= 170 else min(1.0, (170 - _luma(rgb)) / (255 - _luma(rgb)) + 0.15)
+    ink_dark = "#%02x%02x%02x" % tuple(int(c + (255 - c) * t) for c in rgb)
+    return {"brand": color, "brand_rgb": "%d,%d,%d" % rgb, "brand_text": "#111827" if light else "#ffffff",
+            "brand_ink": ink, "brand_ink_dark": ink_dark, "tagline": page.tagline if page else "",
+            "theme_mode": page.theme_mode if page else "LIGHT",
+            "header_style": page.header_style if page else "BRAND",
+            "logo_on_badge": page.logo_on_badge if page else True}
+
+
+def _dark_logo(page):
+    if not page or not page.dark_logo:
+        return None, None
+    try:
+        import base64
+        with page.dark_logo.open("rb") as f:
+            raw = f.read()
+        name = page.dark_logo.name.lower()
+        mime = "image/svg+xml" if name.endswith(".svg") else "image/jpeg" if name.endswith((".jpg", ".jpeg")) \
+            else "image/webp" if name.endswith(".webp") else "image/png"
+        return base64.b64encode(raw).decode(), mime
+    except Exception:
+        return None, None
 
 
 def page_context(org, **extra):
     from common.branding import get_organization_branding, load_organization_logo
     logo, _n, mime = load_organization_logo(org, as_base64=True)
-    return {**get_organization_branding(org), "logo_data": logo, "logo_mime": mime or "image/png",
-            **theme(org), **extra}
+    page = CareersPage.objects.filter(organization=org).first() if org else None
+    dark, dark_mime = _dark_logo(page)
+    ctx = {**get_organization_branding(org), "logo_data": logo, "logo_mime": mime or "image/png",
+           "dark_logo_data": dark, "dark_logo_mime": dark_mime, **theme(org)}
+    if page:
+        ctx.update({"headline": page.headline, "perks": page.perks or [], "contact_email": page.contact_email,
+                    "website_url": page.website_url, "linkedin_url": page.linkedin_url,
+                    "instagram_url": page.instagram_url, "show_filters": page.show_filters,
+                    "show_posted_date": page.show_posted_date})
+    else:
+        ctx.update({"show_filters": True, "show_posted_date": True, "perks": []})
+    ctx.update(extra)
+    return ctx
+
+
+def preview_token(page):
+    from django.core import signing
+    return signing.dumps({"p": page.id}, salt="careers-preview")
+
+
+def preview_ok(page, token):
+    from django.core import signing
+    try:
+        return signing.loads(token or "", salt="careers-preview", max_age=24 * 3600).get("p") == page.id
+    except signing.BadSignature:
+        return False
 
 
 EMPLOYMENT_TYPE_LD = {"FULL_TIME": "FULL_TIME", "PART_TIME": "PART_TIME", "CONTRACT": "CONTRACTOR",

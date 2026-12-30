@@ -804,3 +804,15 @@ BATCH 62 — RECURRING EXPENSES ON AUTOPILOT
   to expense.manage holders + the owner (RECURRING_EXPENSE_DUE / _AMOUNT_NEEDED / _OVERDUE).
   Entries NEW auto_created, amount_needed (amount blank). An entry cannot be marked paid without an amount; a
   payout cannot be made for it either. Reports count a blank amount as 0.
+
+BATCH 66
+  Company expense Excel import (imports/ kind EXPENSES, perm expense.manage), max 1000 rows per file:
+  imports/templates/ {kind: EXPENSES} -> xlsx (Data, Help, Lists: categories, payment status, methods, active vendors
+  and projects with drop-downs). Columns: Expense date *, Title *, Category *, Amount *, Description, Due date,
+  Vendor (name or code), Project (name or code), Payment status (Paid / Unpaid, default Unpaid), Payment date and
+  Payment method (needed when Paid), Reference number (only when Paid), Notes.
+  imports/preview/ (multipart kind EXPENSES, file) checks every row: dates, amount > 0, category, vendor / project
+  found, paid / unpaid rules, due date not before expense date, duplicates (same date + amount + vendor + reference
+  or title) in the file or already saved -> imports/confirm/ {job_id} saves valid rows in the background with
+  expense numbers -> imports/result-file/ -> imports/undo/ {job_id} removes the import's expenses nobody changed
+  (edited ones or ones with documents stay). Reimbursements and recurring expenses are not imported.

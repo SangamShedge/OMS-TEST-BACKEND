@@ -13,39 +13,87 @@
 {% else %}<meta name="robots" content="noindex">{% endif %}
 {% include "public/_theme.html" %}
 <style>
-  .layout { display: grid; grid-template-columns: minmax(0, 1.45fr) minmax(0, 1fr); gap: 22px; align-items: start; }
-  @media (max-width: 900px) { .layout { grid-template-columns: 1fr; } }
-  .sticky { position: sticky; top: 16px; }
-  .facts { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin: 16px 0 4px; }
+  main.wrap { padding-top: 24px; padding-bottom: 24px; }
+  .layout { display: grid; grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr); gap: 22px; align-items: start; }
+  .sticky { position: sticky; top: 76px; }
+  .facts { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 10px; margin: 18px 0 6px; }
   .fact { background: var(--soft); border-radius: 10px; padding: 10px 12px; }
   .fact .k { font-size: 12px; color: var(--muted); } .fact .v { font-weight: 600; font-size: 14px; }
-  .share { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 14px; }
-  .steps { display: flex; gap: 6px; margin: 4px 0 18px; }
-  .steps span { flex: 1; height: 5px; border-radius: 4px; background: var(--line); }
+  .sub { font-size: 16px; margin: 24px 0 8px; }
+  .share { display: flex; flex-wrap: wrap; gap: 8px; }
+  .sh { display: inline-flex; align-items: center; gap: 7px; border: 1px solid var(--line); background: var(--card); color: var(--text);
+        border-radius: 9px; padding: 7px 12px; font: inherit; font-size: 13.5px; text-decoration: none; cursor: pointer; min-height: 38px; }
+  .sh:hover { border-color: rgba(var(--brand-rgb), .45); }
+  .sh .wa { color: #25d366; } .sh .in { color: #0a66c2; } .sh .fb { color: #1877f2; }
+  /* form */
+  .steps { display: flex; gap: 6px; margin: 10px 0 6px; } .steps span { flex: 1; height: 5px; border-radius: 4px; background: var(--line); }
   .steps span.on { background: var(--brand); }
-  .stephead { font-size: 13px; color: var(--muted); margin-bottom: 10px; }
-  .js .step { display: none; } .js .step.active { display: block; }
-  .nav { display: flex; justify-content: space-between; gap: 10px; margin-top: 18px; }
-  .drop { border: 2px dashed var(--line); border-radius: 12px; padding: 22px; text-align: center; cursor: pointer; transition: .15s; }
+  .sline { display: flex; justify-content: space-between; color: var(--muted); font-size: 13px; margin-bottom: 4px; }
+  .req { color: var(--err); font-weight: 700; }
+  .grid { display: grid; grid-template-columns: 1fr 1fr; gap: 12px 14px; } .full { grid-column: 1 / -1; }
+  .f label, .f .lbl { display: block; font-size: 13.5px; font-weight: 600; margin-bottom: 6px; color: var(--text); }
+  .f input[type=text], .f input[type=email], .f input[type=tel], .f input[type=url], .f input[type=search], .f textarea {
+      width: 100%; min-height: 44px; padding: 10px 12px; border: 1px solid var(--line); border-radius: 10px;
+      font: inherit; font-size: 16px; background: var(--card); color: var(--text); }
+  .f textarea { min-height: 88px; resize: vertical; }
+  .f input:focus, .f textarea:focus { outline: none; border-color: var(--brand); box-shadow: 0 0 0 3px var(--focus); }
+  .f.bad input, .f.bad textarea, .f.bad .drop, .f.bad .tags { border-color: var(--err); background: var(--err-bg); }
+  .fe { color: var(--err); font-size: 12.5px; margin-top: 5px; min-height: 0; display: flex; gap: 5px; align-items: flex-start; }
+  .fe:empty { display: none; }
+  .hint { color: var(--muted); font-size: 12.5px; margin-top: 5px; }
+  .pills { display: flex; flex-wrap: wrap; gap: 8px; }
+  .pills label { margin: 0; font-weight: 500; }
+  .pills input { position: absolute; opacity: 0; pointer-events: none; }
+  .pills span { display: inline-flex; align-items: center; min-height: 42px; padding: 8px 16px; border: 1px solid var(--line);
+                border-radius: 10px; cursor: pointer; background: var(--card); }
+  .pills input:checked + span { border-color: var(--brand); background: rgba(var(--brand-rgb), .10); color: var(--ink); font-weight: 600; }
+  .pills input:focus-visible + span { box-shadow: 0 0 0 3px var(--focus); }
+  .tags { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; border: 1px solid var(--line); border-radius: 10px;
+          padding: 6px 8px; min-height: 44px; background: var(--card); }
+  .tags .tag { display: inline-flex; align-items: center; gap: 6px; background: var(--soft); border: 1px solid var(--line);
+               border-radius: 999px; padding: 3px 4px 3px 10px; font-size: 13px; }
+  .tags .tag button { border: 0; background: transparent; color: var(--muted); cursor: pointer; font-size: 15px; line-height: 1; padding: 2px 6px; }
+  .tags input { border: 0 !important; box-shadow: none !important; min-height: 32px !important; padding: 4px !important; flex: 1; min-width: 120px; background: transparent !important; }
+  .drop { display: block; border: 2px dashed var(--line); border-radius: 12px; padding: 20px; text-align: center; cursor: pointer; }
   .drop.over { border-color: var(--brand); background: rgba(var(--brand-rgb), .06); }
-  .drop input { display: none; } .no-js .drop input { display: block; margin: 10px auto 0; }
-  .drop .file { font-weight: 600; margin-top: 6px; word-break: break-all; }
-  .done { text-align: center; padding: 40px 24px; } .done .tick { font-size: 46px; }
-  fieldset { border: 0; padding: 0; margin: 0; } legend { font-weight: 700; font-size: 16px; margin-bottom: 12px; padding: 0; }
+  .drop svg.i { width: 28px; height: 28px; color: var(--ink); }
+  .drop .fname { font-weight: 600; margin-top: 6px; word-break: break-all; }
+  .js .drop input { position: absolute; opacity: 0; width: 1px; height: 1px; }
+  .consent { display: flex; gap: 10px; align-items: flex-start; font-weight: 500 !important; }
+  .consent input { width: 20px; height: 20px; margin-top: 1px; accent-color: var(--brand); flex: none; }
+  .summary { background: var(--err-bg); color: var(--err); border-radius: 10px; padding: 10px 12px; font-size: 14px; margin: 10px 0; display: flex; gap: 8px; }
+  .nav { display: flex; gap: 10px; margin-top: 18px; } .nav .grow { flex: 1; }
+  .js .step { display: none; } .js .step.active { display: block; }
+  .no-js .review-step, .no-js .steps, .no-js .sline, .no-js #next, .no-js #back { display: none !important; }
+  .rv { display: grid; grid-template-columns: 40% 60%; gap: 4px 10px; font-size: 14px; }
+  .rv dt { color: var(--muted); } .rv dd { margin: 0; word-break: break-word; }
+  .rvh { display: flex; justify-content: space-between; align-items: center; margin: 14px 0 6px; font-weight: 600; }
+  .rvh button { border: 0; background: none; color: var(--ink); font: inherit; font-size: 13px; cursor: pointer; text-decoration: underline; }
+  fieldset { border: 0; padding: 0; margin: 0; min-width: 0; } legend { font-weight: 700; font-size: 16px; margin-bottom: 4px; padding: 0; }
+  .done { text-align: center; padding: 44px 24px; } .done svg.i { width: 52px; height: 52px; color: #12b76a; }
+  .mbar { display: none; }
+  @media (max-width: 900px) {
+    .layout { grid-template-columns: 1fr; } .sticky { position: static; }
+    .mbar { display: flex; gap: 8px; position: fixed; left: 0; right: 0; bottom: 0; z-index: 6; padding: 10px 16px calc(10px + env(safe-area-inset-bottom));
+            background: var(--card); border-top: 1px solid var(--line); box-shadow: 0 -4px 16px rgba(16,24,40,.08); }
+    .mbar.hide { display: none; } .mbar .btn { flex: 1; }
+    body.has-bar { padding-bottom: 76px; }
+  }
+  @media (max-width: 560px) { .grid { grid-template-columns: 1fr; } .nav .btn { flex: 1; } }
 </style>
 </head>
 <body class="no-js">
 {% include "public/_topbar.html" %}
-<main class="container">
+<main class="wrap">
 {% if state == "CLOSED" %}
   <div class="card pad done">
     <h1>{% if job %}{{ job.title }}{% else %}Job not found{% endif %}</h1>
-    <p class="notice err" style="display:inline-block;">{{ reason|default:"This job is not accepting applications." }}</p>
+    <p class="muted">{{ reason|default:"This job is not accepting applications." }}</p>
     {% if careers_link %}<p><a class="btn" href="{{ careers_link }}">See other open jobs</a></p>{% endif %}
   </div>
 {% elif just_done %}
   <div class="card pad done">
-    <div class="tick">✅</div>
+    <svg class="i"><use href="#i-check"/></svg>
     <h1>Thank you, {{ name }}!</h1>
     <p>Your application was received for <strong>{{ job.title }}</strong>.</p>
     <p class="muted">Reference {{ code }} · The {{ company_name }} team will contact you.</p>
@@ -55,132 +103,312 @@
 <div class="layout">
   <article class="card pad">
     <div>{% if job.department %}<span class="chip brand">{{ job.department }}</span>{% endif %}{% if job.openings > 1 %}<span class="chip">{{ job.openings }} openings</span>{% endif %}</div>
-    <h1 style="margin-top:8px;">{{ job.title }}</h1>
-    <div class="muted">{{ company_name }}{% if job.posted_on %} · Posted {{ job.posted_on|timesince }} ago{% endif %}</div>
+    <h1 style="margin-top:10px;">{{ job.title }}</h1>
+    <div class="muted">{{ company_name }}{% if show_posted_date and job.posted_on %} · Posted {{ job.posted_on|timesince }} ago{% endif %}</div>
     <div class="facts">
       {% if job.location %}<div class="fact"><div class="k">Location</div><div class="v">{{ job.location }}</div></div>{% endif %}
       <div class="fact"><div class="k">Work mode</div><div class="v">{{ job.work_mode }}</div></div>
       <div class="fact"><div class="k">Job type</div><div class="v">{{ job.job_type }}</div></div>
-      {% if job.experience_min is not None or job.experience_max is not None %}<div class="fact"><div class="k">Experience</div><div class="v">{{ job.experience_min|default:"0" }}{% if job.experience_max is not None %}–{{ job.experience_max }}{% else %}+{% endif %} years</div></div>{% endif %}
+      {% if job.experience_min is not None or job.experience_max is not None %}<div class="fact"><div class="k">Experience</div><div class="v">{{ job.experience_min|default:"0"|floatformat:"-1" }}{% if job.experience_max is not None %}–{{ job.experience_max|floatformat:"-1" }}{% else %}+{% endif %} years</div></div>{% endif %}
       {% if job.salary_text %}<div class="fact"><div class="k">Salary</div><div class="v">{{ job.salary_text }}</div></div>{% endif %}
       {% if job.closes_on %}<div class="fact"><div class="k">Apply by</div><div class="v">{{ job.closes_on|date:"d M Y" }}</div></div>{% endif %}
     </div>
-    {% if job.description %}<h2>About the job</h2><div class="desc">{{ job.description }}</div>{% endif %}
-    {% if referrer_name %}<p class="notice ok">Referred by {{ referrer_name }}</p>{% endif %}
-    <h2>Share this job</h2>
+    {% if job.description %}<h2 class="sub">About the job</h2><div class="desc">{{ job.description }}</div>{% endif %}
+    {% if referrer_name %}<p class="chip brand" style="margin-top:14px;">Referred by {{ referrer_name }}</p>{% endif %}
+    <h2 class="sub">Share this job</h2>
     <div class="share">
-      <a class="btn ghost small" target="_blank" rel="noopener" href="https://wa.me/?text={{ job.title|urlencode }}%20at%20{{ company_name|urlencode }}%20{{ page_url|urlencode }}">WhatsApp</a>
-      <a class="btn ghost small" target="_blank" rel="noopener" href="https://www.linkedin.com/sharing/share-offsite/?url={{ page_url|urlencode }}">LinkedIn</a>
-      <a class="btn ghost small" target="_blank" rel="noopener" href="https://twitter.com/intent/tweet?text={{ job.title|urlencode }}%20at%20{{ company_name|urlencode }}&url={{ page_url|urlencode }}">X</a>
-      <a class="btn ghost small" href="mailto:?subject={{ job.title|urlencode }}%20at%20{{ company_name|urlencode }}&body={{ page_url|urlencode }}">Email</a>
-      <button class="btn ghost small" type="button" id="copy" data-url="{{ page_url }}">Copy link</button>
+      <a class="sh" target="_blank" rel="noopener" href="https://wa.me/?text={{ job.title|urlencode }}%20at%20{{ company_name|urlencode }}%20{{ page_url|urlencode }}"><svg class="i wa"><use href="#i-wa"/></svg>WhatsApp</a>
+      <a class="sh" target="_blank" rel="noopener" href="https://www.linkedin.com/sharing/share-offsite/?url={{ page_url|urlencode }}"><svg class="i in"><use href="#i-in"/></svg>LinkedIn</a>
+      <a class="sh" target="_blank" rel="noopener" href="https://twitter.com/intent/tweet?text={{ job.title|urlencode }}%20at%20{{ company_name|urlencode }}&url={{ page_url|urlencode }}"><svg class="i"><use href="#i-x"/></svg>X</a>
+      <a class="sh" target="_blank" rel="noopener" href="https://www.facebook.com/sharer/sharer.php?u={{ page_url|urlencode }}"><svg class="i fb"><use href="#i-fb"/></svg>Facebook</a>
+      <a class="sh" href="mailto:?subject={{ job.title|urlencode }}%20at%20{{ company_name|urlencode }}&body={{ page_url|urlencode }}"><svg class="i"><use href="#i-mail"/></svg>Email</a>
+      <button class="sh" type="button" id="copy" data-url="{{ page_url }}"><svg class="i"><use href="#i-link"/></svg><span>Copy link</span></button>
     </div>
   </article>
 
   <aside class="card pad sticky" id="apply">
-    <h2 style="margin-top:0;">Apply for this job</h2>
-    {% if error %}<div class="notice err">{{ error }}</div>{% endif %}
-    {% if errors %}<div class="notice err">Please correct: <ul>{% for k, v in errors.items %}<li>{{ v|join:", " }}</li>{% endfor %}</ul></div>{% endif %}
-    <div class="steps" aria-hidden="true"><span class="on"></span><span></span><span></span></div>
-    <form method="post" enctype="multipart/form-data" id="form">
+    <h2 style="margin:0;">Apply for this job</h2>
+    {% if error %}<div class="summary" role="alert"><svg class="i"><use href="#i-alert"/></svg><span>{{ error }}{% if errors %} ({{ errors|length }} field{{ errors|length|pluralize }}){% endif %}</span></div>{% endif %}
+    <div class="summary" id="jsum" role="alert" hidden><svg class="i"><use href="#i-alert"/></svg><span></span></div>
+    <div class="steps" aria-hidden="true"><span class="on"></span><span></span><span></span><span></span></div>
+    <div class="sline"><span id="stitle">Step 1 of 4 · About you</span><span><span class="req">*</span> required</span></div>
+    <form method="post" enctype="multipart/form-data" id="form" novalidate>
       {% csrf_token %}
       <div class="hp"><label>Website</label><input name="website" tabindex="-1" autocomplete="off"></div>
-      <fieldset class="step active" data-step="1">
-        <legend>About you</legend>
+
+      <fieldset class="step active" data-title="About you">
+        <legend class="sr">About you</legend>
         <div class="grid">
-          <div><label for="fn">First name *</label><input id="fn" name="first_name" required autocomplete="given-name" value="{{ values.first_name|default:'' }}"></div>
-          <div><label for="ln">Last name *</label><input id="ln" name="last_name" required autocomplete="family-name" value="{{ values.last_name|default:'' }}"></div>
-          <div class="full"><label for="em">Email *</label><input id="em" type="email" name="email" required autocomplete="email" value="{{ values.email|default:'' }}"></div>
-          <div><label for="mo">Mobile (10 digits) *</label><input id="mo" name="mobile" required inputmode="numeric" pattern="[0-9+ ]{10,14}" autocomplete="tel" value="{{ values.mobile|default:'' }}"></div>
-          <div><label for="ci">City</label><input id="ci" name="city" autocomplete="address-level2" value="{{ values.city|default:'' }}"></div>
+          <div class="f{% if errors.first_name %} bad{% endif %}"><label for="first_name">First name <span class="req">*</span></label>
+            <input type="text" id="first_name" name="first_name" data-rule="name" data-req="1" maxlength="50" autocomplete="given-name" value="{{ values.first_name|default:'' }}" aria-describedby="e-first_name">
+            <div class="fe" id="e-first_name">{{ errors.first_name.0 }}</div></div>
+          <div class="f{% if errors.last_name %} bad{% endif %}"><label for="last_name">Last name <span class="req">*</span></label>
+            <input type="text" id="last_name" name="last_name" data-rule="name" data-req="1" maxlength="50" autocomplete="family-name" value="{{ values.last_name|default:'' }}" aria-describedby="e-last_name">
+            <div class="fe" id="e-last_name">{{ errors.last_name.0 }}</div></div>
+          <div class="f full{% if errors.email %} bad{% endif %}"><label for="email">Email <span class="req">*</span></label>
+            <input type="email" id="email" name="email" data-rule="email" data-req="1" maxlength="254" autocomplete="email" inputmode="email" value="{{ values.email|default:'' }}" aria-describedby="e-email">
+            <div class="fe" id="e-email">{{ errors.email.0 }}</div></div>
+          <div class="f{% if errors.mobile %} bad{% endif %}"><label for="mobile">Mobile <span class="req">*</span></label>
+            <input type="tel" id="mobile" name="mobile" data-rule="mobile" data-req="1" maxlength="16" inputmode="tel" autocomplete="tel" placeholder="10-digit number" value="{{ values.mobile|default:'' }}" aria-describedby="e-mobile">
+            <div class="fe" id="e-mobile">{{ errors.mobile.0 }}</div></div>
+          <div class="f{% if errors.city %} bad{% endif %}"><label for="city">City</label>
+            <input type="text" id="city" name="city" data-rule="city" maxlength="100" autocomplete="address-level2" value="{{ values.city|default:'' }}" aria-describedby="e-city">
+            <div class="fe" id="e-city">{{ errors.city.0 }}</div></div>
+          <div class="f full{% if errors.linkedin_url %} bad{% endif %}"><label for="linkedin_url">LinkedIn or portfolio link</label>
+            <input type="url" id="linkedin_url" name="linkedin_url" data-rule="url" maxlength="300" inputmode="url" placeholder="linkedin.com/in/your-name" value="{{ values.linkedin_url|default:'' }}" aria-describedby="e-linkedin_url">
+            <div class="fe" id="e-linkedin_url">{{ errors.linkedin_url.0 }}</div></div>
         </div>
       </fieldset>
-      <fieldset class="step" data-step="2">
-        <legend>Experience</legend>
+
+      <fieldset class="step" data-title="Experience">
+        <legend class="sr">Experience</legend>
         <div class="grid">
-          <div><label for="ex">Total experience (years)</label><input id="ex" name="total_experience_years" inputmode="decimal" value="{{ values.total_experience_years|default:'' }}"></div>
-          <div><label for="np">Notice period (days)</label><input id="np" name="notice_period_days" inputmode="numeric" value="{{ values.notice_period_days|default:'' }}"></div>
-          <div><label for="cc">Current company</label><input id="cc" name="current_company" value="{{ values.current_company|default:'' }}"></div>
-          <div><label for="cd">Current designation</label><input id="cd" name="current_designation" value="{{ values.current_designation|default:'' }}"></div>
-          <div><label for="ctc">Current CTC (per year)</label><input id="ctc" name="current_ctc" inputmode="decimal" value="{{ values.current_ctc|default:'' }}"></div>
-          <div><label for="ectc">Expected CTC (per year)</label><input id="ectc" name="expected_ctc" inputmode="decimal" value="{{ values.expected_ctc|default:'' }}"></div>
-          <div class="full"><label for="sk">Skills</label><input id="sk" name="skills" placeholder="e.g. Excel, Tally, Python" value="{{ values.skills|default:'' }}"></div>
+          <div class="f{% if errors.total_experience_years %} bad{% endif %}"><label for="total_experience_years">Total experience (years)</label>
+            <input type="text" id="total_experience_years" name="total_experience_years" data-rule="dec1" data-max="60" inputmode="decimal" maxlength="4" placeholder="e.g. 2.5" value="{{ values.total_experience_years|default:'' }}" aria-describedby="e-total_experience_years">
+            <div class="fe" id="e-total_experience_years">{{ errors.total_experience_years.0 }}</div></div>
+          <div class="f{% if errors.notice_period_days %} bad{% endif %}"><label for="notice_period_days">Notice period (days)</label>
+            <input type="text" id="notice_period_days" name="notice_period_days" data-rule="int" data-max="365" inputmode="numeric" maxlength="3" placeholder="e.g. 30" value="{{ values.notice_period_days|default:'' }}" aria-describedby="e-notice_period_days">
+            <div class="fe" id="e-notice_period_days">{{ errors.notice_period_days.0 }}</div></div>
+          <div class="f"><label for="current_company">Current company</label>
+            <input type="text" id="current_company" name="current_company" maxlength="150" autocomplete="organization" value="{{ values.current_company|default:'' }}"></div>
+          <div class="f"><label for="current_designation">Current role</label>
+            <input type="text" id="current_designation" name="current_designation" maxlength="150" autocomplete="organization-title" value="{{ values.current_designation|default:'' }}"></div>
+          <div class="f{% if errors.current_ctc %} bad{% endif %}"><label for="current_ctc">Current CTC (per year)</label>
+            <input type="text" id="current_ctc" name="current_ctc" data-rule="money" inputmode="numeric" maxlength="14" placeholder="e.g. 600000" value="{{ values.current_ctc|default:'' }}" aria-describedby="e-current_ctc h-current_ctc">
+            <div class="hint" id="h-current_ctc"></div><div class="fe" id="e-current_ctc">{{ errors.current_ctc.0 }}</div></div>
+          <div class="f{% if errors.expected_ctc %} bad{% endif %}"><label for="expected_ctc">Expected CTC (per year)</label>
+            <input type="text" id="expected_ctc" name="expected_ctc" data-rule="money" inputmode="numeric" maxlength="14" placeholder="e.g. 800000" value="{{ values.expected_ctc|default:'' }}" aria-describedby="e-expected_ctc h-expected_ctc">
+            <div class="hint" id="h-expected_ctc"></div><div class="fe" id="e-expected_ctc">{{ errors.expected_ctc.0 }}</div></div>
+          <div class="f full{% if errors.skills %} bad{% endif %}"><label for="skills">Skills</label>
+            <input type="text" id="skills" name="skills" maxlength="1200" placeholder="e.g. Excel, Tally, Python" value="{{ values.skills|default:'' }}" aria-describedby="e-skills h-skills">
+            <div class="hint" id="h-skills">Separate with commas. Up to 20.</div><div class="fe" id="e-skills">{{ errors.skills.0 }}</div></div>
         </div>
       </fieldset>
-      <fieldset class="step" data-step="3">
-        <legend>Résumé and questions</legend>
+
+      <fieldset class="step" data-title="Resume and questions">
+        <legend class="sr">Resume and questions</legend>
         <div class="grid">
-          <div class="full">
-            <label>Résumé (PDF, DOC or DOCX, up to 5 MB){% if job.resume_required %} *{% endif %}</label>
+          <div class="f full{% if errors.resume %} bad{% endif %}"><span class="lbl">Resume{% if job.resume_required %} <span class="req">*</span>{% endif %}</span>
             <label class="drop" id="drop" for="resume">
-              <div>📄 <strong>Drop your résumé here</strong> or tap to choose</div>
-              <div class="file" id="fname"></div>
-              <input id="resume" type="file" name="resume" accept=".pdf,.doc,.docx" {% if job.resume_required %}required{% endif %}>
+              <svg class="i"><use href="#i-file"/></svg>
+              <div><strong>Choose your resume</strong> or drop it here</div>
+              <div class="hint">PDF, DOC or DOCX, up to 5 MB</div>
+              <div class="fname" id="fname"></div>
+              <input id="resume" type="file" name="resume" accept=".pdf,.doc,.docx" data-req="{% if job.resume_required %}1{% endif %}" aria-describedby="e-resume">
             </label>
-          </div>
+            <div class="fe" id="e-resume">{{ errors.resume.0 }}</div></div>
           {% for q in questions %}
-          <div class="full"><label for="q{{ q.id }}">{{ q.label }}{% if q.required %} *{% endif %}</label>
-            {% if q.type == "YESNO" %}<select id="q{{ q.id }}" name="answer_{{ q.id }}" {% if q.required %}required{% endif %}><option value="">—</option>
-              <option value="YES" {% if q.value == "YES" %}selected{% endif %}>Yes</option><option value="NO" {% if q.value == "NO" %}selected{% endif %}>No</option></select>
-            {% elif q.type == "NUMBER" %}<input id="q{{ q.id }}" type="number" step="any" name="answer_{{ q.id }}" value="{{ q.value }}" {% if q.required %}required{% endif %}>
-            {% else %}<textarea id="q{{ q.id }}" name="answer_{{ q.id }}" {% if q.required %}required{% endif %}>{{ q.value }}</textarea>{% endif %}
+          <div class="f full{% if q.error %} bad{% endif %}">
+            {% if q.type == "YESNO" or q.type == "CHOICE" %}
+              <span class="lbl" id="l-{{ q.id }}">{{ q.label }}{% if q.required %} <span class="req">*</span>{% endif %}</span>
+              <div class="pills" role="radiogroup" aria-labelledby="l-{{ q.id }}" data-group="answer_{{ q.id }}" data-req="{% if q.required %}1{% endif %}">
+                {% if q.type == "YESNO" %}
+                  <label><input type="radio" name="answer_{{ q.id }}" value="YES" {% if q.value == "YES" %}checked{% endif %}><span>Yes</span></label>
+                  <label><input type="radio" name="answer_{{ q.id }}" value="NO" {% if q.value == "NO" %}checked{% endif %}><span>No</span></label>
+                {% else %}
+                  {% for opt in q.options %}<label><input type="radio" name="answer_{{ q.id }}" value="{{ opt }}" {% if q.value == opt %}checked{% endif %}><span>{{ opt }}</span></label>{% endfor %}
+                {% endif %}
+              </div>
+            {% elif q.type == "NUMBER" %}
+              <label for="q{{ q.id }}">{{ q.label }}{% if q.required %} <span class="req">*</span>{% endif %}</label>
+              <input type="text" id="q{{ q.id }}" name="answer_{{ q.id }}" data-rule="num" inputmode="decimal" maxlength="15" {% if q.min is not None %}data-min="{{ q.min }}"{% endif %} {% if q.max is not None %}data-max="{{ q.max }}"{% endif %} data-req="{% if q.required %}1{% endif %}" value="{{ q.value }}" aria-describedby="e-answer_{{ q.id }}">
+            {% else %}
+              <label for="q{{ q.id }}">{{ q.label }}{% if q.required %} <span class="req">*</span>{% endif %}</label>
+              <textarea id="q{{ q.id }}" name="answer_{{ q.id }}" maxlength="{{ q.max_length|default:1000 }}" data-req="{% if q.required %}1{% endif %}" aria-describedby="e-answer_{{ q.id }}">{{ q.value }}</textarea>
+            {% endif %}
+            <div class="fe" id="e-answer_{{ q.id }}">{{ q.error|default:"" }}</div>
           </div>
           {% endfor %}
-          <div class="full"><label for="cn">Cover note</label><textarea id="cn" name="cover_note" placeholder="Anything you would like us to know">{{ values.cover_note|default:'' }}</textarea></div>
+          <div class="f full"><label for="cover_note">Cover note</label>
+            <textarea id="cover_note" name="cover_note" maxlength="3000" placeholder="Anything you would like us to know">{{ values.cover_note|default:'' }}</textarea></div>
+          <div class="f full{% if errors.consent %} bad{% endif %}">
+            <label class="consent"><input type="checkbox" name="consent" value="1" data-req="1" {% if values.consent %}checked{% endif %} aria-describedby="e-consent">
+              <span>I agree that {{ company_name }} may use my details to consider me for jobs. <span class="req">*</span></span></label>
+            <div class="fe" id="e-consent">{{ errors.consent.0 }}</div></div>
         </div>
       </fieldset>
+
+      <fieldset class="step review-step" data-title="Review">
+        <legend class="sr">Review</legend>
+        <p class="muted" style="margin:6px 0 0;">Check your details, then send.</p>
+        <div id="review"></div>
+      </fieldset>
+
       <div class="nav">
         <button class="btn ghost" type="button" id="back" hidden>Back</button>
-        <button class="btn" type="button" id="next" hidden>Next</button>
-        <button class="btn" type="submit" id="submit" style="margin-left:auto;">Submit application</button>
+        <span class="grow"></span>
+        <button class="btn" type="button" id="next">Next</button>
+        <button class="btn" type="submit" id="submit">Submit application</button>
       </div>
-      <p class="muted" style="margin-top:12px;">Your details are shared only with {{ company_name }} for hiring.</p>
+      <p class="muted" style="margin:12px 0 0;">Your details are shared only with {{ company_name }} for hiring.</p>
     </form>
   </aside>
 </div>
+<div class="mbar" id="mbar">
+  <button class="btn ghost" type="button" id="mshare" aria-label="Share this job" style="flex:none;"><svg class="i"><use href="#i-share"/></svg></button>
+  <a class="btn" href="#apply" id="mapply">Apply now</a>
+</div>
 <script>
 (function () {
-  document.body.classList.remove("no-js");
-  var form = document.getElementById("form"); form.classList.add("js"); form.noValidate = true;
+  "use strict";
+  document.body.classList.remove("no-js"); document.body.classList.add("js");
+  var form = document.getElementById("form"); form.classList.add("js");
   var steps = [].slice.call(form.querySelectorAll(".step")), bars = [].slice.call(document.querySelectorAll(".steps span"));
   var back = document.getElementById("back"), next = document.getElementById("next"), submit = document.getElementById("submit");
-  var cur = 0;
+  var stitle = document.getElementById("stitle"), jsum = document.getElementById("jsum"), cur = 0;
+  var MSG = {
+    name: "Letters only (2 to 50).", email: "Enter a valid email, e.g. name@mail.com.",
+    mobile: "Enter a 10-digit mobile number starting 6-9.", city: "City: letters only.",
+    url: "Enter a link like linkedin.com/in/your-name.", int: "Whole days from 0 to 365.",
+    dec1: "Years from 0 to 60, e.g. 2 or 2.5.", money: "Numbers only, e.g. 600000.", num: "Numbers only."
+  };
+  var RX = {
+    name: /^[^\W\d_](?:[^\W\d_]|[ .'-])*$/u, city: /^[^\W\d_](?:[^\W\d_]|[ .'()-])*$/u,
+    email: /^[^@\s]+@[^@\s]+\.[a-z]{2,}$/i, url: /^(https?:\/\/)?([a-z0-9-]+\.)+[a-z]{2,}(:\d+)?(\/\S*)?$/i
+  };
+  function label(el) {
+    var f = el.closest(".f"), l = f && f.querySelector("label, .lbl");
+    return l ? l.textContent.replace("*", "").trim() : "This field";
+  }
+  function mobileDigits(v) {
+    var d = v.replace(/\D/g, "");
+    if (d.length === 12 && d.indexOf("91") === 0) d = d.slice(2); else if (d.length === 11 && d[0] === "0") d = d.slice(1);
+    return d;
+  }
+  function lpa(v) {
+    var n = Number(v.replace(/,/g, "")); if (!v || isNaN(n) || n <= 0) return "";
+    var l = n / 100000; return (l >= 1 ? (Math.round(l * 100) / 100) + " LPA" : n.toLocaleString("en-IN") + " per year");
+  }
+  // typing filters: numbers never take letters or minus
+  form.addEventListener("input", function (e) {
+    var el = e.target, r = el.dataset && el.dataset.rule, v = el.value;
+    if (r === "int") el.value = v.replace(/\D/g, "");
+    else if (r === "money") { var d = v.replace(/\D/g, ""); el.value = d ? Number(d).toLocaleString("en-IN") : ""; }
+    else if (r === "dec1" || r === "num") {
+      v = v.replace(/[^\d.]/g, ""); var p = v.split("."); if (p.length > 2) v = p[0] + "." + p.slice(1).join("");
+      if (r === "dec1" && p.length > 1) v = p[0] + "." + (p[1] || "").slice(0, 1); el.value = v;
+    } else if (r === "mobile") el.value = v.replace(/[^\d+\s()-]/g, "");
+    if (r === "money") { var h = document.getElementById("h-" + el.id); if (h) h.textContent = lpa(el.value); }
+    if (el.closest(".f") && el.closest(".f").classList.contains("bad")) check(el);
+  });
+  function setErr(el, msg) {
+    var f = el.closest(".f"), name = el.name || (el.dataset && el.dataset.group), box = document.getElementById("e-" + name);
+    if (f) f.classList.toggle("bad", !!msg);
+    if (box) box.textContent = msg || "";
+    if (el.setAttribute && el.tagName !== "DIV") el.setAttribute("aria-invalid", msg ? "true" : "false");
+    return !msg;
+  }
+  function check(el) {
+    if (el.dataset && el.dataset.group) {                   // radio group
+      var on = form.querySelector('input[name="' + el.dataset.group + '"]:checked');
+      return setErr(el, el.dataset.req === "1" && !on ? "Please choose an option." : "");
+    }
+    var v = (el.type === "checkbox") ? (el.checked ? "1" : "") : (el.type === "file" ? (el.files && el.files.length ? "x" : "") : el.value.trim());
+    var r = el.dataset.rule, req = el.dataset.req === "1";
+    if (!v) {
+      if (!req) return setErr(el, "");
+      if (el.type === "checkbox") return setErr(el, "Please agree so we can use your details for hiring.");
+      if (el.type === "file") return setErr(el, "Please attach your resume.");
+      return setErr(el, label(el) + " is required.");
+    }
+    if (el.type === "file") {
+      var f = el.files[0];
+      if (f.size > 5 * 1024 * 1024) return setErr(el, "The resume is over 5 MB.");
+      if (!/\.(pdf|docx?)$/i.test(f.name)) return setErr(el, "Upload a PDF, DOC or DOCX file.");
+      return setErr(el, "");
+    }
+    if (r === "name") return setErr(el, (v.length < 2 || !RX.name.test(v)) ? label(el) + ": letters only (2 to 50)." : "");
+    if (r === "city") return setErr(el, RX.city.test(v) ? "" : MSG.city);
+    if (r === "email") return setErr(el, RX.email.test(v) ? "" : MSG.email);
+    if (r === "url") return setErr(el, RX.url.test(v) ? "" : MSG.url);
+    if (r === "mobile") return setErr(el, /^[6-9]\d{9}$/.test(mobileDigits(v)) ? "" : MSG.mobile);
+    if (r === "int" || r === "dec1" || r === "money" || r === "num") {
+      var n = Number(v.replace(/,/g, "")), max = el.dataset.max !== undefined ? Number(el.dataset.max) : null,
+          min = el.dataset.min !== undefined ? Number(el.dataset.min) : 0;
+      if (isNaN(n)) return setErr(el, MSG[r]);
+      if (r === "num" && (n < min || (max !== null && n > max))) return setErr(el, "Between " + min + " and " + max + ".");
+      if (max !== null && n > max) return setErr(el, MSG[r]);
+      return setErr(el, "");
+    }
+    return setErr(el, "");
+  }
+  function fields(i) { return [].slice.call(steps[i].querySelectorAll("input:not([type=radio]):not([type=hidden]):not([name=website]),textarea,[data-group]")); }
+  form.addEventListener("focusout", function (e) { if (e.target.matches("input,textarea") && e.target.type !== "radio" && e.target.value) check(e.target); });
+  form.addEventListener("change", function (e) {
+    if (e.target.type === "radio") check(form.querySelector('[data-group="' + e.target.name + '"]'));
+    if (e.target.type === "checkbox") check(e.target);
+  });
+  function validStep(i) {
+    var bad = fields(i).filter(function (el) { return !check(el); });
+    if (bad.length) {
+      jsum.hidden = false; jsum.querySelector("span").textContent = bad.length === 1 ? "1 field needs attention." : bad.length + " fields need attention.";
+      var t = bad[0].dataset && bad[0].dataset.group ? bad[0].querySelector("input") : bad[0];
+      if (t && t.focus) t.focus({ preventScroll: true });
+      bad[0].closest(".f").scrollIntoView({ behavior: "smooth", block: "center" });
+      return false;
+    }
+    jsum.hidden = true; return true;
+  }
   function show(i) {
     cur = i; steps.forEach(function (s, n) { s.classList.toggle("active", n === i); });
     bars.forEach(function (b, n) { b.classList.toggle("on", n <= i); });
+    stitle.textContent = "Step " + (i + 1) + " of " + steps.length + " · " + steps[i].dataset.title;
     back.hidden = i === 0; next.hidden = i === steps.length - 1; submit.hidden = i !== steps.length - 1;
+    if (i === steps.length - 1) buildReview();
   }
-  function valid(i) {
-    var bad = [].slice.call(steps[i].querySelectorAll("input,select,textarea")).filter(function (f) { return !f.checkValidity(); });
-    if (bad.length) { bad[0].reportValidity(); return false; } return true;
+  function esc(s) { var d = document.createElement("div"); d.textContent = s; return d.innerHTML; }
+  function buildReview() {
+    var out = "";
+    steps.slice(0, -1).forEach(function (s, n) {
+      var rows = "";
+      s.querySelectorAll(".f").forEach(function (f) {
+        var lab = f.querySelector("label, .lbl"), v = "";
+        var radio = f.querySelector("input[type=radio]:checked"), file = f.querySelector("input[type=file]"),
+            box = f.querySelector("input[type=text],input[type=email],input[type=tel],input[type=url],textarea"), cb = f.querySelector("input[type=checkbox]");
+        if (radio) v = radio.parentNode.textContent.trim();
+        else if (file) v = file.files && file.files.length ? file.files[0].name : "";
+        else if (cb) return;
+        else if (box) v = box.value.trim();
+        if (v && lab) rows += "<dt>" + esc(lab.textContent.replace("*", "").trim()) + "</dt><dd>" + esc(v) + "</dd>";
+      });
+      out += '<div class="rvh"><span>' + esc(s.dataset.title) + '</span><button type="button" data-go="' + n + '">Edit</button></div>' +
+             (rows ? '<dl class="rv">' + rows + "</dl>" : '<p class="muted">Nothing filled.</p>');
+    });
+    document.getElementById("review").innerHTML = out;
   }
-  next.addEventListener("click", function () { if (valid(cur)) show(cur + 1); });
-  back.addEventListener("click", function () { show(cur - 1); });
+  document.getElementById("review").addEventListener("click", function (e) { var g = e.target.dataset && e.target.dataset.go; if (g !== undefined) show(Number(g)); });
+  next.addEventListener("click", function () { if (validStep(cur)) { show(cur + 1); document.getElementById("apply").scrollIntoView({ behavior: "smooth", block: "start" }); } });
+  back.addEventListener("click", function () { jsum.hidden = true; show(cur - 1); });
   form.addEventListener("submit", function (e) {
-    for (var i = 0; i < steps.length; i++) { if (!valid(i)) { show(i); valid(i); e.preventDefault(); return; } }
+    for (var i = 0; i < steps.length - 1; i++) { if (!validStep(i)) { e.preventDefault(); show(i); validStep(i); return; } }
+    ["current_ctc", "expected_ctc"].forEach(function (k) { var el = document.getElementById(k); el.value = el.value.replace(/,/g, ""); });
     submit.disabled = true; submit.textContent = "Sending…";
   });
-  show(0);
+  // server errors: open the first step that has one
+  var first = 0;
+  for (var s = 0; s < steps.length - 1; s++) { if (steps[s].querySelector(".f.bad")) { first = s; break; } }
+  show(first);
+  ["current_ctc", "expected_ctc"].forEach(function (k) { var el = document.getElementById(k), h = document.getElementById("h-" + k); if (el && h) h.textContent = lpa(el.value); });
+  // resume picker
   var drop = document.getElementById("drop"), input = document.getElementById("resume"), fname = document.getElementById("fname");
-  function pick(files) {
-    if (!files || !files.length) return;
-    var f = files[0];
-    if (f.size > 5 * 1024 * 1024) { fname.textContent = "This file is over 5 MB."; input.value = ""; return; }
-    if (!/\.(pdf|docx?|PDF|DOCX?)$/.test(f.name)) { fname.textContent = "Use a PDF, DOC or DOCX file."; input.value = ""; return; }
-    fname.textContent = f.name + " (" + Math.round(f.size / 1024) + " KB)";
-  }
-  input.addEventListener("change", function () { pick(input.files); });
+  function picked() { fname.textContent = input.files && input.files.length ? input.files[0].name + " (" + Math.round(input.files[0].size / 1024) + " KB)" : ""; check(input); }
+  input.addEventListener("change", picked);
   ["dragenter", "dragover"].forEach(function (ev) { drop.addEventListener(ev, function (e) { e.preventDefault(); drop.classList.add("over"); }); });
   ["dragleave", "drop"].forEach(function (ev) { drop.addEventListener(ev, function (e) { e.preventDefault(); drop.classList.remove("over"); }); });
-  drop.addEventListener("drop", function (e) {
-    if (e.dataTransfer && e.dataTransfer.files.length) { try { input.files = e.dataTransfer.files; } catch (x) {} pick(e.dataTransfer.files); }
-  });
-  var copy = document.getElementById("copy");
-  copy.addEventListener("click", function () {
-    var url = copy.dataset.url || location.href;
+  drop.addEventListener("drop", function (e) { if (e.dataTransfer && e.dataTransfer.files.length) { try { input.files = e.dataTransfer.files; } catch (x) {} picked(); } });
+  // share
+  function share(btn) {
+    var url = (document.getElementById("copy").dataset.url) || location.href;
     if (navigator.share) { navigator.share({ title: document.title, url: url }).catch(function () {}); return; }
-    if (navigator.clipboard) navigator.clipboard.writeText(url).then(function () { copy.textContent = "Copied"; });
-  });
+    if (navigator.clipboard) navigator.clipboard.writeText(url).then(function () { var s = btn.querySelector("span"); if (s) { s.textContent = "Copied"; setTimeout(function () { s.textContent = "Copy link"; }, 1800); } });
+  }
+  document.getElementById("copy").addEventListener("click", function () { share(this); });
+  document.getElementById("mshare").addEventListener("click", function () { share(this); });
+  // mobile bar: hidden while the form is on screen
+  var bar = document.getElementById("mbar"); document.body.classList.add("has-bar");
+  if ("IntersectionObserver" in window) {
+    new IntersectionObserver(function (en) { bar.classList.toggle("hide", en[0].isIntersecting); }, { threshold: 0.05 }).observe(document.getElementById("apply"));
+  }
 })();
 </script>
 {% endif %}
