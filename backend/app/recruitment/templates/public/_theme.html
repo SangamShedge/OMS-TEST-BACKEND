@@ -31,6 +31,8 @@
   .topbar .wrap { display: flex; align-items: center; gap: 12px; min-height: 60px; }
   .logo img { display: block; max-height: 36px; max-width: 150px; }
   .logo.badge { background: #fff; border: 1px solid #e4e7ec; border-radius: 10px; padding: 4px 6px; }
+  /* batch 66b: Follow device + dark logo -> the dark logo shows without the white badge in dark mode */
+  {% if theme_mode == "AUTO" %}@media (prefers-color-scheme: dark) { .logo.badge.has-dark { background: transparent; border-color: transparent; padding: 0; } }{% endif %}
   .cname { font-weight: 600; font-size: 16px; color: var(--text); text-decoration: none; min-width: 0;
            overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .topbar .btn { white-space: nowrap; flex: none; }

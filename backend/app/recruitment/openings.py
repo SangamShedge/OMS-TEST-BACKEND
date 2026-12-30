@@ -92,7 +92,53 @@ def resume_type_ok(upload):
     if name.endswith(".doc"):
         return head.startswith(b"\xd0\xcf\x11\xe0\xa1\xb1\x1a\xe1")
     return False
-RESERVED_SLUGS = {"settings", "public", "list", "my"}
+RESERVED_SLUGS = {"settings", "public", "list", "my",
+                  # batch 66b: system words never used as a careers address
+                  "admin", "api", "jobs", "job", "careers", "career", "login", "logout", "static", "media", "www",
+                  "help", "support", "preview", "apply", "slug-check", "recruitment", "superadmin", "console"}
+SLUG_RE = re.compile(r"^[a-z0-9][a-z0-9-]{2,58}$")
+
+
+def _slug_clean(text):
+    s = re.sub(r"[^a-z0-9-]+", "-", str(text or "").strip().lower())
+    s = re.sub(r"-{2,}", "-", s).strip("-")
+    return s[:52]
+
+
+def _slug_free(slug, org):
+    return SLUG_RE.match(slug) and slug not in RESERVED_SLUGS and not CareersPage.objects.filter(
+        slug=slug).exclude(organization=org).exists()
+
+
+def slug_check(org, value):
+    """Batch 66b: can this company use this careers address? -> {slug, available, reason, suggestion}.
+    reason TAKEN | RESERVED | BAD_FORMAT; suggestion is always free and valid. Same rules as careers/settings/."""
+    slug = str(value or "").strip().lower()
+    if SLUG_RE.match(slug) and slug not in RESERVED_SLUGS:
+        if not CareersPage.objects.filter(slug=slug).exclude(organization=org).exists():
+            return {"slug": slug, "available": True, "reason": None, "suggestion": None}
+        reason = "TAKEN"
+    elif SLUG_RE.match(slug):
+        reason = "RESERVED"
+    else:
+        reason = "BAD_FORMAT"
+    base = _slug_clean(slug)[:52] if reason != "BAD_FORMAT" else _slug_clean(slug)
+    if len(base) < 3:
+        base = _slug_clean(slugify(getattr(org, "organization_name", "") or "")) or "company"
+    candidates = []
+    if reason == "RESERVED":
+        candidates.append(f"{base}-careers")
+    elif reason == "BAD_FORMAT":
+        candidates.append(base)
+    candidates += [f"{base}-{n}" for n in range(2, 100)]
+    suggestion = next((c for c in candidates if _slug_free(c, org)), None)
+    if suggestion is None:
+        while True:
+            c = f"{base[:45]}-{secrets.token_hex(3)}"
+            if _slug_free(c, org):
+                suggestion = c
+                break
+    return {"slug": slug, "available": False, "reason": reason, "suggestion": suggestion}
 
 
 class OpeningError(Exception):

@@ -4,7 +4,7 @@
   {% if theme_mode == "DARK" and dark_logo_data %}
     <span class="logo"><img src="data:{{ dark_logo_mime }};base64,{{ dark_logo_data }}" alt="{{ company_name }}"></span>
   {% elif logo_data %}
-    <span class="logo{% if logo_on_badge %} badge{% endif %}">
+    <span class="logo{% if logo_on_badge %} badge{% endif %}{% if theme_mode == "AUTO" and dark_logo_data %} has-dark{% endif %}">
       {% if theme_mode == "AUTO" and dark_logo_data %}<picture><source media="(prefers-color-scheme: dark)" srcset="data:{{ dark_logo_mime }};base64,{{ dark_logo_data }}">{% endif %}
       <img src="data:{{ logo_mime }};base64,{{ logo_data }}" alt="{{ company_name }}">
       {% if theme_mode == "AUTO" and dark_logo_data %}</picture>{% endif %}

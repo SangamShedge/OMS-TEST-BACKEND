@@ -119,3 +119,8 @@ BATCH 66
   line), contact email, website, LinkedIn, Instagram, switches (filters, posted date), "Preview" button opens
   preview_link in a new tab. Job opening form: question type Choice with options; Number min / max; Text max length.
   Applicant form: LinkedIn / portfolio link field (optional).
+
+BATCH 66b
+  Careers settings, address field: call careers/slug-check/ as the admin types (debounce ~400 ms). Show a green tick
+  when available; when not, show the reason ("Used by another company" / "This word can't be used" / "3 to 60
+  lowercase letters, numbers and dashes") and a "Use <suggestion>" button that fills the field.

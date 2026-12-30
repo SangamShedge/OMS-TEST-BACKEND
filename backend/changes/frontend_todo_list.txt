@@ -729,12 +729,12 @@ BATCH 66 — FRONTEND CHANGES (careers page + job page redesign, careers setting
     The public careers / job pages are server pages: their new look needs no app work.
     ONE behaviour change for anyone calling recruitment/public/apply/ from their own website or app: consent=1 is now
     required, and every field is validated more strictly (see admin website section).
-    
+
     ================================================================================
     1. EMPLOYEE APP (#E)
     ================================================================================
     - No change. Referral links open the new careers / job pages.
-    
+
     ================================================================================
     2. ADMIN WEBSITE (#A)
     ================================================================================
@@ -757,6 +757,38 @@ BATCH 66 — FRONTEND CHANGES (careers page + job page redesign, careers setting
     - NEW imports/undo/ {job_id}: show "Undo" on a finished (DONE) expense import; the answer lists skipped rows.
     Own website / app calling recruitment/public/apply/: send consent=1; mobile must be an Indian mobile; numbers digits
     only; resume must be a real PDF / DOC / DOCX.
+
+    ================================================================================
+    3. SUPER ADMIN (#SU)
+    ================================================================================
+    - No change.
+
+    ================================================================================
+    4. PUBLIC / KIOSK (#PUB / #KIOSK)
+    ================================================================================
+    - Careers page and job page redesigned (server pages): Light theme by default, logo on a white badge or a dark
+      logo, header style, headline, About us, Why join us, footer links, "Visit website" / "All jobs", share icons,
+      3-step application form + review, inline errors, digits-only number boxes, consent, sticky "Apply now" on phones.
+    - Offer letter and joining-details pages follow the company's theme (Light by default).
+
+
+BATCH 66b — FRONTEND CHANGES (careers address check, dark logo fix)
+
+    ================================================================================
+    1. EMPLOYEE APP (#E)
+    ================================================================================
+    - No change.
+    
+    ================================================================================
+    2. ADMIN WEBSITE (#A)
+    ================================================================================
+    - Careers settings, address (slug) field: NEW recruitment/careers/slug-check/ {slug}
+      (perm applicant.view or applicant.update) -> data {slug, available, reason, suggestion}.
+      reason: null (free, or your own current address) | TAKEN | RESERVED | BAD_FORMAT.
+      Call it while typing (debounce ~400 ms). available true -> green tick. Otherwise show the message from the
+      response and a "Use <suggestion>" button that puts the suggestion in the field. Saving is unchanged
+      (careers/settings/ {slug}).
+    - More system words are refused as an address (admin, api, jobs, careers, login, ...): the check and the save agree.
     
     ================================================================================
     3. SUPER ADMIN (#SU)
@@ -766,7 +798,5 @@ BATCH 66 — FRONTEND CHANGES (careers page + job page redesign, careers setting
     ================================================================================
     4. PUBLIC / KIOSK (#PUB / #KIOSK)
     ================================================================================
-    - Careers page and job page redesigned (server pages): Light theme by default, logo on a white badge or a dark
-      logo, header style, headline, About us, Why join us, footer links, "Visit website" / "All jobs", share icons,
-      3-step application form + review, inline errors, digits-only number boxes, consent, sticky "Apply now" on phones.
-    - Offer letter and joining-details pages follow the company's theme (Light by default).
+    - Careers / job pages with theme "Follow device" and a dark-background logo: in dark mode the dark logo shows
+      without the white badge (server pages, no app work).

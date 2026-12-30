@@ -1679,3 +1679,21 @@ class RecruitmentSettingsAPIView(ApplicantBaseAPIView):
                          object_type="RecruitmentSettings", object_id=st.id, description="Recruitment settings saved.")
         return self.ok("Recruitment settings.", {"always_email_rejected": st.always_email_rejected,
                                                  "updated_at": st.updated_at})
+
+
+
+class CareersSlugCheckAPIView(ApplicantBaseAPIView):
+    """#A batch 66b {slug} -> {slug, available, reason TAKEN | RESERVED | BAD_FORMAT | null, suggestion}.
+    perm applicant.view or applicant.update. Changes nothing (save with careers/settings/)."""
+
+    def post(self, request):
+        organization, err = get_user_organization(request)
+        if err:
+            return err
+        if not has_any_perm(request, organization, ("applicant.view", "applicant.update")):
+            return self.fail("You do not have permission.", http_status=403)
+        out = _op.slug_check(organization, request.data.get("slug"))
+        msg = {None: "This address is free.", "TAKEN": "This address is used by another company.",
+               "RESERVED": "This word can't be used as an address.",
+               "BAD_FORMAT": "Use 3 to 60 lowercase letters, numbers and dashes."}[out["reason"]]
+        return self.ok(msg, out)

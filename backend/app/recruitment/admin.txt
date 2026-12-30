@@ -390,3 +390,12 @@ BATCH 66
   checked) max 5 MB, question answers by type. Errors come per field.
   Applicant NEW linkedin_url (also on applicant/create and update; https:// added) and consent_at (public form only).
   Spelling: "Resume" everywhere.
+
+BATCH 66b
+  careers/slug-check/ (perm applicant.view | applicant.update) {slug} -> {slug (trimmed, lowercase), available,
+  reason TAKEN | RESERVED | BAD_FORMAT | null, suggestion}. The company's own current address counts as available.
+  Suggestions are always free and valid: TAKEN -> <slug>-2, -3 ...; RESERVED -> <word>-careers; BAD_FORMAT -> cleaned
+  text (or from the company name). Same rules as careers/settings/ save; changes nothing.
+  More system words can't be used as addresses: admin, api, jobs, job, careers, career, login, logout, static, media,
+  www, help, support, preview, apply, slug-check, recruitment, superadmin, console (existing addresses unchanged).
+  Follow device + dark-background logo: in dark mode the dark logo shows without the white badge.

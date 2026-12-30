@@ -23,7 +23,7 @@ from .views import (
 # ---------------------------------------------------------------------------
 from .views import (  # batch 60
     JobOpeningListAPIView, JobOpeningDetailAPIView, JobOpeningSaveAPIView, JobOpeningStatusAPIView,
-    JobOpeningLinkAPIView, CareersPageSettingsAPIView, MyReferralLinkAPIView, CareersPublicView, JobApplyPublicView,
+    JobOpeningLinkAPIView, CareersPageSettingsAPIView, CareersSlugCheckAPIView, MyReferralLinkAPIView, CareersPublicView, JobApplyPublicView,
     PublicCareersAPIView, PublicJobAPIView, PublicApplyAPIView,
 )
 from .views import (  # batch 62
@@ -71,6 +71,7 @@ urlpatterns = [
     path("openings/save/", JobOpeningSaveAPIView.as_view(), name="opening-save"),  #A  perm: applicant.update  create / update {opening_id?}
     path("openings/status/", JobOpeningStatusAPIView.as_view(), name="opening-status"),  #A  perm: applicant.update  {opening_id, status DRAFT|OPEN|CLOSED}
     path("openings/link/", JobOpeningLinkAPIView.as_view(), name="opening-link"),  #A  perm: applicant.update  {opening_id, regenerate?, link_enabled?}
+    path("careers/slug-check/", CareersSlugCheckAPIView.as_view(), name="careers-slug-check"),  #A  batch 66b perm: applicant.view, applicant.update (any) {slug} -> {slug, available, reason, suggestion}
     path("careers/settings/", CareersPageSettingsAPIView.as_view(), name="careers-settings"),  #A  read: applicant.view; change: applicant.update {enabled?, intro?, slug?, batch 66: theme_mode, header_style, logo_on_badge, headline, perks, contact_email, website_url, linkedin_url, instagram_url, show_filters, show_posted_date, dark_logo (file), remove_dark_logo}
     path("referrals/my-link/", MyReferralLinkAPIView.as_view(), name="referrals-my-link"),  #E  my referral code + links
     path("careers/<str:slug>/", CareersPublicView.as_view(), name="careers-public"),  #PUB  GET careers page (HTML)
