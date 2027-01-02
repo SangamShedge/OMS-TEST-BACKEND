@@ -383,7 +383,7 @@ def run():
         real = __import__("importlib").import_module
 
         def broken(name, *a, **k):
-            if name.endswith("dlib_service"):
+            if name.endswith(("dlib_service", "dlib_engine")):     # batch 68: face/dlib_engine.py
                 raise ImportError("no dlib")
             return real(name, *a, **k)
         with mock.patch.object(fsw, "_engine", None), mock.patch.object(fsw, "_engine_name", None), \
