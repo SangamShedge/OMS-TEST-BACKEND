@@ -1,6 +1,7 @@
 from django.urls import path
 
 from .views import (
+    SuMaintenanceEndAPIView, SuMaintenanceListAPIView, SuMaintenanceSaveAPIView, SystemStatusAPIView,  # batch 68
     # Plans and access
     MyAccessAPIView, MyPlanAPIView, PlanChangeRequestAPIView, PlanCompareAPIView, PlanHistoryAPIView,
     SuAssignPlanAPIView, SuCompanyDetailAPIView, SuCompanyListAPIView, SuDashboardAPIView, SuExtendTrialAPIView,
@@ -49,6 +50,9 @@ urlpatterns = [
     # super admin
     path("su/dashboard/", SuDashboardAPIView.as_view()),                     #SU counts by status / plan, trials ending, over limits
     path("su/settings/", SuSettingsAPIView.as_view()),                       #SU get / save default plan, trial, grace, reminders, signup_mode
+    path("su/maintenance/list/", SuMaintenanceListAPIView.as_view()),        #SU batch 68 {state?}
+    path("su/maintenance/save/", SuMaintenanceSaveAPIView.as_view()),        #SU batch 68 {notice_id?, title, message?, modules, apps?, organization_ids?, starts_at?, ends_at?, banner_hours_before?}
+    path("su/maintenance/end/", SuMaintenanceEndAPIView.as_view()),          #SU batch 68 {notice_id}
     path("su/modules/", SuModulesAPIView.as_view()),                         #SU module catalogue
     path("su/plans/list/", SuPlanListAPIView.as_view()),                     #SU {include_inactive?}
     path("su/plans/save/", SuPlanSaveAPIView.as_view()),                     #SU create / update {plan_id?, code, name, modules, limits, prices}
@@ -101,6 +105,7 @@ urlpatterns = [
 
     # ---------------------------------------------------------------- Sign-up and legal
     path("public/plans/", PublicPlansAPIView.as_view()),                     #PUB pricing page + signup_mode, signup_open, request_open
+    path("system-status/", SystemStatusAPIView.as_view()),                  #PUB batch 68 (token optional) {app?} maintenance now + upcoming
     path("public/legal/", PublicLegalAPIView.as_view()),                     #PUB {kind?} current Terms / Privacy
     path("signup/start/", SignupStartAPIView.as_view()),                     #PUB signup_mode OPEN {organization_name, first_name, last_name?, email, mobile, password, accept_terms}
     path("signup/resend/", SignupResendAPIView.as_view()),                   #PUB {signup_token}

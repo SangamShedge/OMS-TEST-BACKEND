@@ -65,7 +65,7 @@ from .services import (
     bulk_mark_absent,
     calculate_attendance,
 )
-from .face_recognition_service import (
+from .face.service import (
     FaceVerificationError,
     verify_employee_face,
 )
@@ -2432,6 +2432,10 @@ class AttendanceDeviceDeactivateAPIView(AttendanceDeviceBaseAPIView):
         device, error_response = self.get_device(request, organization, active_only=True)
         if error_response:
             return error_response
+        wipe = str(request.data.get("wipe", "")).lower() in ("true", "1", "yes")      # batch 68: block and wipe
+        if wipe:
+            device.wipe_token_hash = device.token_hash
+            device.wipe_requested_at, device.wiped_at = timezone.now(), None
         device.is_active = False
         device.token_hash = None
         device.token_issued_at = None
@@ -2439,9 +2443,11 @@ class AttendanceDeviceDeactivateAPIView(AttendanceDeviceBaseAPIView):
         device.save()
         self.audit(
             request=request, action="DELETE", module="ATTENDANCE", object_type="AttendanceDevice",
-            object_id=device.id, description=f"Attendance device {device.device_code} deactivated.",
+            object_id=device.id, description=f"Attendance device {device.device_code} deactivated"
+                                             + (" (block and wipe)." if wipe else "."),
         )
-        return self.success("Device deactivated.")
+        return self.success("Device blocked. It deletes its data on its next contact." if wipe
+                            else "Device deactivated.")
 
 
 # =========================================================
@@ -2472,10 +2478,23 @@ class KioskBaseAPIView(APIView):
             .select_related("organization", "branch").first()
         )
         if device is None:
+            # Batch 68: a blocked device (block and wipe) learns it must delete its data.
+            hit = AttendanceDevice.objects.filter(wipe_token_hash=hash_device_token(token.strip())).first()
+            if hit is not None:
+                if request.data.get("wiped") in (True, "true", "1") and not hit.wiped_at:
+                    AttendanceDevice.objects.filter(pk=hit.pk).update(wiped_at=timezone.now())
+                return None, Response({"status": False, "message": "This kiosk was blocked. Its data must be deleted.",
+                                       "data": {"reason": "DEVICE_BLOCKED", "wipe": True}},
+                                      status=status.HTTP_401_UNAUTHORIZED)
             return None, self.fail("Device session ended. Log in again.", status.HTTP_401_UNAUTHORIZED)
         if not device.is_active or not getattr(device.organization, "is_active", True):
             return None, self.fail("Device is inactive.", status.HTTP_401_UNAUTHORIZED)
         return device, None
+
+    def service_down(self, service="face", message="Face check is not available right now. Try again shortly."):
+        """Batch 68: one shape for 'this feature is down' (the app may switch to offline mode)."""
+        return Response({"status": False, "message": message, "data": {"reason": "SERVICE_DOWN", "service": service}},
+                        status=status.HTTP_503_SERVICE_UNAVAILABLE)
 
 
 # =========================================================
@@ -2587,7 +2606,7 @@ class KioskPunchAPIView(KioskBaseAPIView):
             if getattr(st, "kiosk_liveness_required", True) and not data.get("liveness_passed"):
                 return self.fail("Blink or turn your head when the kiosk asks, then try again.",
                                  errors={"reason": ["LIVENESS_REQUIRED"]})
-            from . import face_identify as _fi
+            from .face import identify as _fi
             branch_id = device.branch_id if getattr(st, "kiosk_match_scope", "BRANCH") == "BRANCH" else None
             try:
                 emp_id, score, second = _fi.identify(
@@ -2595,10 +2614,12 @@ class KioskPunchAPIView(KioskBaseAPIView):
                     threshold=float(st.kiosk_identify_threshold) / 100.0,
                     margin=float(st.kiosk_identify_margin) / 100.0)
             except _fi.NoMatch as exc:
+                if exc.reason == "SERVICE_DOWN":                       # batch 68
+                    return self.service_down()
                 return Response({"status": False, "message": exc.message,
                                  "errors": {"reason": [exc.reason]},
                                  "data": {"code_fallback": bool(getattr(st, "kiosk_code_fallback", True)),
-                                          "config_version": kiosk_config_version(st)}},
+                                          "config_version": kiosk_config_version(st, device)}},
                                 status=status.HTTP_422_UNPROCESSABLE_ENTITY)
             employee = Employee.objects.filter(organization=organization, pk=emp_id, is_active=True).first()
             match = {"score": round(score, 4), "second_score": round(second, 4), "by": "FACE"}
@@ -2660,7 +2681,8 @@ class KioskPunchAPIView(KioskBaseAPIView):
                 "identified": match,
                 "undo_token": kiosk_undo_token(device, punch, attendance, before),
                 "undo_seconds": int(getattr(st, "kiosk_undo_seconds", 30) or 0),
-                "config_version": kiosk_config_version(st),
+                "config_version": kiosk_config_version(st, device),
+                "roster_version": _roster_version(device, st),          # batch 68
             },
         }, status=status.HTTP_201_CREATED)
 
@@ -3961,47 +3983,15 @@ class AttendanceImportLinkIdsAPIView(_ImportBase):
 # =========================================================
 # Batch 63: kiosk config, undo ("Not you?"), face index
 # =========================================================
-def kiosk_config_version(st):
-    import hashlib
-    keys = ("attendance_mode", "photo_required", "location_required", "kiosk_face_identify", "kiosk_match_scope",
-            "kiosk_liveness_required", "kiosk_code_fallback", "kiosk_identify_threshold", "kiosk_identify_margin",
-            "kiosk_undo_seconds")
-    raw = "|".join(str(getattr(st, k, "")) for k in keys)
-    return hashlib.sha1(raw.encode()).hexdigest()[:12]
+def kiosk_config_version(st, device=None):
+    """Batch 68: moved to kiosk/config.py (device settings are part of it now)."""
+    from .kiosk.config import config_version
+    return config_version(st, device)
 
 
 def kiosk_config(device, request=None):
-    from . import face_identify as _fi
-    org = device.organization
-    st = get_attendance_settings(org)
-    face_on = bool(getattr(st, "kiosk_face_identify", False))
-    branch_id = device.branch_id if getattr(st, "kiosk_match_scope", "BRANCH") == "BRANCH" else None
-    idx = _fi.status(org, branch_id) if face_on else None
-    out = {
-        "punch_allowed": getattr(st, "attendance_mode", "PUNCH") != "MANUAL",
-        "photo_required": bool(st.photo_required), "location_required": bool(st.location_required),
-        "face_identify": {
-            "enabled": face_on, "employee_code_fallback": bool(getattr(st, "kiosk_code_fallback", True)),
-            "match_scope": "BRANCH" if branch_id else "COMPANY",
-            "liveness_required": bool(getattr(st, "kiosk_liveness_required", True)),
-            "undo_seconds": int(getattr(st, "kiosk_undo_seconds", 30) or 0),
-            "index_ready": bool(idx and idx["index_ready"]), "ready": idx["ready"] if idx else 0,
-            "missing": (idx["not_built"] + len([p for p in idx["problems"] if p["status"] != "NOT_BUILT"])) if idx else 0,
-        },
-        "punch_types": ["AUTO", "CHECK_IN", "CHECK_OUT"] if face_on else ["CHECK_IN", "CHECK_OUT"],
-        "selfie": {"max_bytes": 8 * 1024 * 1024, "max_dimension": 1280, "one_face": True},
-        "server_time": timezone.now(),
-        "config_version": kiosk_config_version(st),
-    }
-    if request is not None:
-        try:
-            from app.accounts.app_versions import check
-            raw = getattr(request, "_request", request)
-            res = check(raw.META.get("HTTP_X_APP_PLATFORM"), raw.META.get("HTTP_X_APP_VERSION"))
-            out["app_update"] = res
-        except Exception:                                      # noqa: BLE001
-            out["app_update"] = None
-    return out
+    from .kiosk.config import kiosk_config as _cfg
+    return _cfg(device, request)
 
 
 def kiosk_undo_token(device, punch, attendance, before):
@@ -4087,7 +4077,7 @@ class FaceIndexAPIView(AttendanceBaseAPIView):
 
     def post(self, request):
         from common.permissions import has_any_perm
-        from . import face_identify as _fi
+        from .face import identify as _fi
         organization, err = self.get_organization(request)
         if err:
             return err
@@ -4107,3 +4097,309 @@ class FaceIndexAPIView(AttendanceBaseAPIView):
             return self.success("Building face signatures in the background. Refresh in a minute.",
                                 _fi.status(organization))
         return self.success("Face index.", _fi.status(organization))
+
+
+# =========================================================
+# =========================================================
+# BATCH 68 — kiosk offline / device settings / health / group capture
+# =========================================================
+# =========================================================
+
+def _roster_version(device, st=None):
+    try:
+        from .kiosk.config import roster_version
+        return roster_version(device, st)
+    except Exception:                                          # noqa: BLE001
+        return None
+
+
+def _file_url(f):
+    try:
+        return f.url if f else None
+    except Exception:                                          # noqa: BLE001
+        return None
+
+
+def _kiosk_notices(device):
+    try:
+        from app.subscriptions.maintenance import status as maint_status
+        return maint_status("KIOSK", device.organization_id)
+    except Exception:                                          # noqa: BLE001
+        return {"active": [], "upcoming": []}
+
+
+class KioskHeartbeatAPIView(KioskBaseAPIView):
+    """#KIOSK every heartbeat_seconds (5 min): health in; versions, offline limit, maintenance out.
+    {app_version?, pending_count?, oldest_pending_at?, storage_free_mb?, phone_model?, os_version?, face_ms?,
+    camera_mp?, offline_since?, battery?}"""
+
+    def post(self, request):
+        from .kiosk.config import heartbeat
+        device, err = self.get_device(request)
+        if err:
+            return err
+        data = heartbeat(device, request.data, client_ip(request))
+        data["maintenance"] = _kiosk_notices(device)
+        return Response({"status": True, "message": "OK", "data": data})
+
+
+class KioskRosterAPIView(KioskBaseAPIView):
+    """#KIOSK {since? (cursor from the last answer), model_version?}: staff list for matching on the phone —
+    changes only after the first call; "ids" = everyone who belongs on this kiosk (remove the rest)."""
+
+    def post(self, request):
+        from .kiosk.roster import RosterError, roster
+        device, err = self.get_device(request)
+        if err:
+            return err
+        try:
+            data = roster(device, request.data.get("since"), request.data.get("model_version"))
+        except RosterError as exc:
+            return self.fail(exc.message, exc.http_status, errors={"reason": [exc.reason]})
+        AttendanceDevice.objects.filter(pk=device.pk).update(last_seen_at=timezone.now(), last_ip=client_ip(request))
+        return Response({"status": True, "message": "Staff list.", "data": data})
+
+
+class KioskSyncAPIView(KioskBaseAPIView):
+    """#KIOSK offline punches (up to 50). JSON {items: [...]} or multipart items=<JSON text> + selfie_<client_id>
+    + group_<group_client_id> files. Each item gets a final result; see kiosk/sync.py."""
+
+    def post(self, request):
+        import json
+        from .kiosk.sync import intake
+        device, err = self.get_device(request)
+        if err:
+            return err
+        st = get_attendance_settings(device.organization)
+        if getattr(st, "attendance_mode", "PUNCH") == "MANUAL":
+            return self.fail("Punching is switched off for the company.", errors={"reason": ["PUNCH_OFF"]})
+        items = request.data.get("items")
+        if isinstance(items, str):
+            try:
+                items = json.loads(items or "[]")
+            except ValueError:
+                return self.fail("Validation failed.", errors={"items": ["Must be a JSON list."]})
+        try:
+            data = intake(device, items, request.FILES)
+        except ValueError as exc:
+            return self.fail("Validation failed.", errors={"items": [str(exc)]})
+        data.update(server_time=timezone.now(), config_version=kiosk_config_version(st, device),
+                    roster_version=_roster_version(device, st))
+        return Response({"status": True, "message": "Synced.", "data": data})
+
+
+class KioskSettingsAPIView(KioskBaseAPIView):
+    """#KIOSK kiosk admin screen {pin, ...device fields?}: same fields and checks as device/settings/ on the
+    admin website (kiosk_mode, max_faces, session_seconds, session_max_faces, offline_enabled, offline_hours).
+    Wrong PIN 5 times -> locked 15 minutes (423). The PIN itself is set on the admin website only."""
+
+    def post(self, request):
+        from .kiosk.config import SettingsError, check_pin, device_settings, update_device_settings
+        device, err = self.get_device(request)
+        if err:
+            return err
+        try:
+            check_pin(device, request.data.get("pin"))
+            changes = update_device_settings(device, request.data)
+        except SettingsError as exc:
+            return self.fail(exc.message, exc.http_status, errors=exc.errors)
+        if changes:
+            try:
+                log_activity(request=None, user=None, action="UPDATE", module="ATTENDANCE",
+                             object_type="AttendanceDevice", object_id=device.id,
+                             description=f"Kiosk {device.device_code} settings changed on the kiosk.",
+                             new_data={k: v[1] for k, v in changes.items()}, organization=device.organization)
+            except Exception:                                  # noqa: BLE001
+                pass
+        data = device_settings(device)
+        data["config_version"] = kiosk_config_version(get_attendance_settings(device.organization), device)
+        return Response({"status": True, "message": "Settings saved." if changes else "Kiosk settings.",
+                         "data": data})
+
+
+class KioskPunchGroupAPIView(KioskBaseAPIView):
+    """#KIOSK online group photo / group session (multipart): mode, photo, faces=<JSON>, face_<index> crops,
+    latitude?, longitude?. A result per person; see face/group.py."""
+
+    def post(self, request):
+        from .face.group import GroupError, punch_group
+        device, err = self.get_device(request)
+        if err:
+            return err
+        st = get_attendance_settings(device.organization)
+
+        def undo(punch, att):
+            return kiosk_undo_token(device, punch, att, None)
+        try:
+            grp, results, ok = punch_group(device, request.data, request.FILES, undo)
+        except GroupError as exc:
+            if exc.http_status == 503:
+                return self.service_down()
+            return self.fail(exc.message, exc.http_status, errors=exc.errors)
+        AttendanceDevice.objects.filter(pk=device.pk).update(last_seen_at=timezone.now(), last_ip=client_ip(request))
+        return Response({"status": True, "message": f"{ok} of {len(results)} recorded.",
+                         "data": {"group_id": grp.id, "results": results, "recorded": ok,
+                                  "undo_seconds": int(getattr(st, "kiosk_undo_seconds", 30) or 0),
+                                  "config_version": kiosk_config_version(st, device),
+                                  "roster_version": _roster_version(device, st)}},
+                        status=status.HTTP_201_CREATED)
+
+
+class AttendanceDeviceSettingsAPIView(AttendanceDeviceBaseAPIView):
+    """#A perm attendance.device_manage {device_id, ...fields?, admin_pin? ("" removes)}: view / change the
+    device's kiosk settings — the same fields the kiosk admin screen shows."""
+
+    def post(self, request):
+        from .kiosk.config import SettingsError, device_settings, update_device_settings
+        organization, err = self.get_organization(request)
+        if err:
+            return err
+        device, err = self.get_device(request, organization)
+        if err:
+            return err
+        try:
+            changes = update_device_settings(device, request.data, allow_pin=True)
+        except SettingsError as exc:
+            return self.invalid(exc.errors)
+        if changes:
+            device.updated_by = request.user
+            device.save(update_fields=["updated_by", "updated_at"])
+            self.audit(request=request, action="UPDATE", module="ATTENDANCE", object_type="AttendanceDevice",
+                       object_id=device.id, description=f"Kiosk {device.device_code} settings changed.",
+                       new_data={k: v[1] for k, v in changes.items()})
+        return self.success("Settings saved." if changes else "Device settings.", device_settings(device))
+
+
+def offline_row(r, urls=True):
+    emp = r.employee
+    return {
+        "id": r.id, "client_id": r.client_id, "status": r.status, "status_label": r.get_status_display(),
+        "reason": r.reason or None, "message": r.message, "flags": r.flags or [],
+        "device": {"id": r.device_id, "name": r.device.name, "device_code": r.device.device_code} if r.device else None,
+        "employee": {"id": emp.id, "employee_code": emp.employee_code,
+                     "name": f"{emp.first_name} {emp.last_name or ''}".strip()} if emp else None,
+        "employee_code": r.employee_code, "identified_by": r.identified_by,
+        "taken_at": r.taken_at, "device_time": r.device_time, "received_at": r.received_at, "work_date": r.work_date,
+        "device_score": r.device_score, "server_score": r.server_score, "liveness_passed": r.liveness_passed,
+        "selfie": _file_url(r.selfie) if urls else None, "group_id": r.group_id,
+        "attendance_id": r.attendance_id, "punch_id": r.punch_id, "changes": (r.details or {}).get("changes"),
+        "reviewed_by": (r.reviewed_by.get_full_name() or r.reviewed_by.username) if r.reviewed_by_id else None,
+        "reviewed_at": r.reviewed_at, "review_note": r.review_note or None,
+    }
+
+
+class KioskSyncListAPIView(AttendanceBaseAPIView):
+    """#A perm attendance.correct | attendance.view_all  sync history and review list
+    {status? (REVIEW for the review list), device_id?, employee_id?, reason?, from_date?, to_date?, page?}"""
+    required_perms = ("attendance.correct", "attendance.view_all")
+
+    def post(self, request):
+        from datetime import datetime as _dt, time as _t
+        from .models import KioskOfflinePunch
+        organization, err = self.get_organization(request)
+        if err:
+            return err
+        d = request.data
+        qs = KioskOfflinePunch.objects.filter(organization=organization).select_related("device", "employee",
+                                                                                        "reviewed_by")
+        if d.get("status"):
+            qs = qs.filter(status=str(d.get("status")).upper())
+        for key, field in (("device_id", "device_id"), ("employee_id", "employee_id"), ("group_id", "group_id")):
+            if d.get(key):
+                qs = qs.filter(**{field: d.get(key)})
+        if d.get("reason"):
+            qs = qs.filter(reason=str(d.get("reason")).upper())
+        try:
+            f, t = self.parse_date(d.get("from_date"), "from_date"), self.parse_date(d.get("to_date"), "to_date")
+        except ValueError as exc:
+            return self.failure(str(exc))
+        tz = timezone.get_current_timezone()
+        if f:
+            qs = qs.filter(taken_at__gte=timezone.make_aware(_dt.combine(f, _t.min), tz))
+        if t:
+            qs = qs.filter(taken_at__lt=timezone.make_aware(_dt.combine(t + timedelta(days=1), _t.min), tz))
+        counts = {s: 0 for s, _ in KioskOfflinePunch.STATUS_CHOICES}
+        for row in KioskOfflinePunch.objects.filter(organization=organization).values("status").annotate(
+                n=models_count("id")):
+            counts[row["status"]] = row["n"]
+        rows, pagination = page_or_cap(request, qs.order_by("-taken_at", "-id"))
+        from .kiosk.merge import LABELS
+        return self.success("Kiosk sync.", [offline_row(r) for r in rows],
+                            extra={"counts": counts, "reasons": LABELS,
+                                   **({"pagination": pagination} if pagination else {})})
+
+
+def models_count(field):
+    from django.db.models import Count
+    return Count(field)
+
+
+class KioskSyncDecideAPIView(AttendanceBaseAPIView):
+    """#A perm attendance.correct {ids: [..] | id, action: APPROVE | REJECT, note?}: approve applies the punch
+    with the same merge rules (not when payroll is finalised, on leave, a pending request, not employed)."""
+    required_perms = ("attendance.correct",)
+
+    def post(self, request):
+        from common.services import data_list
+        from .kiosk.sync import decide
+        from .models import KioskOfflinePunch
+        organization, err = self.get_organization(request)
+        if err:
+            return err
+        action = str(request.data.get("action") or "").upper()
+        if action not in ("APPROVE", "REJECT"):
+            return Response({"status": False, "message": "Validation failed.",
+                             "errors": {"action": ["APPROVE or REJECT."]}}, status=status.HTTP_400_BAD_REQUEST)
+        ids = data_list(request.data, "ids") or ([request.data.get("id")] if request.data.get("id") else [])
+        try:
+            ids = [int(i) for i in ids][:200]
+        except (TypeError, ValueError):
+            return self.failure("ids must be numbers.")
+        if not ids:
+            return self.failure("Send id or ids.")
+        note = str(request.data.get("note") or "")
+        if action == "REJECT" and not note.strip():
+            return Response({"status": False, "message": "Validation failed.",
+                             "errors": {"note": ["Give a reason to reject."]}}, status=status.HTTP_400_BAD_REQUEST)
+        out = []
+        for r in KioskOfflinePunch.objects.filter(organization=organization, id__in=ids).select_related(
+                "employee", "device", "organization"):
+            ok, msg = decide(r, action == "APPROVE", request.user, note)
+            out.append({"id": r.id, "ok": ok, "message": msg, "status": r.status})
+            if ok:
+                self.audit(request=request, action="UPDATE", module="ATTENDANCE", object_type="KioskOfflinePunch",
+                           object_id=r.id, description=f"Offline kiosk punch {action.lower()}d: {msg}")
+        missing = set(ids) - {o["id"] for o in out}
+        out += [{"id": i, "ok": False, "message": "Not found.", "status": None} for i in sorted(missing)]
+        done = sum(1 for o in out if o["ok"])
+        return self.success(f"{done} of {len(out)} done.", out)
+
+
+class KioskGroupDetailAPIView(AttendanceBaseAPIView):
+    """#A perm attendance.view_all | attendance.correct {group_id}: the full group photo with a box per face and the
+    matched names (employees only ever see their own face crop on their punch)."""
+    required_perms = ("attendance.view_all", "attendance.correct")
+
+    def post(self, request):
+        from .models import KioskGroupCapture
+        organization, err = self.get_organization(request)
+        if err:
+            return err
+        g = KioskGroupCapture.objects.select_related("device").filter(
+            organization=organization, id=request.data.get("group_id") or 0).first()
+        if g is None:
+            return self.failure("Group capture not found.", status.HTTP_404_NOT_FOUND)
+        ids = {f.get("employee_id") for f in (g.faces or []) if f.get("employee_id")}
+        names = {e.id: (e.employee_code, f"{e.first_name} {e.last_name or ''}".strip())
+                 for e in Employee.objects.filter(organization=organization, id__in=ids)}
+        faces = []
+        for f in g.faces or []:
+            n = names.get(f.get("employee_id"))
+            faces.append({"index": f.get("index"), "box": f.get("box"), "status": f.get("status"),
+                          "reason": f.get("reason"), "score": f.get("score"), "punch_type": f.get("punch_type"),
+                          "employee": {"id": f["employee_id"], "employee_code": n[0], "name": n[1]} if n else None})
+        return self.success("Group capture.", {
+            "id": g.id, "mode": g.mode, "offline": g.offline, "captured_at": g.captured_at,
+            "device": {"id": g.device_id, "name": g.device.name, "device_code": g.device.device_code} if g.device else None,
+            "photo": _file_url(g.photo), "faces": faces,
+            "recorded": sum(1 for f in faces if f["status"] in ("OK", "APPLIED"))})

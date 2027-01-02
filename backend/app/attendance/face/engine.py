@@ -1,4 +1,4 @@
-# face_recognition_opencv_service.py   # OpenCV SFace backup
+# face/engine.py   OpenCV YuNet + SFace (batch 68: moved from face_recognition_opencv_service.py)
 
 import logging
 from functools import lru_cache
@@ -12,7 +12,7 @@ from django.core.exceptions import ObjectDoesNotExist
 
 logger = logging.getLogger(__name__)
 
-MODEL_DIR = Path(__file__).resolve().parent / "models"
+MODEL_DIR = Path(__file__).resolve().parent.parent / "models"      # app/attendance/models/*.onnx
 
 DETECTOR_MODEL = MODEL_DIR / "face_detection_yunet_2023mar.onnx"
 RECOGNIZER_MODEL = MODEL_DIR / "face_recognition_sface_2021dec.onnx"
@@ -29,16 +29,20 @@ class FaceVerificationError(Exception):
     """Safe, user-facing face verification error."""
 
 
+class ModelsMissing(FaceVerificationError):
+    """Batch 68: the face model files are missing / cannot load (the face service is down, not the photo)."""
+
+
 def _check_model_files():
     for model_path in (DETECTOR_MODEL, RECOGNIZER_MODEL):
         if not model_path.is_file():
-            raise FaceVerificationError(
+            raise ModelsMissing(
                 f"Face recognition model is missing: {model_path.name}. "
                 "Install the required model files and restart the server."
             )
 
         if model_path.stat().st_size < 100_000:
-            raise FaceVerificationError(
+            raise ModelsMissing(
                 f"Face recognition model is incomplete: {model_path.name}."
             )
 
@@ -68,7 +72,7 @@ def _get_models():
 
     except Exception as exc:
         logger.exception("Could not initialize OpenCV face models")
-        raise FaceVerificationError(
+        raise ModelsMissing(
             "Face recognition models could not be initialized. "
             "Check the OpenCV installation and model files."
         ) from exc

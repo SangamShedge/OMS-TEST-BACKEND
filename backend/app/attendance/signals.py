@@ -18,7 +18,7 @@ def employee_saved(sender, instance, **kwargs):
         if gone:
             if row is not None:
                 FaceEmbedding.objects.filter(employee_id=instance.pk).delete()
-                from .face_identify import clear
+                from .face.identify import clear
                 clear(instance.organization_id)
             return
         if row is not None and row.photo_name == photo:

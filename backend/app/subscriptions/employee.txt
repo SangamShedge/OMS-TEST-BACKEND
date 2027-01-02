@@ -11,3 +11,10 @@ BATCH 56
 BATCH 62
   Employees accept documents meant for every login (USER_TERMS, PRIVACY, BIOMETRIC): legal/my/, legal/accept/.
   my-profile legal lists what is waiting; 428 LEGAL_ACCEPTANCE_REQUIRED -> accept screen first.
+
+BATCH 68 — maintenance
+  subscriptions/system-status/ (#PUB, token optional) {app?: EMPLOYEE | ADMIN | KIOSK} -> {active [...],
+  upcoming [...], server_time}; each notice {id, title, message, modules [{code, label}], apps, starts_at, ends_at,
+  state}. Call at start and whenever an API answers 503 data.reason MODULE_MAINTENANCE: show only that module's
+  section as "Unavailable – back by <until>" (module ALL = whole app), the rest keeps working; show upcoming as a
+  banner. 503 data.reason SERVICE_DOWN = one feature is down (same handling, message from the answer).

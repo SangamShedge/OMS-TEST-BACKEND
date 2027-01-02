@@ -1956,3 +1956,154 @@ class SuDataExportDeleteAPIView(_SuBase):
             return e
         ex = DataExport.objects.select_related("organization").filter(id=request.data.get("export_id") or 0).first()
         return _delete_export(self, request, ex, ex.organization if ex else None)
+
+
+# =========================================================
+# Batch 68: maintenance notices (#SU) + system status (#PUB, every app)
+# =========================================================
+def _maint_validate(d, n=None):
+    from django.utils.dateparse import parse_datetime
+    from common.services import data_list
+    from .maintenance import APPS, module_labels
+    errors, out = {}, {}
+    if n is None or "title" in d:
+        t = str(d.get("title") or "").strip()
+        if not t:
+            errors["title"] = ["Required."]
+        out["title"] = t[:120]
+    if "message" in d:
+        out["message"] = str(d.get("message") or "").strip()[:300]
+    if n is None or "modules" in d:
+        mods = [str(m) for m in data_list(d, "modules")]
+        labels = module_labels()
+        bad = [m for m in mods if m not in labels]
+        if not mods:
+            errors["modules"] = ["Choose at least one module, or ALL for the whole site."]
+        elif bad:
+            errors["modules"] = ["Unknown: " + ", ".join(bad)]
+        out["modules"] = ["ALL"] if "ALL" in mods else [m for m in MODULE_CODES if m in mods]
+    if "apps" in d:
+        apps = [str(a).upper() for a in data_list(d, "apps")]
+        if [a for a in apps if a not in APPS]:
+            errors["apps"] = ["EMPLOYEE, ADMIN and / or KIOSK (empty = all)."]
+        out["apps"] = [a for a in APPS if a in apps]
+    if "organization_ids" in d:
+        ids = data_list(d, "organization_ids")
+        try:
+            ids = sorted({int(i) for i in ids})
+        except (TypeError, ValueError):
+            errors["organization_ids"] = ["Numbers only."]
+            ids = []
+        if ids and Organization.objects.filter(id__in=ids).count() != len(ids):
+            errors["organization_ids"] = ["Company not found."]
+        out["organization_ids"] = ids
+    for f in ("starts_at", "ends_at"):
+        if f in d:
+            v = d.get(f)
+            if v in (None, ""):
+                out[f] = None
+                continue
+            dt = parse_datetime(str(v))
+            if dt is None:
+                errors[f] = ["Use a date-time like 2027-01-10T14:00:00+05:30."]
+                continue
+            out[f] = timezone.make_aware(dt, timezone.get_current_timezone()) if timezone.is_naive(dt) else dt
+    if "banner_hours_before" in d:
+        try:
+            out["banner_hours_before"] = max(0, min(int(d.get("banner_hours_before")), 168))
+        except (TypeError, ValueError):
+            errors["banner_hours_before"] = ["0-168 hours."]
+    starts = out.get("starts_at", n.starts_at if n else None) or timezone.now()
+    out["starts_at"] = starts
+    ends = out.get("ends_at", n.ends_at if n else None)
+    if ends is not None and ends <= starts:
+        errors["ends_at"] = ["Must be after the start."]
+    return out, errors
+
+
+class SuMaintenanceListAPIView(_SuBase):
+    """#SU {state?: ACTIVE | SCHEDULED | ENDED} maintenance notices, newest first."""
+
+    def post(self, request):
+        if (e := self.guard(request)):
+            return e
+        from .maintenance import notice_row
+        from .models import MaintenanceNotice
+        rows = [notice_row(n, su=True) for n in MaintenanceNotice.objects.select_related("created_by")[:300]]
+        state = str(request.data.get("state") or "").upper()
+        if state:
+            rows = [r for r in rows if r["state"] == state]
+        return self.ok("Maintenance notices.", rows)
+
+
+class SuMaintenanceSaveAPIView(_SuBase):
+    """#SU create / update {notice_id?, title, message?, modules: [codes] | ["ALL"], apps?: [EMPLOYEE, ADMIN, KIOSK]
+    ([] = all), organization_ids? ([] = all), starts_at? (now), ends_at? (empty = until ended), banner_hours_before?}"""
+
+    def post(self, request):
+        if (e := self.guard(request)):
+            return e
+        from .maintenance import clear, notice_row
+        from .models import MaintenanceNotice
+        n = None
+        if request.data.get("notice_id"):
+            n = MaintenanceNotice.objects.filter(id=request.data.get("notice_id")).first()
+            if n is None:
+                return self.fail("Notice not found.", http_status=status.HTTP_404_NOT_FOUND)
+            if not n.is_active:
+                return self.fail("This notice has ended. Create a new one.")
+        data, errors = _maint_validate(request.data, n)
+        if errors:
+            return self.fail("Validation failed.", errors)
+        if n is None:
+            n = MaintenanceNotice(created_by=request.user, **data)
+        else:
+            for k, v in data.items():
+                setattr(n, k, v)
+        n.save()
+        clear()
+        _audit(request, "UPDATE" if request.data.get("notice_id") else "CREATE", "MaintenanceNotice", n.id,
+               f"Maintenance notice '{n.title}' saved.", new={"modules": n.modules, "apps": n.apps,
+                                                              "starts_at": str(n.starts_at), "ends_at": str(n.ends_at)})
+        return self.ok("Maintenance notice saved.", notice_row(n, su=True))
+
+
+class SuMaintenanceEndAPIView(_SuBase):
+    """#SU {notice_id} end now (or cancel a scheduled one)."""
+
+    def post(self, request):
+        if (e := self.guard(request)):
+            return e
+        from .maintenance import clear, notice_row
+        from .models import MaintenanceNotice
+        n = MaintenanceNotice.objects.filter(id=request.data.get("notice_id") or 0).first()
+        if n is None:
+            return self.fail("Notice not found.", http_status=status.HTTP_404_NOT_FOUND)
+        if n.is_active:
+            n.is_active, n.ended_at, n.ended_by = False, timezone.now(), request.user
+            n.save(update_fields=["is_active", "ended_at", "ended_by", "updated_at"])
+            clear()
+            _audit(request, "UPDATE", "MaintenanceNotice", n.id, f"Maintenance notice '{n.title}' ended.")
+        return self.ok("Maintenance ended.", notice_row(n, su=True))
+
+
+class SystemStatusAPIView(_Base):
+    """#PUB (token optional) {app?: EMPLOYEE | ADMIN | KIOSK}: maintenance in force now (show that section as
+    unavailable) and upcoming (banner). Signed-in callers also get notices only for their company."""
+    permission_classes = [AllowAny]
+
+    def post(self, request):
+        from .enforce import _organization
+        from .maintenance import APPS, status as maint_status
+        app = str(request.data.get("app") or "").upper() or None
+        if app and app not in APPS:
+            return self.fail("Validation failed.", {"app": ["EMPLOYEE, ADMIN or KIOSK."]})
+        org_id = None
+        user = getattr(request, "user", None)
+        if user is not None and getattr(user, "is_authenticated", False):
+            org = _organization(request)
+            org_id = org.id if org else None
+        return self.ok("System status.", maint_status(app, org_id))
+
+    def get(self, request):
+        return self.post(request)

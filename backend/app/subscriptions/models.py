@@ -467,3 +467,34 @@ class DemoRequest(models.Model):
     class Meta:
         db_table = "demo_requests"
         ordering = ["-created_at", "-id"]
+
+
+class MaintenanceNotice(models.Model):
+    """
+    Batch 68: "under maintenance" for one or more modules (or the whole site) — super admin.
+    While in force, the module's APIs answer 503 {data.reason: MODULE_MAINTENANCE}; the rest works. Apps read
+    subscriptions/system-status/ to show only that section as unavailable, and a banner before it starts.
+    modules: module codes (modules.py) or ["ALL"]; apps: EMPLOYEE / ADMIN / KIOSK ([] = all);
+    organization_ids: [] = every company. ends_at empty = until ended by hand.
+    """
+    APPS = ("EMPLOYEE", "ADMIN", "KIOSK")
+    title = models.CharField(max_length=120)
+    message = models.CharField(max_length=300, blank=True, default="")
+    modules = models.JSONField(default=list)
+    apps = models.JSONField(default=list, blank=True)
+    organization_ids = models.JSONField(default=list, blank=True)
+    starts_at = models.DateTimeField()
+    ends_at = models.DateTimeField(null=True, blank=True)
+    banner_hours_before = models.PositiveSmallIntegerField(default=24)
+    is_active = models.BooleanField(default=True)          # False = ended early / cancelled
+    ended_at = models.DateTimeField(null=True, blank=True)
+    created_by = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, blank=True,
+                                   related_name="+")
+    ended_by = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, blank=True,
+                                 related_name="+")
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        db_table = "platform_maintenance_notices"
+        ordering = ["-starts_at"]

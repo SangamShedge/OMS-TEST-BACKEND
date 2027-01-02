@@ -1,4 +1,4 @@
-# face_recognition_dlib_service.py     # Dlib implementation
+# face/dlib_engine.py   dlib engine (batch 68: moved from face_recognition_dlib_service.py)
 
 
 """
@@ -9,7 +9,7 @@ This file uses:
     - dlib
 
 To activate this implementation:
-    Rename this file to face_recognition_service.py
+    settings.FACE_ENGINE = "dlib" (see face/service.py)
 
 The public interface is intentionally compatible with the
 OpenCV SFace implementation.

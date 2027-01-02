@@ -1,6 +1,6 @@
 """
 Batch 63: face-only kiosk — find WHO is in front of the kiosk from the face alone (1:N).
-The normal punch (1:1, the employee code picks the person) is unchanged and stays in face_recognition_*.
+The normal punch (1:1, the employee code picks the person) is unchanged and stays in face/service.py.
 
   build(employee)        face signature from the employee's profile photo -> FaceEmbedding (status OK / NO_FACE /
                          MANY_FACES / ERROR). Run when the photo changes (signal) and by build_index().
@@ -30,7 +30,7 @@ class NoMatch(Exception):
 
 
 def _cv():
-    from . import face_recognition_opencv_service as fr
+    from . import engine as fr
     return fr
 
 
@@ -59,7 +59,7 @@ def _photo_image(employee):
 
 def build(employee):
     """(Re)build one employee's signature. Removes it when there is no photo or the person left."""
-    from .models import FaceEmbedding
+    from ..models import FaceEmbedding
     if not employee.profile_photo or not employee.is_active or employee.employment_status not in ACTIVE_STATUSES:
         FaceEmbedding.objects.filter(employee=employee).delete()
         clear(employee.organization_id)
@@ -85,7 +85,7 @@ def build(employee):
 
 def build_index(organization, only_missing=False):
     from app.employees.models import Employee
-    from .models import FaceEmbedding
+    from ..models import FaceEmbedding
     emps = Employee.objects.filter(organization=organization)
     have = {e: p for e, p in FaceEmbedding.objects.filter(organization=organization).values_list("employee_id",
                                                                                                  "photo_name")}
@@ -106,7 +106,7 @@ def build_index(organization, only_missing=False):
 def status(organization, branch_id=None):
     """Index state for the admin screen / kiosk config."""
     from app.employees.models import Employee
-    from .models import FaceEmbedding
+    from ..models import FaceEmbedding
     emps = Employee.objects.filter(organization=organization, is_active=True, employment_status__in=ACTIVE_STATUSES)
     if branch_id:
         emps = emps.filter(branch_id=branch_id)
@@ -141,7 +141,7 @@ def clear(organization_id):
 
 def _matrix(organization, branch_id):
     from django.db.models import Max
-    from .models import FaceEmbedding
+    from ..models import FaceEmbedding
     qs = FaceEmbedding.objects.filter(organization=organization, status="OK", vector__isnull=False,
                                       employee__is_active=True, employee__employment_status__in=ACTIVE_STATUSES)
     if branch_id:
@@ -172,6 +172,8 @@ def identify(organization, selfie_file, branch_id=None, threshold=0.45, margin=0
     try:
         probe = _unit(fr._detect_single_face(fr._read_uploaded_image(selfie_file)))
     except fr.FaceVerificationError as exc:
+        if isinstance(exc, fr.ModelsMissing):                     # batch 68: service down, not the photo
+            raise NoMatch("Face check is not available right now.", "SERVICE_DOWN")
         raise NoMatch(str(exc), "NO_FACE")
     finally:
         try:

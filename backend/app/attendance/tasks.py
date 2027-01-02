@@ -215,7 +215,7 @@ def punch_reminder_task():
 def face_signature_task(employee_id):
     """Batch 63: (re)build one employee's face signature for the face-only kiosk."""
     from app.employees.models import Employee
-    from .face_identify import build
+    from .face.identify import build
     e = Employee.objects.filter(pk=employee_id).first()
     if e is None:
         return None
@@ -227,6 +227,6 @@ def face_signature_task(employee_id):
 def face_index_task(organization_id, only_missing=False):
     """Batch 63: build every signature of a company (admin "Build face index")."""
     from app.accounts.models import Organization
-    from .face_identify import build_index
+    from .face.identify import build_index
     org = Organization.objects.filter(pk=organization_id).first()
     return build_index(org, only_missing=only_missing) if org else None

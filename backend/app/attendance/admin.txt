@@ -1092,3 +1092,38 @@ BATCH 67 — overtime policy
   overtime_include_threshold) -> rounding down -> daily maximum.
   Attendance records NEW overtime_excess_minutes. Defaults behave as before. Changed rules apply to days calculated
   from now on; to redo past days use recalculate_attendance_status (changes/management_commands.txt).
+
+BATCH 68 — kiosk offline, device settings, health, group capture (+ face files moved to attendance/face/)
+  COMPANY (attendance/settings/, settings.manage) NEW: kiosk_offline_enabled (needs kiosk_face_identify),
+    kiosk_offline_max_hours 1-24 (24), kiosk_sync_deadline_days 1-30 (7: later -> review), kiosk_group_enabled
+    (needs face identify), kiosk_group_max_faces 2-10 (5), kiosk_session_max_faces 2-25 (15).
+  DEVICE (device/settings/, attendance.device_manage) {device_id, fields?, admin_pin?}
+    fields: kiosk_mode SINGLE | WALK_PAST | GROUP_PHOTO | GROUP_SESSION, max_faces (<= company), session_seconds
+    5-30, session_max_faces (<= company), offline_enabled, offline_hours (<= company). admin_pin 4-8 digits ("" removes)
+    opens the kiosk's admin screen. Answer: settings, effective (what the device really does: device value limited by
+    the company cap and the phone's suggested_faces), company caps, pin_set. The kiosk screen edits the same fields.
+  device/list/ NEW per device: kiosk fields, effective, pin_set, health {app_version, pending_count,
+    oldest_pending_at, storage_free_mb, phone_model, os_version, face_ms, camera_mp, offline_since, battery},
+    last_heartbeat_at, last_sync_at, suggested_faces, offline_since, review_count, wipe_requested_at, wiped_at.
+  device/deactivate/ {device_id, wipe: true} = block and wipe: the kiosk deletes its data on its next contact
+    (wiped_at set when it confirms); its offline limit (max 24 h) also stops it.
+  SYNC REVIEW
+    kiosk-sync/list/ (attendance.correct | view_all) {status?, device_id?, employee_id?, group_id?, reason?,
+      from_date?, to_date?, page?}: every offline punch with status APPLIED / DUPLICATE / REVIEW / REJECTED, reason,
+      flags (CLOCK_CHANGED, NO_CLOCK_ANCHOR), photo, scores, what changed on the day (changes.before / after /
+      superseded). + counts per status, reasons (label per code).
+    kiosk-sync/decide/ (attendance.correct) {ids | id, action APPROVE | REJECT, note (required to reject)}.
+      Approve applies with the merge rules; refused when payroll is finalised, approved leave, a pending request or
+      not employed.
+  MERGE (one check-in + one check-out per day): earliest time = in, latest = out. E.g. offline kiosk 9:00 + mobile
+    18:00 (saved as check-in because the kiosk had not synced): the mobile punch becomes the check-out, the day is
+    recalculated, the employee is notified. Within 2 min of a time -> DUPLICATE; between in and out -> DUPLICATE
+    (history only); a replaced time is kept in the sync history. REVIEW: HR entered / corrected the day, payroll
+    finalised, leave, pending request, clock not checkable / in the future, later than the offline limit or the sync
+    deadline, no photo, liveness failed, face matched someone else / not confirmed / face service down.
+    REJECTED: unknown person, not employed that day, punching off. One offline punch on a finished day -> day
+    PENDING_REVIEW (HR adds the missing time).
+  GROUP: kiosk-group/detail/ (attendance.view_all | correct) {group_id}: full group photo, box + name per face.
+    Employees only see their own face crop (their punch photo), never the group photo.
+  Face files now in app/attendance/face/ (engine, dlib_engine, service, identify, group); kiosk logic in
+  app/attendance/kiosk/ (config, roster, sync, merge).

@@ -79,6 +79,12 @@ class AttendanceSettingsSerializer(serializers.ModelSerializer):
             "kiosk_identify_threshold",
             "kiosk_identify_margin",
             "kiosk_undo_seconds",
+            "kiosk_offline_enabled",            # batch 68
+            "kiosk_offline_max_hours",          # batch 68: 1-24
+            "kiosk_sync_deadline_days",         # batch 68: 1-30 (later -> review)
+            "kiosk_group_enabled",              # batch 68
+            "kiosk_group_max_faces",            # batch 68: 2-10
+            "kiosk_session_max_faces",          # batch 68: 2-25
             "comp_off_enabled",
             "comp_off_expiry_days",
             "comp_off_request_window_days",
@@ -129,6 +135,11 @@ class AttendanceSettingsSerializer(serializers.ModelSerializer):
         for f in ("comp_off_expiry_days", "comp_off_request_window_days"):
             if f in attrs and not (1 <= attrs[f] <= 365):
                 raise serializers.ValidationError({f: ["Between 1 and 365."]})
+        # Batch 68: offline / group capture need face identification (the phone matches faces itself).
+        face = attrs.get("kiosk_face_identify", getattr(self.instance, "kiosk_face_identify", False))
+        for f in ("kiosk_offline_enabled", "kiosk_group_enabled"):
+            if attrs.get(f) and not face:
+                raise serializers.ValidationError({f: ["Turn on face identification (kiosk_face_identify) first."]})
         return attrs
 
 
@@ -736,6 +747,11 @@ class AttendanceDeviceSerializer(serializers.ModelSerializer):
 
     branch = serializers.SerializerMethodField()
     logged_in = serializers.SerializerMethodField()
+    # Batch 68: settings summary + health from the heartbeat
+    effective = serializers.SerializerMethodField()
+    pin_set = serializers.SerializerMethodField()
+    review_count = serializers.SerializerMethodField()
+    offline_since = serializers.SerializerMethodField()
 
     class Meta:
         model = AttendanceDevice
@@ -743,7 +759,26 @@ class AttendanceDeviceSerializer(serializers.ModelSerializer):
             "id", "name", "device_code", "password", "branch", "notes", "is_active",
             "logged_in", "token_issued_at", "locked_until", "last_login_at", "last_seen_at", "last_ip",
             "created_at", "updated_at",
+            "kiosk_mode", "max_faces", "session_seconds", "session_max_faces", "offline_enabled", "offline_hours",
+            "effective", "pin_set", "health", "last_heartbeat_at", "last_sync_at", "suggested_faces",
+            "offline_since", "review_count", "wipe_requested_at", "wiped_at",
         ]
+
+    def get_effective(self, obj):
+        from .kiosk.config import effective
+        try:
+            return effective(obj)
+        except Exception:                                      # noqa: BLE001
+            return None
+
+    def get_pin_set(self, obj):
+        return bool(obj.admin_pin_hash)
+
+    def get_review_count(self, obj):
+        return obj.offline_punches.filter(status="REVIEW").count()
+
+    def get_offline_since(self, obj):
+        return (obj.health or {}).get("offline_since")
 
     def get_branch(self, obj):
         return {"id": obj.branch_id, "name": obj.branch.name} if obj.branch else None

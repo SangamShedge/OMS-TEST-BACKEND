@@ -363,7 +363,7 @@ def run():
             ImportJob.objects.get(id=sj["id"]).results)
 
         # ================= face engine switch
-        import app.attendance.face_recognition_service as fsw
+        import app.attendance.face.service as fsw
         fake = mock.MagicMock()
         fake.FaceVerificationError = type("E", (Exception,), {})
         fake.verify_employee_face.return_value = {"verified": True, "similarity": 0.38, "threshold": 0.35,

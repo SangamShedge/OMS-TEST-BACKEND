@@ -160,3 +160,16 @@ BATCH 67
   overtime per day (hours:minutes, 0 = no limit), Rounding (None / Down to 15 min / Down to 30 min), Early arrival
   counts as overtime (switch), next to the existing Minimum overtime. Attendance record detail: show "Extra time not
   counted" when overtime_excess_minutes > 0.
+
+BATCH 68
+  Settings > Attendance > Kiosk: "Allow offline kiosks" + "Offline up to (hours, max 24)" + "Sync deadline (days)";
+    "Allow group capture" + "Most faces per photo (2-10)" + "Most faces per session (2-25)". Both need face
+    identification on.
+  Devices list: columns Mode, Offline (on / hours), Last heartbeat, Waiting to sync (health.pending_count, oldest),
+    App version, Phone, Suggested faces, Review (review_count badge). Row menu: "Kiosk settings" (device/settings/,
+    same form as the kiosk's admin screen + Set / remove PIN), "Block and wipe" (deactivate with wipe: true; show
+    "Wiped on ..." once wiped_at is set).
+  Attendance > Kiosk sync: tabs Needs review / All; filters device, employee, date, reason; each row: photo, person,
+    taken at, reason label, flags, before -> after times; Approve / Reject (reason required); bulk select.
+  Attendance record detail: punch source "Kiosk (offline)" with synced time; group punches link "View group photo"
+    (kiosk-group/detail/, admins only) drawing the boxes and names.

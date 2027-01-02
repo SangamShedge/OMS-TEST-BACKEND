@@ -62,7 +62,7 @@ def jpeg(name):
 
 def run():
     from app.accounts.permission_catalog import PERMISSIONS
-    from app.attendance import face_identify as fi
+    from app.attendance.face import identify as fi
     from app.attendance.models import (AttendanceDevice, AttendanceRecord, AttendanceSettings,
                                        EmployeeShiftAssignment, FaceEmbedding, Shift)
     from app.attendance.services import process_attendance_punch
@@ -333,7 +333,7 @@ def run():
         check("profiles list", s == 200 and any(p["name"] == "Gate" for p in b["data"]), b)
 
         # ================= 4. face-only kiosk
-        from app.attendance import face_recognition_opencv_service as fr
+        from app.attendance.face import engine as fr
         rng = np.random.default_rng(7)
         vec = {e.id: fi._unit(rng.normal(size=128)) for e in (A, B, C, Dd, M)}
         probe = {"ana.jpg": vec[A.id] + 0.05 * fi._unit(rng.normal(size=128)),
@@ -445,7 +445,7 @@ except Exception:
     traceback.print_exc()
     RESULTS.append(("unexpected error", False))
 try:
-    from app.attendance.face_identify import _CACHE
+    from app.attendance.face.identify import _CACHE
     _CACHE.clear()
 except Exception:
     pass

@@ -2168,7 +2168,7 @@ class MyPhotoSetAPIView(_B45):
 
     @transaction.atomic
     def post(self, request):
-        from app.attendance.face_recognition_service import FaceVerificationError, validate_profile_photo
+        from app.attendance.face.service import FaceVerificationError, validate_profile_photo
         organization, err = self.org(request)
         if err:
             return err

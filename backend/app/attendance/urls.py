@@ -12,6 +12,9 @@ from .views import (
     AttendanceDeviceCreateAPIView, AttendanceDeviceListAPIView, AttendanceDeviceUpdateAPIView,
     AttendanceDeviceResetPasswordAPIView, AttendanceDeviceDeactivateAPIView,
     KioskLoginAPIView, KioskPunchAPIView,
+    # Batch 68: kiosk offline / device settings / health / group capture
+    KioskHeartbeatAPIView, KioskRosterAPIView, KioskSyncAPIView, KioskSettingsAPIView, KioskPunchGroupAPIView,
+    AttendanceDeviceSettingsAPIView, KioskSyncListAPIView, KioskSyncDecideAPIView, KioskGroupDetailAPIView,
     AttendanceMissedDayRequestAPIView, AttendanceCorrectionCancelAPIView,
     MyAttendanceMissedDayAPIView,
     AttendanceRegisterListAPIView,
@@ -95,13 +98,22 @@ urlpatterns = [
     path("device/list/", AttendanceDeviceListAPIView.as_view()),                                        #A  perm: attendance.device_manage  (shows passwords)
     path("device/update/", AttendanceDeviceUpdateAPIView.as_view()),                                    #A  perm: attendance.device_manage
     path("device/reset-password/", AttendanceDeviceResetPasswordAPIView.as_view()),                     #A  perm: attendance.device_manage  (logs the device out)
-    path("device/deactivate/", AttendanceDeviceDeactivateAPIView.as_view()),                            #A  perm: attendance.device_manage  (logs the device out)
+    path("device/deactivate/", AttendanceDeviceDeactivateAPIView.as_view()),                            #A  perm: attendance.device_manage  (logs the device out; batch 68: wipe: true = block and wipe)
+    path("device/settings/", AttendanceDeviceSettingsAPIView.as_view()),                                #A  perm: attendance.device_manage  batch 68 {device_id, fields?, admin_pin?}
+    path("kiosk-sync/list/", KioskSyncListAPIView.as_view()),                                           #A  perm: attendance.correct | attendance.view_all  batch 68 {status?, device_id?, employee_id?, reason?, from_date?, to_date?, page?}
+    path("kiosk-sync/decide/", KioskSyncDecideAPIView.as_view()),                                       #A  perm: attendance.correct  batch 68 {ids | id, action APPROVE | REJECT, note?}
+    path("kiosk-group/detail/", KioskGroupDetailAPIView.as_view()),                                     #A  perm: attendance.view_all | attendance.correct  batch 68 {group_id}
 
     # Kiosk (device login, no user)
     path("kiosk/login/", KioskLoginAPIView.as_view()),                                                  #KIOSK  device_code + password -> device token
     path("kiosk/punch/", KioskPunchAPIView.as_view()),                                                  #KIOSK  Authorization: Device <token>
     path("kiosk/config/", KioskConfigAPIView.as_view()),  #KIOSK  batch 63: what the kiosk should do (face-only, liveness, undo, config_version)
     path("kiosk/undo/", KioskUndoAPIView.as_view()),  #KIOSK  batch 63: {undo_token} "Not you?" within undo_seconds
+    path("kiosk/heartbeat/", KioskHeartbeatAPIView.as_view()),                                          #KIOSK  batch 68 every 5 min: health in; versions, offline limit, maintenance out
+    path("kiosk/roster/", KioskRosterAPIView.as_view()),                                                #KIOSK  batch 68 {since?, model_version?} staff list (changes only)
+    path("kiosk/sync/", KioskSyncAPIView.as_view()),                                                    #KIOSK  batch 68 offline punches (50 per call), a result each
+    path("kiosk/settings/", KioskSettingsAPIView.as_view()),                                            #KIOSK  batch 68 {pin, fields?} kiosk admin screen (same fields as device/settings/)
+    path("kiosk/punch-group/", KioskPunchGroupAPIView.as_view()),                                       #KIOSK  batch 68 group photo / session (multipart)
     path("face-index/", FaceIndexAPIView.as_view()),  #A  perm: settings.manage | attendance.correct  {} state | {action: build, only_missing?}
 
     # Shift swap (batch 25) — one-date exchange of shifts between two employees

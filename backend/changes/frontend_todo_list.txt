@@ -203,7 +203,7 @@ BATCH 66b — FRONTEND CHANGES (careers address check, dark logo fix)
 
 BATCH 67 — FRONTEND CHANGES (overtime policy)
     Additive. Defaults keep today's behaviour.
-    
+
     ================================================================================
     1. EMPLOYEE APP (#E)
     ================================================================================
@@ -211,7 +211,7 @@ BATCH 67 — FRONTEND CHANGES (overtime policy)
       overtime maximum, not counted); optional to show as "Extra time not counted".
     - Check-out is accepted for the company's check-out window after the shift end (default 4 h, was fixed 4 h):
       the same error message as before appears only after that window.
-    
+
     ================================================================================
     2. ADMIN WEBSITE (#A)
     ================================================================================
@@ -223,13 +223,70 @@ BATCH 67 — FRONTEND CHANGES (overtime policy)
     - Settings > Payroll (payroll/settings/): overtime_max_minutes_per_period, minutes, 0 = no limit
       ("Maximum overtime per pay period").
     - Attendance record detail / register: optional "Extra time not counted" from overtime_excess_minutes.
-    
+
     ================================================================================
     3. SUPER ADMIN (#SU)
     ================================================================================
     - No change.
-    
+
     ================================================================================
     4. PUBLIC / KIOSK (#PUB / #KIOSK)
     ================================================================================
     - No API change. Kiosk check-outs follow the company's check-out window.
+
+
+BATCH 68 — FRONTEND CHANGES (kiosk offline + device settings + group capture, maintenance notices)
+    Additive. Offline and group capture are off until the company turns them on.
+    Errors to handle everywhere: 503 data.reason MODULE_MAINTENANCE (show that section unavailable until data.until,
+    module ALL = whole app) and 503 data.reason SERVICE_DOWN (a feature is down; show the message).
+    
+    ================================================================================
+    1. EMPLOYEE APP (#E)
+    ================================================================================
+    - subscriptions/system-status/ {app: "EMPLOYEE"} at start + after any MODULE_MAINTENANCE: section-only
+      "Unavailable" screen; upcoming notices as a banner.
+    - Attendance record detail: punches with verification_details.source "KIOSK_OFFLINE" -> label "Kiosk (offline)",
+      synced at verification_details.synced_at.
+    - New notification event ATTENDANCE_KIOSK_SYNC ("Attendance for .. updated from kiosk ..."): opens the day.
+    - Group kiosk punches: the punch photo is the employee's own crop (nothing else to change).
+    
+    ================================================================================
+    2. ADMIN WEBSITE (#A)
+    ================================================================================
+    - Settings > Attendance > Kiosk (attendance/settings/): kiosk_offline_enabled, kiosk_offline_max_hours (1-24),
+      kiosk_sync_deadline_days (1-30), kiosk_group_enabled, kiosk_group_max_faces (2-10), kiosk_session_max_faces (2-25).
+      Offline and group need kiosk_face_identify on (400 otherwise).
+    - Devices: attendance/device/list/ new fields (kiosk_mode, offline_enabled, offline_hours, max_faces,
+      session_seconds, session_max_faces, effective, pin_set, health, last_heartbeat_at, last_sync_at, suggested_faces,
+      offline_since, review_count, wipe_requested_at, wiped_at).
+      NEW attendance/device/settings/ {device_id, kiosk_mode?, max_faces?, session_seconds?, session_max_faces?,
+      offline_enabled?, offline_hours?, admin_pin?} -> {device, settings, effective, company, suggested_faces, pin_set,
+      mode_choices}. Same form as the kiosk admin screen + Set / remove PIN.
+      attendance/device/deactivate/ {device_id, wipe: true} = "Block and wipe".
+    - NEW Attendance > Kiosk sync: attendance/kiosk-sync/list/ {status?, device_id?, employee_id?, group_id?, reason?,
+      from_date?, to_date?, page?} (+ counts, reasons) and attendance/kiosk-sync/decide/ {ids | id, action APPROVE |
+      REJECT, note (required to reject)} -> [{id, ok, message, status}].
+    - NEW attendance/kiosk-group/detail/ {group_id}: group photo + faces [{index, box [x, y, w, h], status, reason,
+      score, employee}] — draw boxes and names. Link it from punches with verification_details.group_id.
+    - subscriptions/system-status/ {app: "ADMIN"} as in the employee app.
+    
+    ================================================================================
+    3. SUPER ADMIN (#SU)
+    ================================================================================
+    - NEW Platform > Maintenance: subscriptions/su/maintenance/list/ {state?}, subscriptions/su/maintenance/save/
+      {notice_id?, title, message?, modules (codes or ["ALL"]), apps? [EMPLOYEE, ADMIN, KIOSK], organization_ids?,
+      starts_at?, ends_at?, banner_hours_before?}, subscriptions/su/maintenance/end/ {notice_id}.
+      Module list: subscriptions/su/modules/ + "ALL" (Whole site).
+    
+    ================================================================================
+    4. PUBLIC / KIOSK (#PUB / #KIOSK)
+    ================================================================================
+    - subscriptions/system-status/ (#PUB) {app?}.
+    - Kiosk app (details in attendance/employee.txt, KIOSK APP section):
+      kiosk/config/ (more keys), NEW kiosk/heartbeat/ (every heartbeat_seconds), NEW kiosk/roster/ (when
+      roster_version changes), NEW kiosk/sync/ (offline queue, 50 per call, results final except ERROR), NEW
+      kiosk/settings/ (admin screen with PIN), NEW kiosk/punch-group/ (group photo / session).
+      kiosk/punch/ answers also carry roster_version. Keep anchor_server_time = server_time of the last answer and the
+      phone's monotonic clock at that moment; send elapsed_ms with every offline punch.
+      401 data.wipe true -> delete local data, then one call with {"wiped": true}. 503 MODULE_MAINTENANCE or
+      SERVICE_DOWN -> offline mode (while offline.valid_until lasts).

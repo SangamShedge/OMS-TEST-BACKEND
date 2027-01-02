@@ -18,7 +18,7 @@ from .models import (
     AttendanceCorrection,
 )
 
-from .face_recognition_service import (
+from .face.service import (
     FaceVerificationError,
     verify_employee_face,
 )

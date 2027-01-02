@@ -50,7 +50,7 @@ def run():
     from app.communications.models import Notification
     from app.employees.documents import send_expiry_reminders
     from app.employees.models import EmployeeDocument, ProfileChangeRequest
-    from app.attendance.face_recognition_service import FaceVerificationError
+    from app.attendance.face.service import FaceVerificationError
 
     admin_role, _ = Role.objects.get_or_create(name="Admin", defaults={"is_active": True})
     emp_role, _ = Role.objects.get_or_create(name="Employee", defaults={"is_active": True})
@@ -98,11 +98,11 @@ def run():
         s, body = post(CA, "employees/my-profile/")
         check("my-profile: can_set_own_photo true when no photo", s == 200 and body["data"].get("can_set_own_photo")
               is True, body.get("data", {}).get("can_set_own_photo"))
-        with mock.patch("app.attendance.face_recognition_service.validate_profile_photo",
+        with mock.patch("app.attendance.face.service.validate_profile_photo",
                         side_effect=FaceVerificationError("Please submit an image containing exactly one visible face.")):
             s, body = post(CA, "employees/my-photo/set/", {"photo": img()}, fmt="multipart")
         check("photo: two faces refused", s == 400 and "exactly one" in body.get("message", ""), body)
-        with mock.patch("app.attendance.face_recognition_service.validate_profile_photo", return_value=True):
+        with mock.patch("app.attendance.face.service.validate_profile_photo", return_value=True):
             s, body = post(CA, "employees/my-photo/set/", {"photo": img()}, fmt="multipart")
             check("photo: saved once", s == 200 and body["data"]["profile_photo"] == "employees/profile/me.jpg", body)
             check("photo: HR told", Notification.objects.filter(recipient=hr.user, event_code="EMPLOYEE_PHOTO_SET").exists())

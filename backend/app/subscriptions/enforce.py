@@ -1,5 +1,6 @@
 """
 Batch 54: one check for every API call (hooked into DRF APIView.initial, after sign-in):
+  0. batch 68: a maintenance notice for the URL's module / the whole site -> 503 MODULE_MAINTENANCE (maintenance.py)
   1. the URL's module must be in the company's plan (+ overrides)  -> 403 MODULE_NOT_IN_PLAN
   2. an expired / cancelled company is read-only                   -> 403 READ_ONLY
 Super admins, signed-out calls and companies without a plan are never blocked.
@@ -97,6 +98,8 @@ def check_request(request):
     route = _route(request)
     if route:
         _check_app_version(request, route)                  # batch 62: every caller that sends the app headers
+        from .maintenance import check as maintenance_check
+        maintenance_check(request, route)                   # batch 68: 503 MODULE_MAINTENANCE (also kiosk / public)
     user = getattr(request, "user", None)
     if user is None or not getattr(user, "is_authenticated", False) or getattr(user, "is_superuser", False):
         return

@@ -1,8 +1,8 @@
 """
 Face check engine switch (batch 51). Everything imports from this module; it hands the work to one engine:
 
-  settings.FACE_ENGINE = "dlib"    -> face_recognition_dlib_service   (default)
-                         "opencv"  -> face_recognition_opencv_service
+  settings.FACE_ENGINE = "dlib"    -> face/dlib_engine.py   (default)
+                         "opencv"  -> face/engine.py
 
 If dlib cannot be loaded on a server (package missing / not built), the OpenCV engine is used and a warning is
 logged, instead of the backend failing to start.
@@ -18,8 +18,8 @@ from django.conf import settings
 
 logger = logging.getLogger(__name__)
 
-ENGINES = {"dlib": "app.attendance.face_recognition_dlib_service",
-           "opencv": "app.attendance.face_recognition_opencv_service"}
+ENGINES = {"dlib": "app.attendance.face.dlib_engine",
+           "opencv": "app.attendance.face.engine"}
 
 
 class FaceVerificationError(Exception):

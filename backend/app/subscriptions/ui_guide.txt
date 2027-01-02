@@ -59,3 +59,10 @@ BATCH 62
   Super admin: Legal page — publish form (kind, version, title, text or link, audience, effective from, grace
   days, "Major change" switch, what changed); per document "Acceptance" -> su/legal/report/. Settings: "Require
   acceptance" switch (enforce_legal_acceptance) with a warning. Plans: cycle Quarterly / Half-yearly.
+
+BATCH 68 — maintenance
+  subscriptions/system-status/ (#PUB, token optional) {app?: EMPLOYEE | ADMIN | KIOSK} -> {active [...],
+  upcoming [...], server_time}; each notice {id, title, message, modules [{code, label}], apps, starts_at, ends_at,
+  state}. Call at start and whenever an API answers 503 data.reason MODULE_MAINTENANCE: show only that module's
+  section as "Unavailable – back by <until>" (module ALL = whole app), the rest keeps working; show upcoming as a
+  banner. 503 data.reason SERVICE_DOWN = one feature is down (same handling, message from the answer).

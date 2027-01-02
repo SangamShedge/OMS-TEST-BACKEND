@@ -694,3 +694,37 @@ BATCH 64
 BATCH 67
   Check-out is accepted until the company's check-out window after the shift end (default 4 h). Records NEW
   overtime_excess_minutes (time above the company's daily overtime maximum, not counted).
+
+BATCH 68
+  Punches synced later from an offline kiosk show verification_details.source = "KIOSK_OFFLINE" (with device_time,
+  synced_at). When a sync changes a day that already had times (e.g. the mobile punch turns into the check-out) the
+  employee gets a notification ATTENDANCE_KIOSK_SYNC: "Attendance for 02 Jan updated from kiosk: In 09:00, Out 18:00".
+  Group kiosk punches: the punch photo is the employee's own face crop only.
+
+KIOSK APP (#KIOSK, "Authorization: Device <token>") — batch 68
+  kiosk/config/        also: device {settings, effective, suggested_faces, pin_set}, offline {enabled, hours,
+                       valid_until, sync_deadline_days, batch_size 50, max_queue 2000}, group {allowed, mode,
+                       max_faces, session_seconds, session_max_faces}, face_identify.threshold / margin / model
+                       {version, detector, recognizer}, heartbeat_seconds 300, app_defaults (phone-only defaults),
+                       roster_version.
+  kiosk/heartbeat/     every 5 min {app_version, pending_count, oldest_pending_at, storage_free_mb, phone_model,
+                       os_version, face_ms, camera_mp, offline_since, battery} -> {config_version, roster_version,
+                       server_time, heartbeat_seconds, offline_valid_until, wipe, maintenance {active, upcoming}}.
+                       Fetch config / roster only when their version changed.
+  kiosk/roster/        {since?, model_version?} -> {full, cursor, roster_version, model, threshold, margin, ids,
+                       employees [{id, employee_code, name, branch_id, signature (base64 float32 x128), photo_version,
+                       today}]}. Keep cursor for the next call; remove anyone not in ids. Use the same model files
+                       (model.version must match, else do not match offline).
+  kiosk/sync/          JSON {items} or multipart items=<JSON> + selfie_<client_id> + group_<group_client_id>.
+                       Item: client_id (unique per punch), device_time, anchor_server_time (server_time of the last
+                       successful answer), elapsed_ms (monotonic ms since then), employee_id | employee_code,
+                       identified_by FACE | CODE, score, liveness_passed, latitude?, longitude?, group_client_id?,
+                       group_mode?, face_index?, box?. 50 per call, oldest first. Each result is final: APPLIED /
+                       DUPLICATE / REVIEW / REJECTED / INVALID -> remove from the queue; ERROR -> send again later.
+  kiosk/settings/      {pin, fields?} admin screen (same fields as the admin website). 403 NO_PIN / WRONG_PIN,
+                       423 after 5 wrong PINs (15 min).
+  kiosk/punch-group/   multipart mode, photo, faces=<JSON [{index, employee_id?, score?, box, liveness_passed}]>,
+                       face_<index> crops (40 % margin, >= 160 px) -> results per person (OK / DUPLICATE / FAILED with
+                       reason GROUP_LIMIT, NO_MATCH, MISMATCH, LIVENESS_REQUIRED, PUNCH_REFUSED ...), undo_token each.
+  503 data.reason SERVICE_DOWN (face engine) or MODULE_MAINTENANCE (maintenance notice): switch to offline mode
+  (within offline valid_until). 401 data.wipe true: delete all local data, then call once with {"wiped": true}.

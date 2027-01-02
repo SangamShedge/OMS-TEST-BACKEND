@@ -118,6 +118,17 @@ class AttendanceSettings(models.Model):
     kiosk_identify_margin = models.DecimalField(max_digits=5, decimal_places=2, default=Decimal("6.00"),
                                                 validators=[MinValueValidator(0), MaxValueValidator(30)])
     kiosk_undo_seconds = models.PositiveSmallIntegerField(default=30, validators=[MaxValueValidator(120)])
+    # Batch 68: kiosk offline mode + group capture (company caps; each device sets its own within these).
+    kiosk_offline_enabled = models.BooleanField(default=False)
+    kiosk_offline_max_hours = models.PositiveSmallIntegerField(default=24, validators=[MinValueValidator(1),
+                                                                                       MaxValueValidator(24)])
+    kiosk_sync_deadline_days = models.PositiveSmallIntegerField(default=7, validators=[MinValueValidator(1),
+                                                                                       MaxValueValidator(30)])
+    kiosk_group_enabled = models.BooleanField(default=False)
+    kiosk_group_max_faces = models.PositiveSmallIntegerField(default=5, validators=[MinValueValidator(2),
+                                                                                    MaxValueValidator(10)])
+    kiosk_session_max_faces = models.PositiveSmallIntegerField(default=15, validators=[MinValueValidator(2),
+                                                                                       MaxValueValidator(25)])
 
     # Batch 29: work on a weekly off / holiday can earn comp-off leave (on
     # request, approved through the approval engine). Never together with
@@ -585,6 +596,31 @@ class AttendanceDevice(models.Model):
     last_seen_at = models.DateTimeField(null=True, blank=True)
     last_ip = models.CharField(max_length=45, null=True, blank=True)
 
+    # Batch 68: device settings (admin website and the kiosk's admin screen edit the same fields; company caps in
+    # attendance settings), PIN for the kiosk admin screen, health from the heartbeat, block and wipe.
+    KIOSK_MODE_CHOICES = [("SINGLE", "One person at a time"), ("WALK_PAST", "Walk-past (no button)"),
+                          ("GROUP_PHOTO", "Group photo"), ("GROUP_SESSION", "Group session")]
+    kiosk_mode = models.CharField(max_length=14, choices=KIOSK_MODE_CHOICES, default="SINGLE")
+    max_faces = models.PositiveSmallIntegerField(default=5, validators=[MinValueValidator(1), MaxValueValidator(10)])
+    session_seconds = models.PositiveSmallIntegerField(default=12, validators=[MinValueValidator(5),
+                                                                               MaxValueValidator(30)])
+    session_max_faces = models.PositiveSmallIntegerField(default=15, validators=[MinValueValidator(1),
+                                                                                 MaxValueValidator(25)])
+    offline_enabled = models.BooleanField(default=True)          # used only when the company allows offline
+    offline_hours = models.PositiveSmallIntegerField(default=24, validators=[MinValueValidator(1),
+                                                                             MaxValueValidator(24)])
+    admin_pin_hash = models.CharField(max_length=128, blank=True, default="")
+    pin_failed = models.PositiveSmallIntegerField(default=0)
+    pin_locked_until = models.DateTimeField(null=True, blank=True)
+    settings_changed_at = models.DateTimeField(null=True, blank=True)
+    health = models.JSONField(default=dict, blank=True)           # last heartbeat: version, waiting, storage, ...
+    last_heartbeat_at = models.DateTimeField(null=True, blank=True)
+    last_sync_at = models.DateTimeField(null=True, blank=True)
+    suggested_faces = models.PositiveSmallIntegerField(null=True, blank=True)
+    wipe_token_hash = models.CharField(max_length=64, null=True, blank=True, db_index=True)
+    wipe_requested_at = models.DateTimeField(null=True, blank=True)
+    wiped_at = models.DateTimeField(null=True, blank=True)
+
     created_by = models.ForeignKey(
         settings.AUTH_USER_MODEL,
         on_delete=models.SET_NULL,
@@ -776,3 +812,67 @@ class FaceEmbedding(models.Model):
     class Meta:
         db_table = "attendance_face_embeddings"
         indexes = [models.Index(fields=["organization", "status"])]
+
+
+# =========================================================
+# Batch 68: kiosk offline punches (every one the kiosk sends is kept with its result) and group captures
+# =========================================================
+class KioskGroupCapture(models.Model):
+    """One group photo / group session: the photo is kept once; each person's own crop is on their punch."""
+    MODE_CHOICES = [("GROUP_PHOTO", "Group photo"), ("GROUP_SESSION", "Group session")]
+    organization = models.ForeignKey("accounts.Organization", on_delete=models.CASCADE, related_name="+")
+    device = models.ForeignKey(AttendanceDevice, on_delete=models.SET_NULL, null=True, blank=True, related_name="+")
+    client_id = models.CharField(max_length=64, null=True, blank=True)        # offline groups: the kiosk's id
+    mode = models.CharField(max_length=14, choices=MODE_CHOICES, default="GROUP_PHOTO")
+    offline = models.BooleanField(default=False)
+    photo = models.ImageField(upload_to="attendance/kiosk/groups/%Y/%m/", null=True, blank=True)
+    captured_at = models.DateTimeField()
+    faces = models.JSONField(default=list, blank=True)      # [{index, box, employee_id, score, status, message}]
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        db_table = "attendance_kiosk_groups"
+        ordering = ["-captured_at"]
+        constraints = [models.UniqueConstraint(fields=["device", "client_id"], name="uniq_kiosk_group_client_id")]
+
+
+class KioskOfflinePunch(models.Model):
+    STATUS_CHOICES = [("APPLIED", "Applied"), ("DUPLICATE", "Duplicate / not needed"), ("REVIEW", "Needs review"),
+                      ("REJECTED", "Rejected")]
+    organization = models.ForeignKey("accounts.Organization", on_delete=models.CASCADE, related_name="+")
+    device = models.ForeignKey(AttendanceDevice, on_delete=models.SET_NULL, null=True, blank=True,
+                               related_name="offline_punches")
+    client_id = models.CharField(max_length=64)
+    employee = models.ForeignKey("employees.Employee", on_delete=models.SET_NULL, null=True, blank=True,
+                                 related_name="+")
+    employee_code = models.CharField(max_length=50, blank=True, default="")
+    identified_by = models.CharField(max_length=10, default="FACE")             # FACE | CODE
+    taken_at = models.DateTimeField()                     # the time used (clock-checked)
+    device_time = models.DateTimeField(null=True, blank=True)
+    received_at = models.DateTimeField(auto_now_add=True)
+    work_date = models.DateField(null=True, blank=True)
+    group = models.ForeignKey(KioskGroupCapture, on_delete=models.SET_NULL, null=True, blank=True,
+                              related_name="offline_punches")
+    device_score = models.FloatField(null=True, blank=True)
+    server_score = models.FloatField(null=True, blank=True)
+    liveness_passed = models.BooleanField(default=False)
+    selfie = models.ImageField(upload_to="attendance/kiosk/offline/%Y/%m/", null=True, blank=True)
+    status = models.CharField(max_length=10, choices=STATUS_CHOICES, db_index=True)
+    reason = models.CharField(max_length=30, blank=True, default="")
+    message = models.CharField(max_length=255, blank=True, default="")
+    flags = models.JSONField(default=list, blank=True)
+    details = models.JSONField(default=dict, blank=True)  # clock facts, what changed on the day, superseded punch
+    attendance = models.ForeignKey(AttendanceRecord, on_delete=models.SET_NULL, null=True, blank=True,
+                                   related_name="+")
+    punch = models.ForeignKey(AttendancePunch, on_delete=models.SET_NULL, null=True, blank=True, related_name="+")
+    reviewed_by = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, blank=True,
+                                    related_name="+")
+    reviewed_at = models.DateTimeField(null=True, blank=True)
+    review_note = models.CharField(max_length=255, blank=True, default="")
+
+    class Meta:
+        db_table = "attendance_kiosk_offline_punches"
+        ordering = ["-taken_at"]
+        constraints = [models.UniqueConstraint(fields=["device", "client_id"], name="uniq_kiosk_offline_client_id")]
+        indexes = [models.Index(fields=["organization", "status", "taken_at"]),
+                   models.Index(fields=["employee", "taken_at"])]

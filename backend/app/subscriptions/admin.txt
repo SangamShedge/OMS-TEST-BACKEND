@@ -71,3 +71,10 @@ BATCH 65
   (kept on roles, so switching the module back on brings them back). Storage policy list hides their categories
   (SOCIAL_MEDIA_FILES). Scheduled social posts are not published while it is off (moved back to draft).
   Command remove_module_access --module <code> [--apply | --restore] (see changes/management_commands.txt).
+
+BATCH 68 — maintenance
+  subscriptions/system-status/ (#PUB, token optional) {app?: EMPLOYEE | ADMIN | KIOSK} -> {active [...],
+  upcoming [...], server_time}; each notice {id, title, message, modules [{code, label}], apps, starts_at, ends_at,
+  state}. Call at start and whenever an API answers 503 data.reason MODULE_MAINTENANCE: show only that module's
+  section as "Unavailable – back by <until>" (module ALL = whole app), the rest keeps working; show upcoming as a
+  banner. 503 data.reason SERVICE_DOWN = one feature is down (same handling, message from the answer).

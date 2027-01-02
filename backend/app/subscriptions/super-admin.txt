@@ -196,3 +196,16 @@ BATCH 65
   Command remove_module_access --module <code> [--apply | --restore] (see changes/management_commands.txt).
   Bring a module back: switch it on in platform settings; if remove_module_access --apply was run, also run
   remove_module_access --module <code> --restore.
+
+BATCH 68 — maintenance notices
+  su/maintenance/list/ {state? ACTIVE | SCHEDULED | ENDED}
+  su/maintenance/save/ {notice_id?, title, message?, modules: [module codes] or ["ALL"] (whole site), apps?:
+    [EMPLOYEE, ADMIN, KIOSK] ([] = all), organization_ids? ([] = every company), starts_at? (now), ends_at?
+    (empty = until ended), banner_hours_before? (24)}
+  su/maintenance/end/ {notice_id} end now / cancel a scheduled one.
+  In force: that module's APIs answer 503 {data: {reason MODULE_MAINTENANCE, module, notice_id, title, until}} for the
+  chosen apps / companies; everything else works. Never blocked: super admin, accounts/ (sign-in, profile),
+  subscriptions/ (incl. system-status), support/, health. Background jobs keep running. Kiosks switch to offline.
+  App = KIOSK for kiosk APIs / X-App-Platform KIOSK_*, EMPLOYEE for EMPLOYEE_*, else ADMIN (admin website, admin apps).
+  UI: Platform > Maintenance: list with state chips, form (modules multi-select incl. "Whole site", apps checkboxes,
+  companies picker, start / end, banner hours), "End now".
