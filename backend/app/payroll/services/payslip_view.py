@@ -84,7 +84,8 @@ def line_note(item, breakdown, mode, before_word="not employed"):
     adjusted = int(dec(d.get("late_overtime_adjusted_minutes")))
     if code == "OT":
         t = hm(dec(d.get("hours")) * 60)
-        return t + (", after offsetting late" if adjusted else "")
+        t += ", after offsetting late" if adjusted else ""
+        return t + (", pay period maximum" if d.get("overtime_period_cap_minutes") else "")      # batch 67
     if code == "LATE":
         t = hm(d.get("late_minutes"))
         note = t + (", after offsetting overtime" if adjusted else "")

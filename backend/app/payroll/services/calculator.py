@@ -187,6 +187,10 @@ def simulate_payslip(
     if overtime_hours < ZERO:
         raise ValueError("Overtime hours cannot be negative.")
     overtime_minutes = int((overtime_hours * Decimal("60")).to_integral_value())
+    cap = int(getattr(settings, "overtime_max_minutes_per_period", 0) or 0)      # batch 67: same cap as payroll
+    if cap and overtime_minutes > cap:
+        warnings.append(f"Overtime limited to {cap // 60} h {cap % 60:02d} min (pay period maximum).")
+        overtime_minutes = cap
     try:
         late_minutes = int(late_minutes or 0)
     except (TypeError, ValueError):

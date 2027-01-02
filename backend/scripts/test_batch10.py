@@ -106,8 +106,9 @@ def run():
 
     # leave
     cl = LeaveType.objects.create(organization=org, name="Casual", code="CL", annual_allocation=D("12"))
-    EmployeeLeaveBalance.objects.create(organization=org, employee=e1, leave_type=cl, leave_year=2026,
-                                        allocated_days=D("12"), used_days=D("2"))
+    for yr in sorted({2026, today.year}):                  # 2026 for the report checks, current year for the dashboard
+        EmployeeLeaveBalance.objects.create(organization=org, employee=e1, leave_type=cl, leave_year=yr,
+                                            allocated_days=D("12"), used_days=D("2"))
     LeaveApplication.objects.create(organization=org, employee=e1, leave_type=cl, start_date=date(2026, 10, 12),
                                     end_date=date(2026, 10, 13), total_days=D("2"), reason="Trip", status="APPROVED")
     LeaveApplication.objects.create(organization=org, employee=e1, leave_type=cl, start_date=today + timedelta(days=3),

@@ -404,6 +404,16 @@ def vpf_line_item(vpf_amount, employee, pf_result):
     }
 
 
+def overtime_cap_details(attendance):
+    """Batch 67: when the pay period maximum cut the overtime, say so on the Overtime line."""
+    if not isinstance(attendance, dict):
+        return {}
+    rec, got = attendance.get("overtime_recorded_minutes"), attendance.get("overtime_minutes")
+    if rec is not None and got is not None and rec > got:
+        return {"overtime_recorded_minutes": rec, "overtime_period_cap_minutes": got}
+    return {}
+
+
 def offset_late_with_overtime(settings, late_minutes, overtime_minutes, attendance=None):
     """
     PayrollSettings.adjust_late_with_overtime: recorded overtime minutes and
@@ -807,6 +817,7 @@ def compute_payslip_data(employee, organization, period_start, period_end, inclu
                     "hours": str(paid_overtime_hours),
                     "rate_per_hour": str(overtime_rate_per_hour),
                     **late_ot_details,
+                    **overtime_cap_details(attendance),                   # batch 67
                 },
             })
 
@@ -927,6 +938,7 @@ def compute_payslip_data(employee, organization, period_start, period_end, inclu
                     "hours": str(paid_overtime_hours),
                     "rate_per_hour": str(overtime_rate_per_hour),
                     **late_ot_details,
+                    **overtime_cap_details(attendance),                   # batch 67
                 },
             })
 

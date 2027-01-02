@@ -1,0 +1,32 @@
+BATCH 67 — FRONTEND CHANGES (overtime policy)
+Additive. Defaults keep today's behaviour.
+
+================================================================================
+1. EMPLOYEE APP (#E)
+================================================================================
+- No required change. Attendance records have a new overtime_excess_minutes (time above the company's daily
+  overtime maximum, not counted); optional to show as "Extra time not counted".
+- Check-out is accepted for the company's check-out window after the shift end (default 4 h, was fixed 4 h):
+  the same error message as before appears only after that window.
+
+================================================================================
+2. ADMIN WEBSITE (#A)
+================================================================================
+- Settings > Attendance (attendance/settings/), new "Overtime" fields next to the existing minimum overtime:
+    checkout_window_hours             number 1-16 (default 4)       "Check-out allowed until (hours after shift end)"
+    overtime_max_minutes_per_day      minutes, 0 = no limit (240)   "Maximum overtime per day"
+    overtime_rounding_minutes         0 | 15 | 30 (default 0)       "Rounding: None / Down to 15 min / Down to 30 min"
+    overtime_count_early_arrival      switch (default off)          "Early arrival counts as overtime"
+- Settings > Payroll (payroll/settings/): overtime_max_minutes_per_period, minutes, 0 = no limit
+  ("Maximum overtime per pay period").
+- Attendance record detail / register: optional "Extra time not counted" from overtime_excess_minutes.
+
+================================================================================
+3. SUPER ADMIN (#SU)
+================================================================================
+- No change.
+
+================================================================================
+4. PUBLIC / KIOSK (#PUB / #KIOSK)
+================================================================================
+- No API change. Kiosk check-outs follow the company's check-out window.

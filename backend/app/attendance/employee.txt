@@ -690,3 +690,7 @@ BATCH 63c
 
 BATCH 64
   my-late/ always shows overtime_minutes next to late minutes.
+
+BATCH 67
+  Check-out is accepted until the company's check-out window after the shift end (default 4 h). Records NEW
+  overtime_excess_minutes (time above the company's daily overtime maximum, not counted).

@@ -60,6 +60,10 @@ class AttendanceSettingsSerializer(serializers.ModelSerializer):
             "late_half_day_threshold_minutes",
             "overtime_minimum_minutes",
             "overtime_include_threshold",
+            "checkout_window_hours",            # batch 67
+            "overtime_max_minutes_per_day",     # batch 67 (0 = no limit)
+            "overtime_rounding_minutes",        # batch 67: 0 / 15 / 30
+            "overtime_count_early_arrival",     # batch 67
             "auto_mark_absent",
             "absent_after_minutes",
             "shift_swap_enabled",
@@ -520,6 +524,7 @@ class AttendanceRecordSerializer(serializers.ModelSerializer):
             "net_work_minutes",
             "break_minutes_deducted",
             "overtime_minutes",
+            "overtime_excess_minutes",          # batch 67: above the daily maximum, not counted
             "late_minutes",
             "early_departure_minutes",
             "status",

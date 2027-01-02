@@ -1081,3 +1081,14 @@ BATCH 64
   register export: Late days, Late (min), OT days, OT (min) columns after the status totals, total row includes
   them.
   my-late/ always has overtime_minutes (the pay period so far), even with no late rule and the overtime switch off.
+
+BATCH 67 — overtime policy
+  attendance/settings/ NEW: checkout_window_hours (1-16, default 4; was fixed at 4): how long after the shift end a
+  check-out is still accepted (punch, kiosk, reminders, stale-session review and device import use it);
+  overtime_max_minutes_per_day (default 240 = 4 h, 0 = no limit; the rest is kept on the record as
+  overtime_excess_minutes, not counted / paid); overtime_rounding_minutes 0 (none) | 15 | 30 (always down);
+  overtime_count_early_arrival (default false: time before the shift start counts too).
+  Each day: extra minutes (after shift end [+ before shift start]) -> minimum (overtime_minimum_minutes,
+  overtime_include_threshold) -> rounding down -> daily maximum.
+  Attendance records NEW overtime_excess_minutes. Defaults behave as before. Changed rules apply to days calculated
+  from now on; to redo past days use recalculate_attendance_status (changes/management_commands.txt).

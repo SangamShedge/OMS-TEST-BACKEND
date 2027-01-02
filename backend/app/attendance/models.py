@@ -61,6 +61,16 @@ class AttendanceSettings(models.Model):
     # Overtime rules
     overtime_minimum_minutes = models.PositiveIntegerField(default=0, validators=[MinValueValidator(0)])
     overtime_include_threshold = models.BooleanField(default=True)
+    # Batch 67: overtime policy. Order each day: extra minutes (after shift end, + before shift start when
+    # overtime_count_early_arrival) -> minimum -> rounding (down) -> daily maximum (the rest is kept as
+    # overtime_excess_minutes, not counted). checkout_window_hours = how long after the shift end a check-out is
+    # still accepted (was fixed at 4).
+    OT_ROUNDING_CHOICES = [(0, "None"), (15, "Down to 15 minutes"), (30, "Down to 30 minutes")]
+    checkout_window_hours = models.PositiveSmallIntegerField(default=4, validators=[MinValueValidator(1),
+                                                                                    MaxValueValidator(16)])
+    overtime_max_minutes_per_day = models.PositiveIntegerField(default=240, validators=[MaxValueValidator(1440)])
+    overtime_rounding_minutes = models.PositiveSmallIntegerField(default=0, choices=OT_ROUNDING_CHOICES)
+    overtime_count_early_arrival = models.BooleanField(default=False)
 
     # Automatic absent/finalization settings
     auto_mark_absent = models.BooleanField(default=False)
@@ -312,6 +322,8 @@ class AttendanceRecord(models.Model):
 
     # Actual overtime: minutes after the scheduled shift end
     overtime_minutes = models.PositiveIntegerField(default=0)
+    # Batch 67: extra time above the daily overtime maximum (recorded, not counted / paid)
+    overtime_excess_minutes = models.PositiveIntegerField(default=0)
 
     # Batch 29: unpaid break minutes taken off net_work_minutes (0 when the
     # organization does not deduct breaks).

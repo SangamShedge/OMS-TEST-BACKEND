@@ -98,6 +98,7 @@ def classify_period(
     fallback_day_info=None,
     weekly_off_credit=False,
     late_rule=None,
+    overtime_cap=0,
 ):
     """
     day_info(date)          -> calendar dict for the employee's shift
@@ -377,6 +378,13 @@ def classify_period(
             f"not evaluated. Generate again after the period ends."
         )
 
+    # ---- Batch 67: most overtime counted in the pay period (payroll setting); before the late pool and pay ----
+    overtime_recorded = overtime_minutes
+    if overtime_cap and overtime_minutes > overtime_cap:
+        overtime_minutes = int(overtime_cap)
+        notes.append(f"Overtime {overtime_recorded} min recorded; {overtime_minutes} min counted "
+                     f"(pay period maximum).")
+
     # ---- Batch 63c: late rule decided after the whole period is known (overtime pool needs every day) ----
     late_info["ot_basis"] = (late_rule or {}).get("ot_basis") if (late_rule or {}).get("ot_covers") else None
     late_info["ot_used_minutes"] = 0
@@ -418,6 +426,7 @@ def classify_period(
         "same_day_late_cover_minutes": same_day_cover,            # batch 63c
         "counts": counts,
         "overtime_minutes": overtime_minutes,
+        "overtime_recorded_minutes": overtime_recorded,                # batch 67: before the period maximum
         "late_minutes": late_minutes,
         "warnings": warnings,
         "notes": notes,
@@ -526,6 +535,7 @@ def compute_attendance_counts(
             getattr(settings, "weekly_off_work_adjustment_enabled", False)
         ),
         late_rule=late_rule_for(settings),                        # batch 63
+        overtime_cap=int(getattr(settings, "overtime_max_minutes_per_period", 0) or 0),   # batch 67
     )
 
 

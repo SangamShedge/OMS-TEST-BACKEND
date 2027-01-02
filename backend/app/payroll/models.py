@@ -48,6 +48,9 @@ class PayrollSettings(models.Model):
     # Overtime
     overtime_enabled = models.BooleanField(default=True)
     overtime_rate_multiplier = models.DecimalField(max_digits=4, decimal_places=2, default=Decimal("1.50"))
+    # Batch 67: most overtime counted in one pay period (0 = no limit). Applied before late offset and pay;
+    # the rest is shown as capped. (Factories Act: 2x ordinary wage for factory workers; ~50 h a quarter.)
+    overtime_max_minutes_per_period = models.PositiveIntegerField(default=0)
 
     # Batch 63: late rule (replaces late_deduction_enabled + adjust_late_with_overtime).
     #   NONE        late minutes are only recorded

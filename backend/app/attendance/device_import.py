@@ -395,12 +395,13 @@ class _Shifts:
         return self.cache[key]
 
     def work_date(self, emp, dt):
-        """An after-midnight punch belongs to yesterday's overnight shift (until 4 h after it ends)."""
+        """An after-midnight punch belongs to yesterday's overnight shift (until the check-out window after it ends;
+        batch 67: attendance setting checkout_window_hours, default 4)."""
         day = timezone.localtime(dt).date()
         prev = day - timedelta(days=1)
         shift, s, e = self.window(emp, prev)
         if shift is not None and getattr(shift, "crosses_midnight", False) and s and e and \
-                s - timedelta(hours=3) <= dt <= e + timedelta(hours=4):
+                s - timedelta(hours=3) <= dt <= e + timedelta(hours=int(getattr(self.settings, "checkout_window_hours", 4) or 4)):
             return prev
         return day
 

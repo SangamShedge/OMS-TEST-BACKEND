@@ -74,6 +74,7 @@ class PayrollSettingsSerializer(serializers.ModelSerializer):
             "unpaid_leave_multiplier",
             "overtime_enabled",
             "overtime_rate_multiplier",
+            "overtime_max_minutes_per_period",          # batch 67 (0 = no limit)
             "late_penalty_mode",                 # batch 63
             "late_free_count",
             "late_penalty",

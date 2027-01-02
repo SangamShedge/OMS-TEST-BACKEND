@@ -154,3 +154,9 @@ BATCH 63
 BATCH 64
   Register grid: after the status total columns add Late (days / time) and OT (days / time) from row totals; add a
   footer row from summary. Day cells unchanged.
+
+BATCH 67
+  Settings > Attendance, new "Overtime" group: Check-out allowed until (hours after shift end, 1-16), Maximum
+  overtime per day (hours:minutes, 0 = no limit), Rounding (None / Down to 15 min / Down to 30 min), Early arrival
+  counts as overtime (switch), next to the existing Minimum overtime. Attendance record detail: show "Extra time not
+  counted" when overtime_excess_minutes > 0.

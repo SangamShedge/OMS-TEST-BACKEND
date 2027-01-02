@@ -434,6 +434,32 @@ def unpaid_break_overlap_minutes(shift, scheduled_start, check_in, check_out):
     return total
 
 
+def overtime_for(attendance, attendance_settings):
+    """Batch 67: (counted overtime minutes, excess above the daily maximum) for a finished day.
+    extra (after shift end, + before shift start when early arrival counts) -> minimum -> rounding down -> daily max."""
+    extra = max(0, int((attendance.check_out - attendance.scheduled_end).total_seconds() // 60))
+    if getattr(attendance_settings, "overtime_count_early_arrival", False) and attendance.scheduled_start \
+            and attendance.check_in and attendance.check_in < attendance.scheduled_start:
+        extra += int((attendance.scheduled_start - attendance.check_in).total_seconds() // 60)
+    minimum = attendance_settings.overtime_minimum_minutes or 0
+    if extra < minimum or extra <= 0:
+        return 0, 0
+    ot = extra if attendance_settings.overtime_include_threshold else extra - minimum
+    step = int(getattr(attendance_settings, "overtime_rounding_minutes", 0) or 0)
+    if step:
+        ot = (ot // step) * step
+    cap = int(getattr(attendance_settings, "overtime_max_minutes_per_day", 0) or 0)
+    if cap and ot > cap:
+        return cap, ot - cap
+    return ot, 0
+
+
+def checkout_window(organization=None, attendance_settings=None):
+    """Batch 67: how long after the shift end a check-out is accepted (attendance settings, default 4 h)."""
+    s = attendance_settings or (get_attendance_settings(organization) if organization else None)
+    return timedelta(hours=int(getattr(s, "checkout_window_hours", 4) or 4))
+
+
 def calculate_attendance(attendance):
     """Update simple attendance facts after a check-in/out or correction.
 
@@ -502,21 +528,10 @@ def calculate_attendance(attendance):
             0, early_by - attendance.early_departure_grace_minutes
         )
 
-    # Calculate overtime only after the actual checkout is available.
-    attendance.overtime_minutes = 0
+    # Calculate overtime only after the actual checkout is available (batch 67: policy in overtime_for()).
+    attendance.overtime_minutes, attendance.overtime_excess_minutes = 0, 0
     if attendance.check_out and attendance.scheduled_end:
-        extra_minutes = max(
-            0,
-            int((attendance.check_out - attendance.scheduled_end).total_seconds() // 60),
-        )
-        minimum_overtime = attendance_settings.overtime_minimum_minutes
-        if extra_minutes >= minimum_overtime:
-            if attendance_settings.overtime_include_threshold:
-                attendance.overtime_minutes = extra_minutes
-            else:
-                attendance.overtime_minutes = (
-                    extra_minutes - minimum_overtime
-                )
+        attendance.overtime_minutes, attendance.overtime_excess_minutes = overtime_for(attendance, attendance_settings)
 
     absent_below = getattr(attendance_settings, "absent_threshold_minutes", 0) or 0
     if not attendance.check_out:
@@ -665,7 +680,7 @@ def process_attendance_punch(
 
     if open_attendance:
         deadline = (
-            open_attendance.scheduled_end + timedelta(hours=4)
+            open_attendance.scheduled_end + checkout_window(open_attendance.organization)      # batch 67
             if open_attendance.scheduled_end
             else open_attendance.check_in + timedelta(hours=18)
         )
@@ -678,8 +693,8 @@ def process_attendance_punch(
         )
 
         # Same-day punches may check out after shift end. An overnight shift may
-        # also check out on the next calendar day, up to four hours after its
-        # scheduled end. A regular previous-day record never consumes today's punch.
+        # also check out on the next calendar day, up to the check-out window (batch 67: setting, default 4 h)
+        # after its scheduled end. A regular previous-day record never consumes today's punch.
         if now <= deadline and (is_same_work_date or is_overnight_checkout_window):
             attendance = open_attendance
             punch_type = "CHECK_OUT"

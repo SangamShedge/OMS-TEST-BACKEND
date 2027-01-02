@@ -15,7 +15,8 @@ from .services import (
 )
 
 
-# An employee may check out up to four hours after the scheduled end.
+# An employee may check out up to the check-out window after the scheduled end (batch 67: attendance setting
+# checkout_window_hours, default 4; this constant is only the old default).
 # For overnight shifts, scheduled_end is on the following calendar day.
 STALE_CHECKOUT_GRACE_HOURS = 4
 
@@ -176,7 +177,8 @@ def flag_stale_attendance_task():
                 continue
 
             if attendance.scheduled_end is not None:
-                deadline = attendance.scheduled_end + timedelta(hours=STALE_CHECKOUT_GRACE_HOURS)
+                from .services import checkout_window                           # batch 67: company setting
+                deadline = attendance.scheduled_end + checkout_window(attendance.organization)
             else:
                 deadline = attendance.check_in + timedelta(hours=STALE_CHECKOUT_FALLBACK_HOURS)
             if now <= deadline:

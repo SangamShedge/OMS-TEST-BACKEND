@@ -76,7 +76,8 @@ def send_punch_reminders(now=None, organization_ids=None):
                     continue
                 if need_out:
                     end = rec.scheduled_end or get_shift_datetimes(shift, d, st)[1]
-                    if end + REMIND_AFTER <= now < end + OUT_WINDOW and _claim(org, e, d, "OUT"):
+                    window = timedelta(hours=int(getattr(st, "checkout_window_hours", 4) or 4))   # batch 67
+                    if end + REMIND_AFTER <= now < end + window and _claim(org, e, d, "OUT"):
                         transaction.on_commit(lambda u=e.user, t=_fmt(end), rid=rec.id: notify(
                             users=u, event_code="PUNCH_OUT_REMINDER", title="Did you forget to punch out?",
                             body=f"Your shift ended at {t}. Punch out in the app.",

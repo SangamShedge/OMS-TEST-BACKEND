@@ -2732,3 +2732,10 @@ BATCH 65
   net, paid, lop_days, payment_status}, components[{type, name, months[12], total}], totals. PDF: one landscape
   page, months as columns. ZIP: statement + every monthly payslip. Only finalized payslips count; year without
   payslips -> 404 for pdf / zip. Samples: scripts/payslip_samples.py (PC only).
+
+BATCH 67
+  payroll/settings/ NEW overtime_max_minutes_per_period (default 0 = no limit): most overtime counted in one pay
+  period, applied before late offset and overtime pay. Breakdown note "Overtime X min recorded; Y min counted (pay
+  period maximum)"; Overtime line details overtime_recorded_minutes / overtime_period_cap_minutes; payslip note
+  "…, pay period maximum". The payroll simulator applies the same limit (warning). Factories Act reminder: factory
+  workers get 2x ordinary wage for overtime, about 50 h a quarter.
